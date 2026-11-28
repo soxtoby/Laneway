@@ -1,0 +1,29 @@
+/* Page baseline: document sizing and the rules no component owns. */
+
+/* React Aria's usePress injects this as an inline <style>, which the CSP blocks; index.html's
+   meta#react-aria-pressable-style tells it the rule is already here. */
+@layer {
+    [data-react-aria-pressable] {
+        touch-action: pan-x pan-y pinch-zoom;
+    }
+}
+
+html,
+body,
+#app {
+    height: 100%;
+    margin: 0;
+}
+
+body {
+    overflow: hidden;
+    background: var(--background-color);
+    color: var(--text-color);
+    font: var(--font-size) / 1.4 var(--font-family);
+}
+
+.tour-refused {
+    max-width: 640px;
+    margin: 48px auto;
+    padding: 0 24px;
+}

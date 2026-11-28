@@ -12,6 +12,9 @@ node laneway-tour.mjs schema                                       # the source'
 
 The tool reads commits the repository already has and changes nothing. A problem names where it is, such as `stop pantry: key file menu isn't one of its files`, and then no tour is written.
 
+`bun tour/scripts/view.ts <tour folder>` builds the viewer ([ADR 0032](../docs/adr/0032-read-tours-in-one-viewer-on-diff-view.md)) and serves it with the tour beside it, at `http://localhost:47300/`.
+
 - `src/format.ts` defines both documents and their versions; a reader refuses a version it doesn't know.
 - `src/resolve.ts` resolves a source: patches, focused excerpts, and the names a tour can show.
 - `src/patch.ts` turns a tour's patches into the lines Laneway's diff views draw.
+- `src/viewer/` is the viewer: React on `@laneway/diff-view` and `@laneway/ui`, which a page hosts with a tour.

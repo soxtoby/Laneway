@@ -85,6 +85,12 @@ describe("laneway-tour", () => {
         expect(JSON.parse(result.stdout).properties.format.const).toBe("laneway-tour-source")
     }, 60000)
 
+    test("imports nothing but Node's own modules", () => {
+        let imported = [...readFileSync(bundle, "utf8").matchAll(/^import .* from "([^"]+)"/gm)].map(match => match[1])
+
+        expect(imported.length > 0 && imported.every(name => name!.startsWith("node:"))).toBe(true)
+    })
+
     test("on an unknown command, prints how to use it and fails", () => {
         let result = run("publish")
 

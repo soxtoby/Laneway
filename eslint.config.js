@@ -4,7 +4,7 @@ import { defineConfig, globalIgnores } from "eslint/config"
 import tseslint from "typescript-eslint"
 
 export default defineConfig(
-    globalIgnores(["**/node_modules/**", "cli/bin/**", "desktop/out/**", "desktop/dist/**", ".tmp/**", "tmp/**", "prototype/**"]),
+    globalIgnores(["**/node_modules/**", "cli/bin/**", "desktop/out/**", "desktop/dist/**", "tour/dist/**", ".tmp/**", "tmp/**", "prototype/**"]),
     {
         files: ["**/*.js"],
         extends: [js.configs.recommended],
@@ -24,13 +24,15 @@ export default defineConfig(
             "ui/src/**/*.{ts,tsx}",
             "diff-view/src/**/*.{ts,tsx}",
             "diff-view/test/**/*.{ts,tsx}",
+            "tour/src/viewer/**/*.{ts,tsx}",
+            "tour/test/**/*.{ts,tsx}",
         ],
         extends: [reactHooks.configs.flat.recommended],
     },
     {
         // Pages other than the desktop app's share these, so they reach nothing of Electron's or the app's: no main
         // process, no IPC, no app controller.
-        files: ["ui/src/**/*.{ts,tsx}", "diff-view/src/**/*.{ts,tsx}"],
+        files: ["ui/src/**/*.{ts,tsx}", "diff-view/src/**/*.{ts,tsx}", "tour/src/viewer/**/*.{ts,tsx}"],
         rules: {
             "no-restricted-imports": ["error", {
                 patterns: [{
@@ -47,6 +49,8 @@ export default defineConfig(
     {
         // The tour tool ships as one file that runs on Node with Git alone.
         files: ["tour/src/**/*.ts"],
+        // The viewer is a page of its own, built from the renderer's packages.
+        ignores: ["tour/src/viewer/**"],
         rules: {
             "no-restricted-globals": ["error", { name: "Bun", message: "The tour tool runs on Node." }],
             "no-restricted-imports": ["error", {

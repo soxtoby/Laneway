@@ -113,6 +113,36 @@
     --image-divider-edge: rgb(0 0 0 / 40%);
     /* A line a diff marks at its number, such as one a tour's focused diff showed. */
     --diff-mark: oklch(64% 0.19 41);
+
+    /* Laneway Tours: each tier of stop, the stack's pull requests in turn, and the paths a tour draws through the app
+       and the code, with white ink on them. */
+    --tour-look: oklch(from var(--orange) var(--lightness-1000) c h);
+    --tour-look-background: oklch(from var(--orange) var(--lightness-100) calc(c * 0.4) h);
+    --tour-core: oklch(from var(--blue) var(--lightness-1000) c h);
+    --tour-core-background: oklch(from var(--blue) var(--lightness-100) calc(c * 0.4) h);
+    --tour-supporting: var(--gray-1000);
+    --tour-supporting-background: var(--gray-100);
+    --tour-pr-0: oklch(from var(--turquoise) var(--lightness-1000) c h);
+    --tour-pr-0-background: oklch(from var(--turquoise) var(--lightness-100) calc(c * 0.5) h);
+    --tour-pr-1: oklch(from var(--purple) var(--lightness-1000) c h);
+    --tour-pr-1-background: oklch(from var(--purple) var(--lightness-100) calc(c * 0.4) h);
+    --tour-pr-2: oklch(from var(--blue) var(--lightness-1000) c h);
+    --tour-pr-2-background: oklch(from var(--blue) var(--lightness-100) calc(c * 0.4) h);
+    --tour-pr-3: oklch(from var(--pink) var(--lightness-1000) c h);
+    --tour-pr-3-background: oklch(from var(--pink) var(--lightness-100) calc(c * 0.4) h);
+    --tour-pr-4: oklch(from var(--green) var(--lightness-1000) c h);
+    --tour-pr-4-background: oklch(from var(--green) var(--lightness-100) calc(c * 0.4) h);
+    --tour-pr-5: oklch(from var(--indigo) var(--lightness-1000) c h);
+    --tour-pr-5-background: oklch(from var(--indigo) var(--lightness-100) calc(c * 0.4) h);
+    --tour-edge: var(--gray-400);
+    --tour-active: var(--diff-mark);
+    --tour-active-ink: #fff;
+    --tour-active-wash: oklch(from var(--tour-active) l c h / 12%);
+    --tour-active-glow: oklch(from var(--tour-active) l c h / 35%);
+    --tour-added: oklch(from var(--green) var(--lightness-1000) c h);
+    --tour-added-background: oklch(from var(--green) var(--lightness-100) calc(c * 0.4) h);
+    --tour-removed: oklch(from var(--red) var(--lightness-1000) c h);
+    --tour-removed-background: oklch(from var(--red) var(--lightness-100) calc(c * 0.4) h);
 }
 
 /* Repository Icon colours: each palette name has a tone for light surfaces and a brighter one for dark

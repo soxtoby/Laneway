@@ -1,6 +1,7 @@
 node_modules/
 cli/bin/
 tour/dist/
+.playwright-cli/
 desktop/out/
 desktop/dist/
 *.log
