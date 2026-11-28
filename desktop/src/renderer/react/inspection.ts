@@ -245,10 +245,7 @@ export interface Inspection extends RepositoryStore<InspectionSnapshot> {
      * column, or a diff column. A history already open there for the same file takes focus instead.
      */
     openHistory(fromId: string, source: FileHistorySource, path: string): void
-    /**
-     * Opens a tour beside a Workspace Column: at once if the column shows, or once it does, as when its branch was
-     * opened to show it. Closing the column ends the tour's session.
-     */
+    /** Opens a tour beside a Workspace Column on screen; closing the Tour Column ends the tour's session. */
     openTour(columnId: string, session: TourSession): void
     /** Unfolds a history entry to its file's diff, or its worktree's Working Changes without `objectId`, or folds it. */
     toggleHistoryEntry(id: string, objectId?: string): void
@@ -563,10 +560,6 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
         let branch = graph?.branches.find(candidate => candidate.id == root?.branchId)
         return branch && !branch.remoteOnly && primary ? { tip: branch.tip, primaryTip: primary.tip } : undefined
     }
-
-    // Tours waiting for the column they open beside, by its repository and ID, which attach once the columns retain it.
-    let waitingTours = new Map<string, TourSession>()
-    let waitingKey = (repositoryId: string, columnId: string) => JSON.stringify([repositoryId, columnId])
 
     // The same tour opened again beside the same column shows the one already open.
     function attachTour(state: ColumnState, session: TourSession) {
@@ -1089,15 +1082,6 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
                         void readHistory(repositoryId, state, branch)
                 }
             }
-            for (let column of columns) {
-                let key = waitingKey(repositoryId, column.id)
-                let session = waitingTours.get(key)
-                if (session) {
-                    waitingTours.delete(key)
-                    attachTour(states.get(column.id)!, session)
-                    changed = true
-                }
-            }
             if (changed)
                 publish()
         },
@@ -1309,12 +1293,8 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
 
         openTour(columnId, session) {
             let state = activeId == session.repositoryId ? columnState(columnId) : undefined
-            if (!state) {
-                let key = waitingKey(session.repositoryId, columnId)
-                waitingTours.get(key)?.dispose()
-                waitingTours.set(key, session)
-                return
-            }
+            if (!state)
+                return session.dispose()
             attachTour(state, session)
             publish()
         },

@@ -18,4 +18,5 @@ The desktop app opens a [Tour](../../GLOSSARY.md) the reader chooses with **Open
 ## Consequences
 
 - Tours aren't kept across restarts, nor in Workspace State.
+- A tour of a branch the Branch Graph leaves out, such as someone else's remote branch, turns on showing every branch, which that branch's column needs.
 - A tour whose commits were never fetched here can't show its hidden lines; each diff says why.

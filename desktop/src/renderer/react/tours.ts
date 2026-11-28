@@ -70,8 +70,11 @@ export function createTours({ api, columns, inspection, notify }: {
             let tour = parsed.value
             let branches: TourBranch[]
             try {
-                // Every branch, as the tour's may be one the Branch Graph leaves out.
+                // Every branch, as the tour's may be one the Branch Graph leaves out. Another read of the repository's
+                // graph, such as the columns' own, cancels this one, which then reads again.
                 let result = await api.readBranchGraph(repositoryId, false, true)
+                for (let attempt = 0; attempt < 3 && !result.ok && result.error.code == "git.cancelled"; attempt++)
+                    result = await api.readBranchGraph(repositoryId, false, true)
                 if (!result.ok)
                     return refuse(`The tour's branches couldn't be read: ${result.error.message}`)
                 branches = await tourBranches(api, repositoryId, workspaceGraph(result.graph).branches, tour)
@@ -85,17 +88,26 @@ export function createTours({ api, columns, inspection, notify }: {
                     `No branch here holds #${top.pr} as this tour shows it, at ${head}. Fetch its branch, or open the tour in the repository it's of.`,
                 )
             }
+            let branchId = top.branch.id
+            let showing = () => {
+                let { repositoryId: shownId, graph } = columns.snapshot()
+                return shownId == repositoryId && !!graph && workspaceGraph(graph).branches.some(branch => branch.id == branchId)
+            }
+            // A branch the Branch Graph leaves out, such as someone else's remote branch, has a column only once the
+            // graph shows every branch, so it opens after that read.
+            if (columns.snapshot().repositoryId == repositoryId && !showing()) {
+                if (!columns.snapshot().graphView.showAll)
+                    columns.toggleAll()
+                await columns.refresh(false)
+            }
             // The reader moved to another repository while it was read.
-            let shown = columns.snapshot()
-            if (shown.repositoryId != repositoryId) {
+            if (columns.snapshot().repositoryId != repositoryId) {
                 void api.closeTour(tourId)
                 return
             }
+            if (!showing())
+                return refuse(`${top.branch.name} isn't in the Branch Graph any more.`)
             let session = createSession(api, repositoryId, tourId, tour, branches, message => notify({ code: "tour.notice", message, transient: true }))
-            let branchId = top.branch.id
-            // A branch the Branch Graph leaves out shows once it reads every branch.
-            if (shown.graph && !workspaceGraph(shown.graph).branches.some(branch => branch.id == branchId))
-                columns.reveal(repositoryId, branchId)
             columns.open(branchId)
             inspection.openTour(branchId, session)
         },

@@ -1,3 +1,4 @@
+import { parseWorkspacePresentation } from "@laneway/settings"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import type { Window as HappyWindow } from "happy-dom"
 import { sampleTour } from "../../tour/test/sample-tour"
@@ -72,6 +73,16 @@ describe("Tour Column", () => {
         expect(app.controller.columns.snapshot().maximizedId).toBe(scenario.other.id)
         expect(tourColumn()!.closest(".column-group")?.classList.contains("maximized")).toBe(true)
 
+        // Escape first goes back to where the code map was followed from, then restores the column.
+        let view = app.controller.inspection.snapshot().auxiliary[scenario.other.id]!.find(candidate => candidate.kind == "tour")!
+        let escape = () => tourColumn()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))
+        await app.act(() => view.kind == "tour" && view.session.controller.openNode("rounding", 0))
+        await app.act(escape)
+        expect(page()).not.toBe("Rounding")
+        expect(app.controller.columns.snapshot().maximizedId).toBe(scenario.other.id)
+        await app.act(escape)
+        expect(app.controller.columns.snapshot().maximizedId).toBeUndefined()
+
         await app.act(() => press(button(tourColumn()!, `Compare this tour's #22 with ${scenario.other.name}`)))
         expect(app.controller.columns.snapshot().columns.find(column => column.kind == "comparison")).toMatchObject({
             comparison: { from: { ref: { kind: "commit", objectId: c } }, to: { ref: { kind: "branch", ref: scenario.other.preferredRef } } },
@@ -80,6 +91,36 @@ describe("Tour Column", () => {
         await app.act(() => press(button(tourColumn()!, "Close tour")))
         expect(tourColumn()).toBeNull()
         expect(scenario.closed).toEqual(["tour-1"])
+    })
+
+    test("gives a branch the Branch Graph leaves out its column by showing every branch, and reads again when cancelled", async () => {
+        let scenario = tourScenario()
+        let shown = scenario.graph.branches.filter(branch => branch.id != scenario.other.id)
+        let cancel = false
+        let app = await startReactApp({
+            ...scenario.api,
+            // Main refuses a Workspace State that focuses a column it doesn't keep.
+            updateWorkspace: async next => {
+                parseWorkspacePresentation(next)
+                return scenario.api.updateWorkspace(next)
+            },
+            readBranchGraph: async (_id, _refresh, allBranches) => {
+                if (allBranches && cancel) {
+                    cancel = false
+                    return { ok: false, error: { code: "git.cancelled", message: "Branch Graph read cancelled." } }
+                }
+                return { ok: true, graph: allBranches ? scenario.graph : { ...scenario.graph, branches: shown } }
+            },
+        })
+        await app.act(() => press(button(document.body, "Command Lens")))
+        await app.act(() => type(document.querySelector<HTMLInputElement>('[aria-label="Command Lens"] input')!, "tour"))
+        cancel = true
+
+        await app.act(() => press(document.querySelector<HTMLElement>('[aria-label="Command Lens"] [role="menuitem"]')!))
+
+        expect(app.controller.columns.snapshot()).toMatchObject({ graphView: { showAll: true, shown: false } })
+        expect(tourColumn()?.dataset.sourceColumnId).toBe(scenario.other.id)
+        expect((app.controller.snapshot() as { notice?: unknown }).notice).toBeUndefined()
     })
 
     test("refuses a tour no branch here holds the top of", async () => {
