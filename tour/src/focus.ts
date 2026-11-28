@@ -53,7 +53,8 @@ export function focusLines(file: FocusFile, spec: FocusEntry[], report: Report) 
         } else if ("re" in entry) {
             let pattern = new RegExp(entry.re)
             lines.forEach((line, index) => {
-                if (pattern.test(line))
+                // A line ending in a carriage return matches as the line it is, so `$` anchors as it would elsewhere.
+                if (pattern.test(line.endsWith("\r") ? line.slice(0, -1) : line))
                     selected.add(index + 1)
             })
         } else {

@@ -128,6 +128,14 @@ describe("patchLines", () => {
         expect(drawnHunks(excerpt(["all"], added).result!.patch)).toEqual([[0, 0, 1, 3]])
     })
 
+    test("on Windows line endings, draws the hunk and keeps each line's carriage return", () => {
+        let crlf = file("modified", ["@@ -1,3 +1,3 @@", " one\r", "-two\r", "+TWO\r", " three\r"])
+        let patch = excerpt([{ re: "TWO$" }], crlf).result!.patch
+
+        expect(drawnHunks(patch)).toEqual([[2, 1, 2, 1]])
+        expect(patchLines(patch).filter(line => line.kind != "hunk").every(line => line.text.endsWith("\r"))).toBe(true)
+    })
+
     test("on a missing final newline, keeps Git's notice", () => {
         expect(patchLines("@@ -1 +1 @@\n-one\n+uno\n\\ No newline at end of file\n").map(line => line.kind)).toEqual(["hunk", "deletion", "addition", "notice"])
     })

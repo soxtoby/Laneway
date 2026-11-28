@@ -172,8 +172,10 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
         if (!spec?.length || file.record.binary)
             return { file: file.key }
         let focus = focusExcerpt(file, focusLines(file, spec, report(where)), report(where))
-        for (let line of focus?.lines ?? [])
-            lines.add(line)
+        if (defines) {
+            for (let line of focus?.lines ?? [])
+                lines.add(line)
+        }
         return focus ? { file: file.key, focus } : { file: file.key }
     }
 

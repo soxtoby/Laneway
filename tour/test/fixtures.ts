@@ -6,8 +6,8 @@ import type { TourSource } from "../src/format"
 
 // A made-up recipe box with a stack of three pull requests on main:
 //   #11 recipes: plans menus, edits pantry.ts, adds shopping.ts (no final newline) and crème.ts.
-//   #12 pantry: built on #11's first commit, so it's behind #11, which gained a commit after; edits pantry.ts again
-//       and deletes "old helper.ts".
+//   #12 pantry: built on #11's first commit, so it's behind #11, whose next commit edits menu.ts and the first line of
+//       pantry.ts; edits pantry.ts's restock and deletes "old helper.ts".
 //   #13 windows: built on #12; edits a file with Windows line endings and adds a decision record.
 
 let directories: string[] = []
@@ -72,6 +72,10 @@ export function stackRepository(): StackRepository {
 
     git("checkout", "-q", "recipes")
     write("src/menu.ts", lines("export function planMenu(days: number) {", "    return days * 4", "}", "", "export let meals = 4"))
+    write(
+        "src/pantry.ts",
+        lines("export function stock(item: string, count = 1) {", "    return item.trim()", "}", "", "export function restock() {", "    return []", "}"),
+    )
     commit("Plan more meals")
 
     git("checkout", "-q", "-b", "windows", "pantry")
@@ -142,11 +146,11 @@ export function recipeSource(overrides: Partial<TourSource> = {}): TourSource {
                 lane: "data",
                 row: 1,
                 summary: "Restocks flour.",
-                focus: [{ a: "export function restock", n: 3 }],
+                focus: [{ a: "export function stock", n: 1 }, { a: "export function restock", n: 3 }],
             },
             { id: "helper", label: "old helper.ts", path: "src/old helper.ts", pr: 12, lane: "data", row: 2, summary: "Removed.", focus: ["changes"] },
             { id: "stable", label: "stable.ts", path: "src/stable.ts", lane: "data", row: 3, summary: "Reads as before.", focus: ["function stable"] },
-            { id: "windows", label: "windows.ts", path: "src/windows.ts", pr: 13, lane: "data", row: 4, summary: "Counts to 22.", focus: ["changes"] },
+            { id: "windows", label: "windows.ts", path: "src/windows.ts", pr: 13, lane: "data", row: 4, summary: "Counts to 22.", focus: [{ re: "22$" }] },
         ],
         edges: [{ from: "menu", to: "stock", label: "reads" }],
         stops: [{

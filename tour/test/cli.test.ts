@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { parseTour } from "../src/format"
 import { png, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "./fixtures"
@@ -51,6 +51,19 @@ describe("laneway-tour", () => {
         let tour = parseTour(JSON.parse(readFileSync(join(sourceDirectory, "recipes.tour", "tour.json"), "utf8")))
         expect(tour.ok && tour.value.stack.map(pr => pr.number)).toEqual([11, 12, 13])
         expect(existsSync(join(sourceDirectory, "recipes.tour", "screens", "list.png"))).toBe(true)
+    }, 60000)
+
+    test("build into a folder that holds something else fails, leaving it alone", () => {
+        let source = writeSource("elsewhere.json", recipeSource())
+        let out = temporaryDirectory("out")
+        mkdirSync(join(out, "screens"))
+        writeFileSync(join(out, "screens", "keep.png"), "mine")
+
+        let result = run("build", source, "--out", out)
+
+        expect(result.code).toBe(1)
+        expect(result.stderr).toContain("holds something other than a tour")
+        expect(readFileSync(join(out, "screens", "keep.png"), "utf8")).toBe("mine")
     }, 60000)
 
     test("check reports a source's problems and fails, writing nothing", () => {

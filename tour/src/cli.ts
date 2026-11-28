@@ -1,4 +1,4 @@
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { basename, dirname, extname, join, resolve } from "node:path"
 import { parseArgs } from "node:util"
 import { jsonSchema, parseSource, sourceVersion, tourVersion } from "./format"
@@ -74,7 +74,12 @@ export function main(args: string[]) {
     }
 
     let out = resolve(values.out ?? join(dirname(sourcePath), `${basename(sourcePath, extname(sourcePath))}.tour`))
-    // The screenshots are the tour's own, so a tour written again leaves none of the last one's.
+    // The screenshots are the tour's own, so a tour written again leaves none of the last one's. A folder that holds
+    // something else is left alone.
+    if (existsSync(out) && readdirSync(out).length && !existsSync(join(out, "tour.json"))) {
+        console.error(`${out} holds something other than a tour; choose an empty folder or a tour's.`)
+        return 1
+    }
     rmSync(join(out, "screens"), { recursive: true, force: true })
     mkdirSync(join(out, "screens"), { recursive: true })
     for (let { from, to } of resolved.screenshots)

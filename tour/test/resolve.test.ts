@@ -32,7 +32,16 @@ describe("resolveTour", () => {
         // #11 moved on after #12 forked from it, so #12 starts where it forked, not at #11's head.
         expect(pantry!.base).toEqual({ ref: "recipes", sha: repository.recipesFork })
         expect(windows!.base.sha).toBe(repository.git("rev-parse", "pantry").trim())
-        expect(recipes!.stat).toEqual({ files: 4, added: 7, removed: 3 })
+        expect(recipes!.stat).toEqual({ files: 4, added: 8, removed: 4 })
+    })
+
+    test("on a pull request behind the one below, reads its old version where it forks", () => {
+        let restock = result.tour!.nodes.find(node => node.id == "restock")!.view.focus!
+
+        // #11's later commit gave stock a count, which #12, forked before it, doesn't have.
+        expect(restock.patch).toContain("\n export function stock(item: string) {\n")
+        expect(restock.patch).not.toContain("count")
+        expect(result.tour!.files["12:src/pantry.ts"]!.patch).not.toContain("count")
     })
 
     test("on a file two pull requests change, keeps each one's patch apart", () => {
@@ -59,7 +68,7 @@ describe("resolveTour", () => {
         expect(stable).toMatchObject({ status: "unchanged", contents: "export function stable() {\n    return true\n}\n", hunkLines: [] })
     })
 
-    test("on a file with Windows line endings, keeps its carriage returns", () => {
+    test("on a file with Windows line endings, keeps its carriage returns and matches patterns at its lines' ends", () => {
         let windows = result.tour!.nodes.find(node => node.id == "windows")!
 
         expect(windows.view.focus!.patch).toContain("-export let second = 2\r\n+export let second = 22\r\n")
@@ -70,7 +79,7 @@ describe("resolveTour", () => {
 
         let restock = tour.nodes.find(node => node.id == "restock")!.view.focus!
         let stopView = tour.stops.find(stop => stop.id == "pantry")!.views.restock!.focus!
-        expect(restock.lines).toEqual([5, 6, 7])
+        expect(restock.lines).toEqual([1, 5, 6, 7])
         expect(stopView.patch).toContain("-    return []\n+    return ['flour']")
         expect(stopView.lead).toEqual({ hidden: 5, changed: 0 })
     })
