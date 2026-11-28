@@ -253,6 +253,10 @@ _Avoid_: Onboarding tour, product tour, explainer
 One part of a Tour's change, grouped as Look closely, Core, or Supporting: why it exists and how behaviour changed, the decisions a reviewer might question, each as its choice, rationale, and trade-off, with a rationale the author's agent inferred marked as not stated in the pull request, screenshots of where it is in the app, and its files in the code's flow order, key files with focused diffs and related files named with what changed.
 _Avoid_: Step, section, chapter
 
+**Tour Column**:
+A transient auxiliary column showing a Tour beside the Workspace Column of the branch that holds its top pull request, opening that column if needed. It opens only from **Open tour…** in the Command Lens, maximizes as a diff column does, and closes when Laneway restarts. Each pull request whose branch has moved on or been rewritten since the Tour says so, with a comparison from the Tour's head to the branch; a Tour no branch here holds the top of doesn't open.
+_Avoid_: Tour panel, Tour Workspace Column
+
 **Ticket Link**:
 A ticket association discovered from a stable textual reference or provider-native relationship, connecting the ticket to repository context without making it part of Git history.
 _Avoid_: Commit metadata

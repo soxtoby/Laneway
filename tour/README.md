@@ -12,7 +12,7 @@ node laneway-tour.mjs schema                                       # the source'
 
 The tool reads commits the repository already has and changes nothing. A problem names where it is, such as `stop pantry: key file menu isn't one of its files`, and then no tour is written.
 
-`bun tour/scripts/view.ts <tour folder>` builds the viewer ([ADR 0032](../docs/adr/0032-read-tours-in-one-viewer-on-diff-view.md)) and serves it with the tour beside it, at `http://localhost:47300/`.
+`bun tour/scripts/view.ts <tour folder>` builds the viewer ([ADR 0032](../docs/adr/0032-read-tours-in-one-viewer-on-diff-view.md)) and serves it with the tour beside it, at `http://localhost:47300/`. In the desktop app, **Open tour…** in the Command Lens opens a tour's `tour.json` beside its branch ([ADR 0033](../docs/adr/0033-open-tours-in-a-tour-column-beside-their-branch.md)).
 
 - `src/format.ts` defines both documents and their versions; a reader refuses a version it doesn't know.
 - `src/resolve.ts` resolves a source: patches, focused excerpts, and the names a tour can show.

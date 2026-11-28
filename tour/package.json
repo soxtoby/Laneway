@@ -5,7 +5,10 @@
     "exports": {
         "./format": "./src/format.ts",
         "./resolve": "./src/resolve.ts",
-        "./patch": "./src/patch.ts"
+        "./patch": "./src/patch.ts",
+        "./viewer": "./src/viewer/tour-viewer.tsx",
+        "./viewer-controller": "./src/viewer/tour-controller.ts",
+        "./viewer.css": "./src/viewer/viewer.css"
     },
     "dependencies": {
         "@laneway/diff-view": "workspace:*",
@@ -17,6 +20,7 @@
         "zod": "^4.6.7"
     },
     "devDependencies": {
+        "@pierre/diffs": "^1.6.2",
         "@types/react": "^19.3.0",
         "@types/react-dom": "^19.3.0"
     },

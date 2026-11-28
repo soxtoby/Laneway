@@ -1,6 +1,7 @@
 import type { Appearance, AuthorIdentitySettings, BranchGraphResult, BranchHistoryRequest, BranchHistoryResult, EntryDefaults, EntryProgress, EntryResult, GitSettingsState, RepositoryGraphSettings, RepositoryImageFile, ScriptFile, ScriptRunResult, Workspace } from "@laneway/shared"
 import type { ChangedWorktreesResult, ChangesRequest, ChangesResult, CommitDetails, ComparisonCommitResult, ComparisonRefsResult, FileDiffRequest, FileDiffResult, FileImageRequest, FileImageResult, FileListView, FileVersionRequest, FileVersionResult, RemoteImageResult } from "@laneway/shared"
 import type { WorktreeActionResult, WorktreePreviewResult, WorktreeRequest } from "@laneway/shared"
+import type { TourImageResult, TourOpenResult } from "@laneway/shared"
 import type { CommitDraft, LocalActionResult, LocalRequest } from "@laneway/shared"
 import type { DiscardRequest, DiscardResult, DiscardUndoResult } from "@laneway/shared"
 import type { ConflictActionResult, ConflictRequest } from "@laneway/shared"
@@ -88,6 +89,10 @@ declare global {
             readRemoteImage(url: string): Promise<RemoteImageResult>
             /** Opens a web or email link from rendered Markdown in the system's browser or mail app. */
             openLink(url: string): Promise<void>
+            /** Asks the reader for a tour's `tour.json` and reads it. */
+            openTour(): Promise<TourOpenResult>
+            readTourImage(tourId: string, image: string): Promise<TourImageResult>
+            closeTour(tourId: string): Promise<void>
             getState(): Promise<AppState>
             openRepository(): Promise<EntryResult>
             chooseDirectory(defaultPath?: string): Promise<string | undefined>

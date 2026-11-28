@@ -3,11 +3,13 @@ import "@laneway/ui/kit/theme.css"
 import "@laneway/ui/kit/utilities.css"
 import "@laneway/ui/theme.css"
 import "./page.css"
-import { queue } from "@laneway/ui/kit/Toast"
+import { MyToastRegion, queue } from "@laneway/ui/kit/Toast"
 import { createRoot } from "react-dom/client"
 import { parseTour } from "../format"
 import { createTourController, type Preferences } from "./tour-controller"
 import { TourViewer } from "./tour-viewer"
+import "./viewer.css"
+import "@laneway/diff-view/diff-view.css"
 
 // A tour served beside this page: `?tour=` names its tour.json, which is `tour/tour.json` otherwise, and its
 // screenshots are beside that.
@@ -45,7 +47,16 @@ async function show() {
         if (parsed.ok) {
             document.title = parsed.value.title
             let controller = createTourController(parsed.value, preferences, message => void queue.add({ title: message }, { timeout: 2200 }))
-            root.render(<TourViewer controller={controller} host={{ screenUrl: image => new URL(image, address).href }} />)
+            let host = {
+                screen: async (image: string) => new URL(image, address).href,
+                openLink: (url: string) => void window.open(url, "_blank", "noreferrer"),
+            }
+            root.render(
+                <>
+                    <TourViewer controller={controller} host={host} />
+                    <MyToastRegion />
+                </>,
+            )
             return
         }
         problems = parsed.problems

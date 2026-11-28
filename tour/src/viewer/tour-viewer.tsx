@@ -1,10 +1,11 @@
 import { Button } from "@laneway/ui/kit/Button"
 import { Dialog, Heading } from "@laneway/ui/kit/Dialog"
 import { Form } from "@laneway/ui/kit/Form"
+import { Menu, MenuItem, MenuTrigger } from "@laneway/ui/kit/Menu"
 import { Modal } from "@laneway/ui/kit/Modal"
 import { TextField } from "@laneway/ui/kit/TextField"
-import { MyToastRegion, queue } from "@laneway/ui/kit/Toast"
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { queue } from "@laneway/ui/kit/Toast"
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import { CodeMap } from "./code-map"
 import { PullRequestChip, Stat } from "./file-card"
@@ -13,27 +14,39 @@ import { AppFlow } from "./screens"
 import { TourContext, type TourHost, type TourScope, useTour } from "./tour-context"
 import type { TourController } from "./tour-controller"
 import { displayPath, pageTitle, tierLabels, tiers } from "./tour-data"
-import "./viewer.css"
-import "@laneway/diff-view/diff-view.css"
+
+export type { TourHost } from "./tour-context"
+
+interface TourViewerProps {
+    controller: TourController
+    host: TourHost
+    /**
+     * Where J, K, and Escape act: anywhere on the page, or, given an element, only while focus is within it, as when
+     * the viewer shares a window with other views and the view holding it takes focus.
+     */
+    keyScope?: RefObject<HTMLElement | null>
+}
 
 /**
  * A Tour: the overview, each stop, and every file, with the stops listed beside them and, in a column that stays put,
  * where the reader is in the app and in the code. J and K move between pages, and Escape goes back to where the
- * map or a name was followed from.
+ * map or a name was followed from. Narrow, it shows the page alone, with the pages in a menu.
+ *
+ * A host page shows the kit's toasts, and loads `viewer.css` and diff-view's stylesheet after its own.
  */
-export function TourViewer({ controller, host }: { controller: TourController; host: TourHost }) {
+export function TourViewer({ controller, host, keyScope }: TourViewerProps) {
     let snapshot = useSyncExternalStore(controller.subscribe, controller.snapshot)
     let tour = controller.tour
     let scroller = useRef<HTMLElement>(null)
     let [hovered, setHovered] = useState<string>()
     let [here, setHere] = useState<string>()
-    let [scope] = useState<TourScope>(() => ({
+    let scope = useMemo<TourScope>(() => ({
         controller,
         host,
         scroller,
         hover: node => setHovered(node),
         notify: message => void queue.add({ title: message }, { timeout: 2200 }),
-    }))
+    }), [controller, host])
     let page = controller.pages[snapshot.page]!
     let stop = page.kind == "stop" ? page.stop : undefined
     let inStop = new Set(stop?.nodes ?? [])
@@ -58,12 +71,15 @@ export function TourViewer({ controller, host }: { controller: TourController; h
     useEffect(() => () => cancelAnimationFrame(frame.current), [])
 
     // A page opens where it was left, or at its top, unless it opens at a file. Its diffs hold their room from their
-    // own effects, which run first, so the place is there to return to.
+    // own effects, which run first, so the place is there to return to. A viewer hidden and shown again, which runs its
+    // effects again, stays where the reader left it.
     let opened = `${snapshot.page}:${snapshot.back?.page ?? ""}`
+    let placed = useRef<string>(undefined)
     useEffect(() => {
         let element = scroller.current
-        if (element && !controller.snapshot().target)
+        if (placed.current != opened && element && !controller.snapshot().target)
             element.scrollTop = controller.snapshot().scrollTop
+        placed.current = opened
         spy()
     }, [opened, controller])
 
@@ -76,21 +92,25 @@ export function TourViewer({ controller, host }: { controller: TourController; h
                 return
             }
             let current = controller.snapshot()
-            if (event.key == "Escape" && current.back)
+            if (event.key == "Escape" && current.back) {
+                // Going back is Escape's first use here, before anything around the viewer takes it.
+                event.preventDefault()
                 controller.back()
-            else if (event.key == "j")
+            } else if (event.key == "j")
                 controller.goPage(current.page + 1)
             else if (event.key == "k")
                 controller.goPage(current.page - 1)
         }
-        addEventListener("keydown", keyed)
-        return () => removeEventListener("keydown", keyed)
-    }, [controller])
+        let target = keyScope ? keyScope.current : window
+        target?.addEventListener("keydown", keyed as EventListener)
+        return () => target?.removeEventListener("keydown", keyed as EventListener)
+    }, [controller, keyScope])
 
     return (
         <TourContext value={scope}>
             <div className="tour">
                 <header className="tour-topbar">
+                    <PagesMenu current={snapshot.page} />
                     <h1>{tour.title}</h1>
                     <div className="tour-stack">
                         {tour.stack.map((pr, index) => (
@@ -102,11 +122,12 @@ export function TourViewer({ controller, host }: { controller: TourController; h
                                     <span className="tour-stat">{`${pr.stat.files} ${pr.stat.files == 1 ? "file" : "files"},`}</span>
                                     <Stat added={pr.stat.added} removed={pr.stat.removed} />
                                 </StackLink>
+                                {host.stackStatus?.(pr.number)}
                             </span>
                         ))}
                     </div>
                     <span className="tour-spacer" />
-                    <LocalRootButton />
+                    {!host.fileTools && <LocalRootButton />}
                 </header>
                 <div className="tour-layout">
                     <nav className="tour-nav" aria-label="Pages">
@@ -163,14 +184,27 @@ export function TourViewer({ controller, host }: { controller: TourController; h
                     </aside>
                 </div>
                 <DefinitionChooser />
-                <MyToastRegion />
             </div>
         </TourContext>
     )
 }
 
 function StackLink({ url, children }: { url?: string; children: ReactNode }) {
-    return url ? <a className="tour-stack-pr" href={url} target="_blank" rel="noreferrer">{children}</a> : <span className="tour-stack-pr">{children}</span>
+    let { host } = useTour()
+    return url
+        ? (
+            <a
+                className="tour-stack-pr"
+                href={url}
+                onClick={event => {
+                    event.preventDefault()
+                    host.openLink(url)
+                }}
+            >
+                {children}
+            </a>
+        )
+        : <span className="tour-stack-pr">{children}</span>
 }
 
 function NavItem({ index, current, mark, tone, title }: { index: number; current: number; mark: ReactNode; tone: string; title: string }) {
@@ -184,6 +218,20 @@ function NavItem({ index, current, mark, tone, title }: { index: number; current
             <b aria-hidden="true">{mark}</b>
             <span>{title}</span>
         </AriaButton>
+    )
+}
+
+/** The pages, for a viewer too narrow to list them beside the page. */
+function PagesMenu({ current }: { current: number }) {
+    let { controller } = useTour()
+    let titles = ["Overview", ...controller.tour.stops.map((stop, index) => `${index + 1}. ${stop.title}`), "All files (full diff)"]
+    return (
+        <MenuTrigger>
+            <Button variant="secondary" className="tour-pages-menu">Pages</Button>
+            <Menu aria-label="Pages" selectionMode="single" selectedKeys={[String(current)]} onAction={key => controller.goPage(Number(key))}>
+                {titles.map((title, index) => <MenuItem key={index} id={String(index)}>{title}</MenuItem>)}
+            </Menu>
+        </MenuTrigger>
     )
 }
 

@@ -34,6 +34,7 @@ import { ColumnTabs, WorkspaceColumns } from "./workspace-columns"
 import { WorktreeDialog } from "./worktree-dialog"
 import "./laneway.css"
 import "@laneway/diff-view/diff-view.css"
+import "@laneway/tour/viewer.css"
 
 export function App({ api, controller }: { api: IconImageApi; controller: AppController }) {
     let snapshot = useSnapshot(controller)

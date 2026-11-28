@@ -2902,6 +2902,35 @@
     min-width: 380px;
 }
 
+/* A Tour Column: the tour fills it, laying itself out for the column's width rather than the window's. */
+.tour-column {
+    min-width: 480px;
+}
+
+.tour-column-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+
+    /* A file's scripts stay shown, as the tour's own buttons beside them do. */
+    .tour-file-tools .copy-path {
+        opacity: 1;
+    }
+}
+
+/* Where a pull request's branch stands since the tour, after its chip in the tour's stack. */
+.tour-stack-status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-1);
+    font-size: var(--font-size-sm);
+    color: var(--warning-color);
+
+    &[data-state="missing"] {
+        color: var(--text-color-disabled);
+    }
+}
+
 .diff-column-files {
     flex: 1 1 auto;
     min-height: 0;

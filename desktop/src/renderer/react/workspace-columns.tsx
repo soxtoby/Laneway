@@ -23,6 +23,8 @@ import { CommitDiffColumn, FileHistoryColumn, HostedDiffScope } from "./file-his
 import { type AuxiliaryView, type CommitDiffView, type FileHistoryView, hostedView, type Inspection, type InspectionSnapshot } from "./inspection"
 import { type Publish, publishBranches } from "./publish"
 import { ScriptButton } from "./script-button"
+import { TourColumn } from "./tour-column"
+import { minimumTourColumnWidth, tourColumnWidth } from "./tours"
 import { useRepositorySnapshot, useSnapshot } from "./use-snapshot"
 import { FileListViewMenu } from "./working-changes"
 import { workspaceGraph } from "./worktree-columns"
@@ -123,9 +125,9 @@ export const WorkspaceColumns = memo(function WorkspaceColumns({ controller, rep
                 // A collapsed column hides its auxiliary columns, and a column without its files has none to show.
                 let auxiliary = column.collapsed || column.kind == "recovery" || column.worktree?.missing ? [] : current?.auxiliary[column.id] ?? []
                 let attached = auxiliary.length > 0
-                // Only a column showing a diff column maximizes, sharing the row's view with its auxiliary columns at
-                // its own width.
-                let maximizable = auxiliary.some(view => view.kind == "diff")
+                // Only a column showing a diff or Tour Column maximizes, sharing the row's view with its auxiliary
+                // columns at its own width.
+                let maximizable = auxiliary.some(view => view.kind == "diff" || view.kind == "tour")
                 let maximized = maximizable && snapshot.maximizedId == column.id
                 // Every column has its group, so maximizing one changes only its class and nothing in it mounts again.
                 return (
@@ -172,8 +174,12 @@ export const WorkspaceColumns = memo(function WorkspaceColumns({ controller, rep
                                         key={`${view.id}:divider`}
                                         label="Resize auxiliary column"
                                         width={view.width}
-                                        minimum={view.kind == "diff" ? minimumDiffColumnWidth : minimumColumnWidth}
-                                        defaultWidth={defaultAuxiliaryColumnWidth}
+                                        minimum={view.kind == "diff"
+                                            ? minimumDiffColumnWidth
+                                            : view.kind == "tour"
+                                            ? minimumTourColumnWidth
+                                            : minimumColumnWidth}
+                                        defaultWidth={view.kind == "tour" ? tourColumnWidth : defaultAuxiliaryColumnWidth}
                                         attached={!last}
                                         onResize={width => controller.inspection.resizeAuxiliary(view.id, width)}
                                     />
@@ -623,6 +629,19 @@ function AuxiliaryFrame({ repositoryId, view, column, inspected, graph, controll
                             onClose={returnFocus}
                         />
                     </MaybeHostedDiffScope>
+                )
+                : view.kind == "tour"
+                ? (
+                    <TourColumn
+                        view={view}
+                        sourceName={column.name}
+                        root={root}
+                        stacked={stacked}
+                        controller={controller}
+                        maximized={maximized}
+                        onMaximize={() => controller.columns.toggleMaximized(column.id)}
+                        onClose={returnFocus}
+                    />
                 )
                 : view.kind == "history"
                 ? (

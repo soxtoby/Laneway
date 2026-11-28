@@ -1,10 +1,12 @@
 /* A Tour's page: the stops beside the page being read, which scrolls, and a column that stays put showing where the
-   reader is in the app and in the code. Colours come from the theme (@laneway/ui), as everywhere in Laneway. */
+   reader is in the app and in the code. It fills what hosts it, a page or a column, and lays itself out for its own
+   width. Colours come from the theme (@laneway/ui), as everywhere in Laneway. */
 
 .tour {
+    container: tour / inline-size;
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
-    height: 100vh;
+    height: 100%;
     background: var(--background-color);
     color: var(--text-color);
     font: 14px / 1.5 var(--font-family);
@@ -274,9 +276,11 @@
     }
 }
 
-/* Room below the last file, so it can scroll up to where the map marks it as read. */
+/* Room below the last file, so it can scroll up to where the map marks it as read. Its text can be selected, even in a
+   host that otherwise turns selection off. */
 .tour-main {
     overflow-y: auto;
+    user-select: text;
     padding: 22px 26px calc(100vh - 180px);
     min-width: 0;
 }
@@ -1168,15 +1172,35 @@
     gap: 8px;
 }
 
-@media (max-width: 1350px) {
+/* The pages are in a menu only while the viewer is too narrow to list them. */
+.tour-topbar .tour-pages-menu {
+    display: none;
+}
+
+@container tour (max-width: 1350px) {
     .tour-layout {
         grid-template-columns: 200px minmax(0, 1fr) 380px;
     }
 }
 
-@media (max-width: 1100px) {
+@container tour (max-width: 1100px) {
     .tour-layout {
         grid-template-columns: 170px minmax(0, 1fr) 300px;
+    }
+}
+
+@container tour (max-width: 900px) {
+    .tour-layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .tour-nav,
+    .tour-side {
+        display: none;
+    }
+
+    .tour-topbar .tour-pages-menu {
+        display: inline-flex;
     }
 }
 

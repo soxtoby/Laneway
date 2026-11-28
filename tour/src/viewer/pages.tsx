@@ -68,7 +68,7 @@ function Overview() {
                         {tour.stack.map((pr, index) => (
                             <span key={pr.number}>
                                 {index > 0 && " → "}
-                                {pr.url ? <a href={pr.url} target="_blank" rel="noreferrer">#{pr.number}</a> : `#${pr.number}`} {pr.title}
+                                {pr.url ? <WebLink url={pr.url}>#{pr.number}</WebLink> : `#${pr.number}`} {pr.title}
                             </span>
                         ))}
                         {tour.stack.filter(pr => pr.note).map(pr => <span key={pr.number} className="tour-stack-note">{` ⚠ #${pr.number}: ${pr.note}`}</span>)}
@@ -79,7 +79,7 @@ function Overview() {
                 <Section
                     key={document.file}
                     title={document.title}
-                    action={document.url && <a className="tour-btn" href={document.url} target="_blank" rel="noreferrer">{document.label ?? "On GitHub"} ↗</a>}
+                    action={document.url && <WebLink className="tour-btn" url={document.url}>{document.label ?? "On GitHub"} ↗</WebLink>}
                 >
                     <article className="tour-doc">
                         <TourDocument document={document} />
@@ -182,7 +182,7 @@ function AllFiles({ index }: { index: number }) {
 
 /** A document as it renders, through the same Markdown rendering as Laneway's diffs, which shows a new one whole. */
 function TourDocument({ document }: { document: Tour["documents"][number] }) {
-    let { controller } = useTour()
+    let { controller, host } = useTour()
     let file = controller.tour.files[document.file]!
     let page = documentPages.get(document) ?? {
         source: { kind: "commit", objectId: file.sha },
@@ -198,7 +198,7 @@ function TourDocument({ document }: { document: Tour["documents"][number] }) {
         readMarkdown: async () => ({ new: document.markdown }),
         readMarkdownPicture: async () => ({ state: "unavailable", reason: "A tour doesn't carry a document's pictures." }),
         readRemoteImage: async () => ({ ok: false, reason: "A tour doesn't load pictures from the web." }),
-        openLink: url => void window.open(url, "_blank", "noreferrer"),
+        openLink: host.openLink,
         // A link within the repository opens its file's page beside the document's, at the same commit.
         resolveLink: href => {
             let resolved = document.url ? URL.parse(href, document.url) : undefined
@@ -209,3 +209,20 @@ function TourDocument({ document }: { document: Tour["documents"][number] }) {
 }
 
 let documentPages = new WeakMap<object, FileDiffPage>()
+
+/** A link to a page on the web, which leaves the viewer however its host opens pages. */
+function WebLink({ url, className, children }: { url: string; className?: string; children: ReactNode }) {
+    let { host } = useTour()
+    return (
+        <a
+            className={className}
+            href={url}
+            onClick={event => {
+                event.preventDefault()
+                host.openLink(url)
+            }}
+        >
+            {children}
+        </a>
+    )
+}

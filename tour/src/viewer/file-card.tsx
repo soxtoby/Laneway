@@ -126,14 +126,14 @@ export function Stat({ added, removed }: { added: number; removed: number }) {
 
 /** Opening the file in VS Code from the reader's checkout, copying its path, and its page on GitHub. */
 function FileTools({ file, line }: { file: TourFile; line: number }) {
-    let { notify } = useTour()
+    let { host, notify } = useTour()
     let root = useTourValue(snapshot => snapshot.localRoot)
     let vscode = root && `vscode://file/${root.replaceAll("\\", "/").replace(/\/$/, "")}/${file.path}:${line}`
     return (
         <div className="tour-file-subbar">
             <span />
             <span className="tour-file-tools">
-                {vscode
+                {host.fileTools ? host.fileTools(file, line) : vscode
                     ? (
                         <Hint text={`Open in VS Code from ${root}`}>
                             <a className="tour-btn" href={vscode}>VS Code</a>
@@ -144,17 +144,28 @@ function FileTools({ file, line }: { file: TourFile; line: number }) {
                             <span className="tour-btn" aria-disabled="true">VS Code</span>
                         </Hint>
                     )}
-                <Button
-                    variant="secondary"
-                    className="tour-btn"
-                    onPress={() =>
-                        void navigator.clipboard.writeText(file.path).then(() => notify(`Copied ${file.path}`), () => notify("Couldn't copy the path"))}
-                >
-                    Copy path
-                </Button>
+                {!host.fileTools && (
+                    <Button
+                        variant="secondary"
+                        className="tour-btn"
+                        onPress={() =>
+                            void navigator.clipboard.writeText(file.path).then(() => notify(`Copied ${file.path}`), () => notify("Couldn't copy the path"))}
+                    >
+                        Copy path
+                    </Button>
+                )}
                 {file.url && (
                     <Hint text={`Open on GitHub at ${file.sha.slice(0, 7)}`}>
-                        <a className="tour-btn" href={file.url} target="_blank" rel="noreferrer">GitHub ↗</a>
+                        <a
+                            className="tour-btn"
+                            href={file.url}
+                            onClick={event => {
+                                event.preventDefault()
+                                host.openLink(file.url!)
+                            }}
+                        >
+                            GitHub ↗
+                        </a>
                     </Hint>
                 )}
             </span>
@@ -174,10 +185,13 @@ function useReveal(
 ) {
     let serial = target?.serial
     let line = target?.line
+    // A viewer hidden and shown again runs its effects again, but a target is brought into view once.
+    let handled = useRef<number>(undefined)
     useEffect(() => {
         let element = section.current
-        if (serial == undefined || !element)
+        if (serial == undefined || !element || handled.current == serial)
             return
+        handled.current = serial
         element.scrollIntoView({ block: "start" })
         element.removeAttribute("data-arrived")
         void element.offsetWidth
@@ -204,7 +218,7 @@ let selectNothing = () => {}
 /** A card's diff: its focused lines with what each gap hides, or its whole diff with the focused lines marked. */
 function TourDiff({ diff, card, mode, showFull }: { diff: RefObject<DiffLinesHandle | null>; card: Card; mode: Mode; showFull(): void }) {
     let scope = useTour()
-    let { controller } = scope
+    let { controller, host } = scope
     let { file, view } = card
     let focus = view.focus
     let page = diffPage(card, mode)
@@ -242,7 +256,12 @@ function TourDiff({ diff, card, mode, showFull }: { diff: RefObject<DiffLinesHan
                 showWhitespace={false}
                 selected={noLines}
                 select={selectNothing}
-                separators="counted"
+                {
+                    // With the file's versions to read, the lines between hunks can be shown; without, they're counted.
+                    ...host.readContext
+                        ? { readContext: (_: unknown, signal: AbortSignal) => host.readContext!(file, signal) }
+                        : { separators: "counted" as const }
+                }
                 {...focus ? { marked: { new: focus.lines, old: focus.deleted } } : {}}
                 links={links}
             />

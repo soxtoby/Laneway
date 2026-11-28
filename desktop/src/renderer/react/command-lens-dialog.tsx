@@ -9,7 +9,7 @@ import { lensResults } from "./command-lens"
 import { useSnapshot } from "./use-snapshot"
 
 let prompt = "Search open repositories and branches."
-let kinds = { repository: "Repo", branch: "Branch", command: "Command", compare: "Command" }
+let kinds = { repository: "Repo", branch: "Branch", command: "Command", compare: "Command", tour: "Command" }
 
 /**
  * The Command Lens: type to find an open repository, a branch in any of them, or a column command, and Enter to go

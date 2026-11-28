@@ -9,7 +9,7 @@ let { createTourController } = await import("../src/viewer/tour-controller")
 describe("TourViewer", () => {
     test("shows the overview, a stop's files once it's chosen, and the places a name is defined", async () => {
         let controller = createTourController(sampleTour(), memoryPreferences(), () => {})
-        let view = await renderReact(<TourViewer controller={controller} host={{ screenUrl: image => image }} />)
+        let view = await renderReact(<TourViewer controller={controller} host={{ screen: async image => image, openLink: () => {} }} />)
 
         expect(view.container.querySelector("h2")?.textContent).toBe("Overview")
         expect(view.container.querySelector(".tour-inferred")?.textContent).toBe("Not stated in the PR")

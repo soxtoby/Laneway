@@ -1,10 +1,23 @@
-import { createContext, type RefObject, useContext, useSyncExternalStore } from "react"
+import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
+import { createContext, type ReactNode, type RefObject, useContext, useSyncExternalStore } from "react"
+import type { TourFile } from "../format"
 import type { TourController, TourSnapshot } from "./tour-controller"
 
-/** What a page that hosts the viewer provides: where a tour's screenshots are. */
+/**
+ * What a page that hosts the viewer provides: a tour's screenshots, and how links leave the viewer. A host with the
+ * tour's repository can give more: tools for its files, their versions, and how its pull requests stand now.
+ */
 export interface TourHost {
-    /** A screenshot's address, from its path beside the tour. */
-    screenUrl(image: string): string
+    /** A screenshot's address, from its path beside the tour, once it's ready to show. */
+    screen(image: string): Promise<string>
+    /** Opens a page on the web, such as a pull request's, outside the viewer. */
+    openLink(url: string): void
+    /** A file's tools; without them a card offers VS Code from a folder the reader chooses, copying its path, and GitHub. */
+    fileTools?(file: TourFile, line: number): ReactNode
+    /** A file's two versions in its pull request, so its whole diff can show the lines between its hunks. */
+    readContext?(file: TourFile, signal: AbortSignal): Promise<FileDiffLoadedChangedFiles>
+    /** What the top bar adds to a pull request, such as that its branch has moved on since the tour. */
+    stackStatus?(pr: number): ReactNode
 }
 
 export interface TourScope {

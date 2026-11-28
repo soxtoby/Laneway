@@ -25,6 +25,7 @@ import { createRepositoryScripts, type RepositoryScriptsController } from "./rep
 import { createReword, type Reword } from "./reword"
 import { createStashes, type Stashes } from "./stashes"
 import { createStore, type Store } from "./store"
+import { createTours } from "./tours"
 import { createWorktreeActions, type WorktreeActions } from "./worktree-actions"
 import { workspaceGraph } from "./worktree-columns"
 
@@ -364,6 +365,7 @@ export function createAppController(api: Api): AppController {
     })
 
     let comparisonPicker = createComparisonPicker(api, columns, inspection)
+    let tours = createTours({ api, columns, inspection, notify })
     let lens = createCommandLens({ api, workspace: () => ready()?.workspace })
 
     // The active repository's open columns' local branches; a column showing a remote branch has no stack to update.
@@ -604,6 +606,8 @@ export function createAppController(api: Api): AppController {
             lens.close()
             if (result.kind == "compare")
                 return comparisonPicker.open()
+            if (result.kind == "tour")
+                return tours.open(result.repositoryId)
             if (result.kind == "command")
                 return columns.move(result.nodeId, result.delta)
             if (result.repositoryId != ready()?.workspace.activeRepositoryId)

@@ -7,6 +7,7 @@ import { registerInspectionHandlers } from "./ipc/inspection-ipc"
 import { registerMarkdownHandlers } from "./ipc/markdown-ipc"
 import { registerOperationHandlers } from "./ipc/operation-ipc"
 import { registerRepositoryHandlers } from "./ipc/repository-ipc"
+import { registerTourHandlers } from "./ipc/tour-ipc"
 import { OpenRepositories } from "./repositories"
 import { readyUpdate, registerUpdates } from "./updates"
 import { createWindow, resource } from "./window"
@@ -106,6 +107,7 @@ function registerHandlers() {
     registerOperationHandlers(repositories, enginePath, commitDrafts)
     registerInspectionHandlers(repositories, enginePath)
     registerMarkdownHandlers()
+    registerTourHandlers()
     ipcMain.handle("app:state", async () => ({
         workspace: await workspace.refreshAvailability(),
         settings: await repositories.gitSettings(),

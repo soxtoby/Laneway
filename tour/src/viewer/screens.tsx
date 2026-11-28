@@ -1,5 +1,5 @@
 import { Checkbox } from "@laneway/ui/kit/Checkbox"
-import { useId } from "react"
+import { useEffect, useId, useState } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import type { Tour } from "../format"
 import { useTour, useTourValue } from "./tour-context"
@@ -15,6 +15,7 @@ export function ScreenArea() {
     let screenId = useTourValue(snapshot => snapshot.screens.screen)
     let showHotspots = useTourValue(snapshot => snapshot.showHotspots)
     let screen = controller.tour.screens.find(candidate => candidate.id == screenId)
+    let url = useScreen(host, screen?.image)
     if (!screen)
         return null
     let { width, height } = screen
@@ -22,7 +23,7 @@ export function ScreenArea() {
         <div className="tour-screen-area">
             <figure className={showHotspots ? "tour-shot" : "tour-shot quiet"}>
                 <div className="tour-shot-frame" style={{ aspectRatio: `${width} / ${height}` }}>
-                    <img src={host.screenUrl(screen.image)} alt={screen.title} />
+                    {url && <img src={url} alt={screen.title} />}
                     {(screen.hotspots ?? []).map((hotspot, index) => {
                         let classes = [
                             "tour-hotspot",
@@ -63,6 +64,21 @@ export function ScreenArea() {
             </figure>
         </div>
     )
+}
+
+/** A screenshot's address once the host has it ready; the frame keeps its room meanwhile. */
+function useScreen(host: { screen(image: string): Promise<string> }, image: string | undefined) {
+    let [loaded, setLoaded] = useState<{ image: string; url: string }>()
+    useEffect(() => {
+        if (!image)
+            return
+        let current = true
+        void host.screen(image).then(url => current && setLoaded({ image, url }), () => {})
+        return () => {
+            current = false
+        }
+    }, [host, image])
+    return loaded?.image == image ? loaded?.url : undefined
 }
 
 // The mini flow's boxes and the gaps between them, in pixels.

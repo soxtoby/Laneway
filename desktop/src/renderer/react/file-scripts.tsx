@@ -92,15 +92,16 @@ export function CopyPathButton({ path }: { path: string }) {
  * button like a worktree column's: its icon repeats the repository's last File Script on the file, or copies the
  * file's repository-relative path before any has run, confirming the copy, and its chevron lists copying the path,
  * then the File Scripts saved for every repository, then the repository's own, each with a gear that configures or
- * deletes it, then creating one. A file with no worktree to run in has only the button that copies its path.
+ * deletes it, then creating one. A file with no worktree to run in has only the button that copies its path. Given a
+ * line, its scripts run on the file at that line.
  */
-export function FileScriptButton({ path, scripts }: { path: string; scripts?: FileScriptRunner }) {
+export function FileScriptButton({ path, line, scripts }: { path: string; line?: number; scripts?: FileScriptRunner }) {
     let [copied, confirm] = useCopied()
     if (!scripts)
         return <CopyPathButton path={path} />
     let last = scripts.last
     let run = (scriptId: string) => {
-        let ran = scripts.run(scriptId, path)
+        let ran = scripts.run(scriptId, path, line)
         if (scriptId == copyPathScriptId)
             void ran.then(confirm)
     }

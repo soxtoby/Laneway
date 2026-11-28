@@ -9,6 +9,7 @@ export type LensResult =
     | { kind: "repository"; repositoryId: string; nodeId: string; label: string; detail: string; score: number }
     | { kind: "branch"; repositoryId: string; nodeId: string; label: string; detail: string; score: number }
     | { kind: "compare"; repositoryId: string; nodeId: string; label: string; detail: string; score: number }
+    | { kind: "tour"; repositoryId: string; nodeId: string; label: string; detail: string; score: number }
     | { kind: "command"; repositoryId: string; nodeId: string; label: string; detail: string; score: number; delta: number }
 
 export interface LensSnapshot {
@@ -76,8 +77,9 @@ export function lensResults(
     if (!needle)
         return []
     let results: LensResult[] = []
+    let available = workspace.repositories.some(repository => repository.id == activeId && repository.status == "available")
     let compareScore = textScore("Compare refs…", needle)
-    if (activeId && compareScore && workspace.repositories.some(repository => repository.id == activeId && repository.status == "available")) {
+    if (activeId && available && compareScore) {
         results.push({
             kind: "compare",
             repositoryId: activeId,
@@ -87,6 +89,9 @@ export function lensResults(
             score: compareScore,
         })
     }
+    let tourScore = textScore("Open tour…", needle)
+    if (activeId && available && tourScore)
+        results.push({ kind: "tour", repositoryId: activeId, nodeId: "open-tour", label: "Open tour…", detail: "A tour's tour.json", score: tourScore })
     if (activeId && focusedColumnId) {
         for (let command of [{ label: "Move column left", delta: -1 }, { label: "Move column right", delta: 1 }]) {
             let score = textScore(command.label, needle)

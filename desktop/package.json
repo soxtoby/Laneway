@@ -18,6 +18,7 @@
         "@laneway/git": "workspace:*",
         "@laneway/settings": "workspace:*",
         "@laneway/shared": "workspace:*",
+        "@laneway/tour": "workspace:*",
         "@laneway/ui": "workspace:*",
         "@pierre/diffs": "^1.6.2",
         "@tabler/icons": "^3.50.0",

@@ -1,4 +1,4 @@
-import type { BranchGraph, ChangedFile, FileDiffPage, Workspace } from "@laneway/shared"
+import type { BranchGraph, BranchHistoryRequest, BranchHistoryResult, ChangedFile, FileDiffPage, Workspace } from "@laneway/shared"
 
 /** A worktree column on a branch with one commit, whose Working Changes and commit both change the files at `paths`. */
 export function inspectionScenario(paths = ["src/file.txt", "other.txt"]) {
@@ -240,6 +240,9 @@ export function fakeLaneway(overrides: Partial<Window["laneway"]> = {}): Window[
         cancelInspection: async () => false,
         readRemoteImage: async () => ({ ok: false, reason: "Pictures from the web unavailable" }),
         openLink: async () => undefined,
+        openTour: async () => ({ ok: false, cancelled: true }),
+        readTourImage: async () => ({ ok: false, reason: "No tour is open" }),
+        closeTour: async () => undefined,
         readFileHistory: async () => ({ ok: true, page: { entries: [] } }),
         openRepository: async () => ({ ok: false, error: { code: "git.cancelled", message: "Cancelled" } }),
         chooseDirectory: async defaultPath => defaultPath,
@@ -291,5 +294,49 @@ export function appState() {
         fileListView: { layout: "flat" as const, grouping: "none" as const },
         showCommitAges: true,
         platform: "win32",
+    }
+}
+
+/**
+ * Reads branch history as Git does from commits' parents: the first-parent line from `tip`, leaving out every commit a
+ * base tip reaches. A ref that isn't `tip` or a branch at it fails, as the engine refuses a ref that has moved.
+ */
+export function historyOf(parents: Record<string, string[]>, refs: Record<string, string> = {}) {
+    return async (_repositoryId: string, request: BranchHistoryRequest): Promise<BranchHistoryResult> => {
+        let failed = (message: string): BranchHistoryResult => ({ ok: false, error: { code: "git.command-failed", message } })
+        if (!parents[request.tip])
+            return failed(`bad object ${request.tip}`)
+        if (request.branchRef != request.tip && refs[request.branchRef] != request.tip)
+            return failed("The branch moved before Laneway could expand its commits.")
+        let reached = new Set<string>()
+        let reach = (id: string) => {
+            if (reached.has(id) || !parents[id])
+                return
+            reached.add(id)
+            parents[id]!.forEach(reach)
+        }
+        request.baseTips.forEach(reach)
+        let line: string[] = []
+        for (let id: string | undefined = request.tip; id && !reached.has(id); id = parents[id]?.[0])
+            line.push(id)
+        let offset = request.offset ?? 0, limit = request.limit ?? 100
+        let commits = line.slice(offset, offset + limit).map(objectId => ({
+            objectId,
+            parentIds: parents[objectId]!,
+            subject: `Commit ${objectId.slice(0, 7)}`,
+            authorName: "Developer",
+            authorEmail: "developer@example.test",
+            authoredAt: 1788566400,
+        }))
+        return {
+            ok: true,
+            page: {
+                branchRef: request.branchRef,
+                tip: request.tip,
+                baseTips: request.baseTips,
+                commits,
+                ...line.length > offset + limit ? { nextOffset: offset + limit } : {},
+            },
+        }
     }
 }
