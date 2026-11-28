@@ -1,13 +1,13 @@
 import type { BranchGraphWorktree } from "@laneway/shared"
+import { ModifiedIcon } from "@laneway/ui/icons"
+import { Button } from "@laneway/ui/kit/Button"
+import { Dialog, Heading } from "@laneway/ui/kit/Dialog"
+import { Modal } from "@laneway/ui/kit/Modal"
 import { useState } from "react"
 import { DialogHeader } from "./dialog-header"
 import { FormError } from "./form-error"
 import type { HistoricalEdits } from "./historical-edit"
-import { ModifiedIcon } from "./icons"
 import { TransferReview, useTransferScope } from "./transfer"
-import { Button } from "./ui/Button"
-import { Dialog, Heading } from "./ui/Dialog"
-import { Modal } from "./ui/Modal"
 import { useSnapshot } from "./use-snapshot"
 
 type Session = NonNullable<BranchGraphWorktree["historicalEdit"]>

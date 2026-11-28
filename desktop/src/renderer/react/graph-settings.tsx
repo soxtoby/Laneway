@@ -1,13 +1,13 @@
 import type { BranchGraph, RepositoryGraphSettings } from "@laneway/shared"
+import { SettingsIcon } from "@laneway/ui/icons"
+import { Button } from "@laneway/ui/kit/Button"
+import { Dialog, DialogTrigger, Heading } from "@laneway/ui/kit/Dialog"
+import { Description, Label } from "@laneway/ui/kit/Form"
+import { Popover } from "@laneway/ui/kit/Popover"
+import { TextField } from "@laneway/ui/kit/TextField"
+import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import { useState } from "react"
 import { Button as AriaButton, Form, Radio, RadioGroup } from "react-aria-components"
-import { SettingsIcon } from "./icons"
-import { Button } from "./ui/Button"
-import { Dialog, DialogTrigger, Heading } from "./ui/Dialog"
-import { Description, Label } from "./ui/Form"
-import { Popover } from "./ui/Popover"
-import { TextField } from "./ui/TextField"
-import { Tooltip, TooltipTrigger } from "./ui/Tooltip"
 
 /**
  * The Branch Graph's settings: the remote its Primary Branch and remote branches come from, when there is a choice,

@@ -1,13 +1,13 @@
 import type { CompositionSource, CompositionTarget, DiffSource } from "@laneway/shared"
+import { Button } from "@laneway/ui/kit/Button"
+import { Checkbox } from "@laneway/ui/kit/Checkbox"
+import { GripVertical } from "@laneway/ui/kit/icons"
+import { TextField } from "@laneway/ui/kit/TextField"
+import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import { createContext, type MouseEvent, useContext, useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import type { Composition, CompositionSnapshot, Edges, Landing, TransferSelection } from "./composition"
 import { RemovedCommits } from "./removed-commits"
-import { Button } from "./ui/Button"
-import { Checkbox } from "./ui/Checkbox"
-import { GripVertical } from "./ui/icons"
-import { TextField } from "./ui/TextField"
-import { Tooltip, TooltipTrigger } from "./ui/Tooltip"
 import { useSnapshot } from "./use-snapshot"
 
 /** What a column's grips and destinations move within: the repository, its remote, and the column's branch. */

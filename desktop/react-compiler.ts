@@ -14,7 +14,7 @@ let cache = join(tmpdir(), "laneway-react-compiler")
 export let reactCompiler: BunPlugin = {
     name: "react-compiler",
     setup(build) {
-        build.onLoad({ filter: /[\\/]desktop[\\/]src[\\/]renderer[\\/].*\.tsx$/ }, async ({ path }) => {
+        build.onLoad({ filter: /[\\/](desktop[\\/]src[\\/]renderer|ui[\\/]src)[\\/].*\.tsx$/ }, async ({ path }) => {
             let source = await Bun.file(path).text()
             let cached = join(cache, `${Bun.hash(`${Bun.version}:${path}:${source}`).toString(36)}.js`)
             if (await Bun.file(cached).exists())

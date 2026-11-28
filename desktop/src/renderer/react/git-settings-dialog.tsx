@@ -1,11 +1,11 @@
+import { Hint } from "@laneway/ui/controls"
+import { Button } from "@laneway/ui/kit/Button"
+import { Dialog, Heading } from "@laneway/ui/kit/Dialog"
+import { Modal } from "@laneway/ui/kit/Modal"
+import { TextField } from "@laneway/ui/kit/TextField"
 import { useId } from "react"
-import { Hint } from "./controls"
 import { DialogHeader } from "./dialog-header"
 import type { GitSettings } from "./git-settings"
-import { Button } from "./ui/Button"
-import { Dialog, Heading } from "./ui/Dialog"
-import { Modal } from "./ui/Modal"
-import { TextField } from "./ui/TextField"
 import { useSnapshot } from "./use-snapshot"
 
 /** The System Git dialog. While a change runs, its controls wait. */

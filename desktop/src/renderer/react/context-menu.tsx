@@ -1,8 +1,8 @@
+import { Menu } from "@laneway/ui/kit/Menu"
+import { Popover } from "@laneway/ui/kit/Popover"
 import { createContext, type ReactNode, type RefObject, useCallback, useContext, useState } from "react"
 import { RootMenuTriggerStateContext } from "react-aria-components"
 import { useMenuTriggerState } from "react-stately"
-import { Menu } from "./ui/Menu"
-import { Popover } from "./ui/Popover"
 
 export interface ContextMenuRequest {
     /** Where the menu opens: the pointer, or under the target for the keyboard. Focus returns to the target. */

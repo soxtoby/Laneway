@@ -1,10 +1,10 @@
+import { Hint } from "@laneway/ui/controls"
+import { CloseIcon, FetchFailedIcon, FetchIcon, PullIcon } from "@laneway/ui/icons"
+import { Button } from "@laneway/ui/kit/Button"
+import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import { Button as AriaButton } from "react-aria-components"
 import type { BackgroundFetch } from "./background-fetch"
-import { Hint } from "./controls"
-import { CloseIcon, FetchFailedIcon, FetchIcon, PullIcon } from "./icons"
 import type { PullLatest } from "./pull-latest"
-import { Button } from "./ui/Button"
-import { Tooltip, TooltipTrigger } from "./ui/Tooltip"
 import { useSnapshot } from "./use-snapshot"
 
 /**

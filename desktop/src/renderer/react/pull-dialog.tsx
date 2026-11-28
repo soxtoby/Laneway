@@ -1,11 +1,11 @@
 import type { PullStackOutcome, PullStackStatus } from "@laneway/shared"
+import { Button } from "@laneway/ui/kit/Button"
+import { Dialog, Heading } from "@laneway/ui/kit/Dialog"
+import { Disclosure, DisclosureHeader, DisclosurePanel } from "@laneway/ui/kit/Disclosure"
+import { Modal } from "@laneway/ui/kit/Modal"
 import { useState } from "react"
 import { DialogHeader } from "./dialog-header"
 import type { PullLatest } from "./pull-latest"
-import { Button } from "./ui/Button"
-import { Dialog, Heading } from "./ui/Dialog"
-import { Disclosure, DisclosureHeader, DisclosurePanel } from "./ui/Disclosure"
-import { Modal } from "./ui/Modal"
 import { useSnapshot } from "./use-snapshot"
 
 let statusLabels: Record<PullStackStatus, string> = {

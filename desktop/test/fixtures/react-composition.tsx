@@ -1,7 +1,7 @@
 // Drives the React composition views with real pointer drags in Electron; react-composition-electron.test.ts reads the result.
-import "../../src/renderer/react/ui/theme.css"
-import "../../src/renderer/react/ui/utilities.css"
-import "../../src/renderer/react/theme.css"
+import "@laneway/ui/kit/theme.css"
+import "@laneway/ui/kit/utilities.css"
+import "@laneway/ui/theme.css"
 import "../../src/renderer/react/page.css"
 import "../../src/renderer/react/laneway.css"
 import type { CompositionRequest, LocalRequest } from "@laneway/shared"

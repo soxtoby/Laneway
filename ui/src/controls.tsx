@@ -3,8 +3,8 @@ import type { ElementType, HTMLAttributes, PointerEvent, ReactElement, ReactNode
 import { useContext, useEffect, useRef } from "react"
 import { Button as AriaButton, type ButtonProps, TooltipContext, type TooltipProps, type TooltipTriggerState, TooltipTriggerStateContext } from "react-aria-components"
 import { MoreIcon } from "./icons"
-import { Menu, MenuItem, MenuTrigger, SubmenuTrigger } from "./ui/Menu"
-import { Tooltip, TooltipTrigger } from "./ui/Tooltip"
+import { Menu, MenuItem, MenuTrigger, SubmenuTrigger } from "./kit/Menu"
+import { Tooltip, TooltipTrigger } from "./kit/Tooltip"
 
 interface IconButtonProps extends Pick<ButtonProps, "onPress" | "isDisabled" | "aria-expanded" | "slot"> {
     label: string

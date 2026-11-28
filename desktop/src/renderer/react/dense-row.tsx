@@ -1,8 +1,8 @@
+import { MoreMenu } from "@laneway/ui/controls"
 import clsx from "clsx"
 import { type MouseEvent, type ReactNode, useRef } from "react"
 import { GridListItem, type GridListItemProps, type GridListItemRenderProps, TreeItem, TreeItemContent, type TreeItemContentRenderProps, type TreeItemProps } from "react-aria-components"
 import { useContextMenu } from "./context-menu"
-import { MoreMenu } from "./controls"
 
 /** A row's actions: its context menu and its hover menu button show the same items. */
 export interface RowMenu {

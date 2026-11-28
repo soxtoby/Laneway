@@ -1,7 +1,7 @@
 import { firstEmoji, monogramText, RepositoryIconSchema, repositoryInitials } from "@laneway/shared"
+import { expandAllNode } from "@laneway/ui/icon-nodes"
 import { describe, expect, test } from "bun:test"
 import { iconLabel, loadIconCatalog, popularIcons, searchIcons } from "../src/renderer/react/icon-catalog"
-import { expandAllNode } from "../src/renderer/react/icon-nodes"
 
 describe("Application icons", () => {
     test("the diff's expand control draws Tabler's selector, as the column's Expand all does", async () => {

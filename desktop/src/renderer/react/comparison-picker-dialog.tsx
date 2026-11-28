@@ -1,11 +1,11 @@
+import { Dialog } from "@laneway/ui/kit/Dialog"
+import { Header, Menu, MenuItem, MenuSection } from "@laneway/ui/kit/Menu"
+import { Modal } from "@laneway/ui/kit/Modal"
+import { SearchField } from "@laneway/ui/kit/SearchField"
 import { Autocomplete } from "react-aria-components"
 import { refName } from "./comparison-columns"
 import { type ComparisonPicker, pickerChoices } from "./comparison-picker"
 import { DialogHeader } from "./dialog-header"
-import { Dialog } from "./ui/Dialog"
-import { Header, Menu, MenuItem, MenuSection } from "./ui/Menu"
-import { Modal } from "./ui/Modal"
-import { SearchField } from "./ui/SearchField"
 import { useSnapshot } from "./use-snapshot"
 
 export function ComparisonPickerDialog({ picker }: { picker: ComparisonPicker }) {

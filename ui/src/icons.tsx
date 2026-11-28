@@ -1,8 +1,7 @@
 import { createReactComponent, IconAdjustmentsHorizontal, IconAlertOctagon, IconAlertTriangle, IconArchive, IconArrowBackUp, IconArrowBarToDown, IconArrowBarToUp, IconArrowBarToUpDashed, IconArrowForwardUp, IconArrowRight, IconArrowsDiagonal, IconArrowsDiagonalMinimize2, IconArrowsExchange, IconArrowUp, IconBulb, IconCheck, IconChevronDown, IconChevronsLeft, IconChevronsRight, IconCircleArrowUp, IconCopy, IconDots, IconExternalLink, IconFileDiff, IconFlame, IconFolder, IconFolderOpen, IconGitBranch, IconGitCompare, IconGitMerge, IconInfoCircle, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconLetterT, IconListTree, IconMarkdown, IconMessageReport, IconMinus, IconMoodSmile, IconMoon, IconPencil, IconPencilPlus, IconPhoto, IconPhotoOff, IconPhotoPlus, IconPlus, IconRefresh, IconRefreshAlert, IconSearch, IconSelector, IconSettings, IconSun, IconTag, IconTextWrap, IconX } from "@tabler/icons-react"
 import { createElement, type ReactNode } from "react"
-import type { CatalogNode } from "./icon-catalog"
-import { collapseAllNode, customIconPaths, forcePublishNode } from "./icon-nodes"
-import { tablerIcon } from "./ui/icons"
+import { type CatalogNode, collapseAllNode, customIconPaths, forcePublishNode } from "./icon-nodes"
+import { tablerIcon } from "./kit/icons"
 
 // Application icons, from Tabler (ADR 0024).
 export let ArchiveIcon = tablerIcon(IconArchive)

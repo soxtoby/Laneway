@@ -1,15 +1,15 @@
 import type { DiffRow, MarkdownDiff as Diff } from "@laneway/markdown-diff"
 import type { DiffLayout, FileDiffPage, FileVersion, RemoteImageResult } from "@laneway/shared"
+import { Hint } from "@laneway/ui/controls"
+import { BrokenPictureIcon, CautionIcon, DangerIcon, ImportantIcon, NoteIcon, TipIcon, WarningIcon } from "@laneway/ui/icons"
+import { Button } from "@laneway/ui/kit/Button"
 import type { ElementContent } from "hast"
 import { type Components, toJsxRuntime } from "hast-util-to-jsx-runtime"
 import { type ComponentProps, type ComponentType, createContext, Fragment, type ReactNode, useContext, useEffect, useEffectEvent, useState } from "react"
 import { jsx, jsxs } from "react/jsx-runtime"
-import { Hint } from "./controls"
-import { BrokenPictureIcon, CautionIcon, DangerIcon, ImportantIcon, NoteIcon, TipIcon, WarningIcon } from "./icons"
 import { imageMimeType } from "./image-files"
 import { type MarkdownVersions, oldDocumentPath } from "./markdown-files"
 import { type PictureSource, pictureSource, usePicture } from "./markdown-pictures"
-import { Button } from "./ui/Button"
 
 /** What a rendered Markdown diff reads: the document's versions, the pictures it shows, and where its links go. */
 export interface MarkdownReader {

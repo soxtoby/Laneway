@@ -1,4 +1,4 @@
-/* Laneway's theme over the React Aria starter's variables (ui/theme.css). Screens and Laneway's
+/* Laneway's theme over the React Aria starter's variables (kit/theme.css). Screens and Laneway's
    own components use these variables; colours are only written here.
    `:root:root` outranks the starter's `:root` rules wherever the bundler places them. */
 :root:root {

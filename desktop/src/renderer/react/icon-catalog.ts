@@ -1,7 +1,5 @@
+import type { CatalogNode } from "@laneway/ui/icon-nodes"
 import { useSyncExternalStore } from "react"
-
-/** A Tabler icon's shapes, drawn on its 24-unit grid. */
-export type CatalogNode = [tag: string, attributes: Record<string, string>][]
 
 /** Every Tabler outline icon by its kebab-case name, with the search tags Tabler publishes for each. */
 export interface IconCatalog {

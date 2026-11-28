@@ -1,6 +1,6 @@
+import { Hint } from "@laneway/ui/controls"
 import { createContext, useContext, useSyncExternalStore } from "react"
 import { commitAge } from "./commit-dates"
-import { Hint } from "./controls"
 
 /** Whether commit rows show their ages, as the setting a column's menu toggles says. */
 export let CommitAgesShown = createContext(true)

@@ -1,8 +1,8 @@
+import { WorkingChangesIcon } from "@laneway/ui/icons"
+import { Menu, MenuItem, MenuTrigger } from "@laneway/ui/kit/Menu"
+import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import { Button, ToggleButton } from "react-aria-components"
 import type { ComparisonColumnNode } from "./comparison-columns"
-import { WorkingChangesIcon } from "./icons"
-import { Menu, MenuItem, MenuTrigger } from "./ui/Menu"
-import { Tooltip, TooltipTrigger } from "./ui/Tooltip"
 
 export function ComparisonWorkingChanges(
     { comparison, onChange }: { comparison: ComparisonColumnNode; onChange(side: "from" | "to", include: boolean): void },

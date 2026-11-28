@@ -1,9 +1,9 @@
+import { IconButton } from "@laneway/ui/controls"
+import { CloseIcon } from "@laneway/ui/icons"
+import { Select, SelectItem } from "@laneway/ui/kit/Select"
+import { TextField } from "@laneway/ui/kit/TextField"
 import type { Ref } from "react"
-import { IconButton } from "./controls"
-import { CloseIcon } from "./icons"
 import type { FileFilter } from "./inspection"
-import { Select, SelectItem } from "./ui/Select"
-import { TextField } from "./ui/TextField"
 
 let statuses = ["all", "added", "modified", "deleted", "renamed", "copied", "type changed", "conflicted"]
 

@@ -18,7 +18,7 @@ export default defineConfig(
         },
     },
     {
-        files: ["desktop/src/renderer/**/*.{ts,tsx}", "desktop/test/**/*.{ts,tsx}"],
+        files: ["desktop/src/renderer/**/*.{ts,tsx}", "desktop/test/**/*.{ts,tsx}", "ui/src/**/*.{ts,tsx}"],
         extends: [reactHooks.configs.flat.recommended],
     },
 )

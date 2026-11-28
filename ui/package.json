@@ -1,0 +1,24 @@
+{
+    "name": "@laneway/ui",
+    "private": true,
+    "type": "module",
+    "exports": {
+        "./kit/*.css": "./src/kit/*.css",
+        "./kit/*": "./src/kit/*.tsx",
+        "./theme.css": "./src/theme.css",
+        "./controls": "./src/controls.tsx",
+        "./icons": "./src/icons.tsx",
+        "./icon-nodes": "./src/icon-nodes.ts"
+    },
+    "dependencies": {
+        "@tabler/icons-react": "^3.50.0",
+        "clsx": "^2.1.1",
+        "react": "^19.3.1",
+        "react-aria-components": "1.22.1",
+        "react-dom": "^19.3.1"
+    },
+    "devDependencies": {
+        "@types/react": "^19.3.0",
+        "@types/react-dom": "^19.3.0"
+    }
+}

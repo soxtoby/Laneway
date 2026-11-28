@@ -1,8 +1,8 @@
 import type { DiffLayout, DiffLine, FileDiffPage } from "@laneway/shared"
+import { expandAllNode } from "@laneway/ui/icon-nodes"
 import { canUseWASM, DEFAULT_THEMES, DiffHunksRenderer, type FileDiffLoadedChangedFiles, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, type HighlighterTypes, preloadHighlighter, wrapCoreCSS, wrapThemeCSS } from "@pierre/diffs"
 import { contextDiff, currentLine, drawnRow, visibleDiffLines } from "./diff-context"
 import type { pierrePatch } from "./diff-patch"
-import { expandAllNode } from "./icon-nodes"
 
 export interface DiffLinesProps {
     page: FileDiffPage

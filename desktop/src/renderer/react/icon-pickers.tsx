@@ -1,17 +1,17 @@
 import type { RepositoryIconColor } from "@laneway/shared"
 import { graphemes, monogramText, repositoryIconColors } from "@laneway/shared"
+import { CatalogGlyph, EmojiTypeIcon, IconTypeIcon, ImageTypeIcon, MonogramTypeIcon } from "@laneway/ui/icons"
+import { SearchField } from "@laneway/ui/kit/SearchField"
+import { SegmentedControl, SegmentedControlItem } from "@laneway/ui/kit/SegmentedControl"
+import { TextField } from "@laneway/ui/kit/TextField"
 import type { ReactNode } from "react"
 import { useRef } from "react"
 import { Autocomplete, type Key, ListBox, ListBoxItem, type Selection } from "react-aria-components"
 import { iconLabel, searchIcons, useIconCatalog } from "./icon-catalog"
 import { type IconChoice, type IconChooser, type IconMode, searchImages } from "./icon-choice"
-import { CatalogGlyph, EmojiTypeIcon, IconTypeIcon, ImageTypeIcon, MonogramTypeIcon } from "./icons"
 import { baseName } from "./repositories"
 import type { IconImageApi } from "./repository-icon-images"
 import { RepositoryTile } from "./repository-tile"
-import { SearchField } from "./ui/SearchField"
-import { SegmentedControl, SegmentedControlItem } from "./ui/SegmentedControl"
-import { TextField } from "./ui/TextField"
 
 // A starting set that covers most projects; any other emoji can be pasted.
 export let emojiOptions = [

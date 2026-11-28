@@ -1,6 +1,6 @@
 import type { MissingOpenRepository } from "@laneway/shared"
+import { Button } from "@laneway/ui/kit/Button"
 import { repositoryName } from "./repositories"
-import { Button } from "./ui/Button"
 
 /** The active repository can't be found where it was; it can be located again or closed. */
 export function MissingRepository({ repository, onLocate, onClose }: { repository: MissingOpenRepository; onLocate(): void; onClose(): void }) {

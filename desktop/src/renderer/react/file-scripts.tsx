@@ -1,15 +1,15 @@
 import type { ChangedFile, RepositoryScript } from "@laneway/shared"
 import { copyPathScriptId } from "@laneway/shared"
+import { AddIcon, CheckIcon, ChevronDownIcon, CopyIcon } from "@laneway/ui/icons"
+import { Menu, MenuItem, MenuTrigger, Separator, Text } from "@laneway/ui/kit/Menu"
+import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import type { AppController } from "./app-controller"
 import { copyText } from "./file-paths"
-import { AddIcon, CheckIcon, ChevronDownIcon, CopyIcon } from "./icons"
 import type { IconImageApi } from "./repository-icon-images"
 import type { FileScripts } from "./repository-scripts"
 import { scriptMenuItems, ScriptTile } from "./script-button"
-import { Menu, MenuItem, MenuTrigger, Separator, Text } from "./ui/Menu"
-import { Tooltip, TooltipTrigger } from "./ui/Tooltip"
 import { RepositoryScope } from "./use-snapshot"
 
 /** The app whose File Scripts files run. Outside one, as in a list drawn alone, files only copy their paths. */

@@ -1,17 +1,17 @@
 import type { OpenRepository } from "@laneway/shared"
+import { Hint } from "@laneway/ui/controls"
+import { AddIcon, CollapsePanelIcon, ExpandPanelIcon } from "@laneway/ui/icons"
+import { GripVertical } from "@laneway/ui/kit/icons"
+import { MenuItem } from "@laneway/ui/kit/Menu"
+import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import clsx from "clsx"
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react"
 import { Button as AriaButton, type ButtonProps, DropIndicator, GridList, useDragAndDrop } from "react-aria-components"
-import { Hint } from "./controls"
 import { DenseRow } from "./dense-row"
-import { AddIcon, CollapsePanelIcon, ExpandPanelIcon } from "./icons"
 import { automaticIcon, repositoryName } from "./repositories"
 import type { RepositoryChangesSnapshot, RepositoryChangesState } from "./repository-changes"
 import type { IconImageApi } from "./repository-icon-images"
 import { RepositoryTile } from "./repository-tile"
-import { GripVertical } from "./ui/icons"
-import { MenuItem } from "./ui/Menu"
-import { Tooltip, TooltipTrigger } from "./ui/Tooltip"
 
 interface RepositoryPanelProps {
     repositories: OpenRepository[]

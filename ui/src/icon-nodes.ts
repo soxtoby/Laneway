@@ -1,5 +1,7 @@
 import type { IconNode } from "@tabler/icons-react"
-import type { CatalogNode } from "./icon-catalog"
+
+/** A Tabler icon's shapes, drawn on its 24-unit grid. */
+export type CatalogNode = [tag: string, attributes: Record<string, string>][]
 
 /**
  * Tabler's selector, which `ExpandAllIcon` draws, repeated for the diff's expand control: Pierre owns

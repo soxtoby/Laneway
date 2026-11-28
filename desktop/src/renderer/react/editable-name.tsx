@@ -1,7 +1,7 @@
+import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import { type KeyboardEvent, useEffect, useRef, useState } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import { errorMessage } from "./notice"
-import { Tooltip, TooltipTrigger } from "./ui/Tooltip"
 
 interface EditableNameProps {
     name: string

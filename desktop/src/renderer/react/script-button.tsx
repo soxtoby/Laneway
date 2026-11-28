@@ -1,14 +1,14 @@
 import type { RepositoryIcon, RepositoryScript } from "@laneway/shared"
 import { openFolderScriptId } from "@laneway/shared"
+import { AddIcon, ChevronDownIcon, ConfigureIcon, OpenFolderIcon } from "@laneway/ui/icons"
+import { Menu, MenuItem, MenuTrigger, Separator, Text } from "@laneway/ui/kit/Menu"
+import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import { Fragment } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import type { AppController } from "./app-controller"
-import { AddIcon, ChevronDownIcon, ConfigureIcon, OpenFolderIcon } from "./icons"
 import type { IconImageApi } from "./repository-icon-images"
 import { lastScript, openFolderLabel, worktreeScripts } from "./repository-scripts"
 import { RepositoryTile } from "./repository-tile"
-import { Menu, MenuItem, MenuTrigger, Separator, Text } from "./ui/Menu"
-import { Tooltip, TooltipTrigger } from "./ui/Tooltip"
 import { useSnapshotValue } from "./use-snapshot"
 
 /**

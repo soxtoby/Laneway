@@ -1,16 +1,16 @@
 import type { ChangedFile, FileListView } from "@laneway/shared"
+import { Hint, IconButton } from "@laneway/ui/controls"
+import { ChevronDownIcon, CloseIcon, CollapseAllIcon, ExpandAllIcon, FileStatusIcon, MaximizeIcon, RestoreIcon } from "@laneway/ui/icons"
+import { ChevronRight } from "@laneway/ui/kit/icons"
+import { MenuItem } from "@laneway/ui/kit/Menu"
 import { createContext, Fragment, type KeyboardEvent, memo, type MouseEvent, type RefObject, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import { Button as AriaButton } from "react-aria-components"
-import { Hint, IconButton } from "./controls"
 import { useRowMenu } from "./dense-row"
 import { DiffControls, DiffPanel } from "./diff-panel"
 import { orderedFiles } from "./file-list-view"
 import { FileScriptButton, type FileScriptRunner, scriptsOn, useFileScripts } from "./file-scripts"
 import { FileLabel, FileMenuItems, FilePath } from "./file-tree"
-import { ChevronDownIcon, CloseIcon, CollapseAllIcon, ExpandAllIcon, FileStatusIcon, MaximizeIcon, RestoreIcon } from "./icons"
 import { type ColumnInspection, type DiffColumnView, diffKey, type FileDiffState, type Inspection, matchesFilter } from "./inspection"
-import { ChevronRight } from "./ui/icons"
-import { MenuItem } from "./ui/Menu"
 
 interface DiffColumnProps {
     view: DiffColumnView

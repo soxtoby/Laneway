@@ -1,10 +1,10 @@
+import { Button } from "@laneway/ui/kit/Button"
+import { Dialog, Heading } from "@laneway/ui/kit/Dialog"
+import { Modal } from "@laneway/ui/kit/Modal"
+import { Select, SelectItem } from "@laneway/ui/kit/Select"
 import { DialogHeader } from "./dialog-header"
 import { FormError } from "./form-error"
 import type { Stashes } from "./stashes"
-import { Button } from "./ui/Button"
-import { Dialog, Heading } from "./ui/Dialog"
-import { Modal } from "./ui/Modal"
-import { Select, SelectItem } from "./ui/Select"
 import { useSnapshot } from "./use-snapshot"
 
 /** Every stash in the repository, applied to a chosen worktree or dropped. */

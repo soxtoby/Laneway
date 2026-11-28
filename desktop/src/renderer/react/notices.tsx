@@ -1,7 +1,7 @@
+import { MyToastRegion, queue } from "@laneway/ui/kit/Toast"
 import { useEffect } from "react"
 import type { AppController } from "./app-controller"
 import type { Notice } from "./notice"
-import { MyToastRegion, queue } from "./ui/Toast"
 
 let transientDuration = 5_000
 

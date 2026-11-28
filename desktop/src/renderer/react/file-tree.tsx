@@ -1,18 +1,18 @@
 import type { ChangedFile, FileListView } from "@laneway/shared"
+import { Hint } from "@laneway/ui/controls"
+import { DiffIcon, FileStatusIcon, FolderIcon } from "@laneway/ui/icons"
+import { ChevronRight } from "@laneway/ui/kit/icons"
+import { MenuItem, Separator } from "@laneway/ui/kit/Menu"
+import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import clsx from "clsx"
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react"
 import { Button as AriaButton, type Key, ListLayout, Rect, Tree, Virtualizer } from "react-aria-components"
-import { Hint } from "./controls"
 import { DenseTreeItem } from "./dense-row"
 import { DiffRegion, HeldRowContext } from "./diff-panel"
 import { type FileTreeNode, fileTreeNodes } from "./file-list-view"
 import { copyText, fileName, fullPath } from "./file-paths"
 import { CopyPathButton, FileScriptItems, type FileScriptRunner, scriptsOn, useFileScripts } from "./file-scripts"
-import { DiffIcon, FileStatusIcon, FolderIcon } from "./icons"
 import type { FileChoice } from "./inspection"
-import { ChevronRight } from "./ui/icons"
-import { MenuItem, Separator } from "./ui/Menu"
-import { Tooltip, TooltipTrigger } from "./ui/Tooltip"
 
 interface FileTreeProps {
     /** Names the list, such as "Staged files". */

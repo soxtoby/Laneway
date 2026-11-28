@@ -1,7 +1,7 @@
 // Mounts the React image diff with its mode toggle under the production CSP; react-image-diff-electron.test.ts reads the result.
-import "../../src/renderer/react/ui/theme.css"
-import "../../src/renderer/react/ui/utilities.css"
-import "../../src/renderer/react/theme.css"
+import "@laneway/ui/kit/theme.css"
+import "@laneway/ui/kit/utilities.css"
+import "@laneway/ui/theme.css"
 import "../../src/renderer/react/page.css"
 import "../../src/renderer/react/laneway.css"
 import type { FileDiffPage, FileImagePage } from "@laneway/shared"

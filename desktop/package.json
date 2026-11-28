@@ -18,6 +18,7 @@
         "@laneway/markdown-diff": "workspace:*",
         "@laneway/settings": "workspace:*",
         "@laneway/shared": "workspace:*",
+        "@laneway/ui": "workspace:*",
         "@pierre/diffs": "^1.6.2",
         "@tabler/icons": "^3.50.0",
         "@tabler/icons-react": "^3.50.0",
