@@ -18,7 +18,30 @@ export default defineConfig(
         },
     },
     {
-        files: ["desktop/src/renderer/**/*.{ts,tsx}", "desktop/test/**/*.{ts,tsx}", "ui/src/**/*.{ts,tsx}"],
+        files: [
+            "desktop/src/renderer/**/*.{ts,tsx}",
+            "desktop/test/**/*.{ts,tsx}",
+            "ui/src/**/*.{ts,tsx}",
+            "diff-view/src/**/*.{ts,tsx}",
+            "diff-view/test/**/*.{ts,tsx}",
+        ],
         extends: [reactHooks.configs.flat.recommended],
+    },
+    {
+        // Pages other than the desktop app's share these, so they reach nothing of Electron's or the app's: no main
+        // process, no IPC, no app controller.
+        files: ["ui/src/**/*.{ts,tsx}", "diff-view/src/**/*.{ts,tsx}"],
+        rules: {
+            "no-restricted-imports": ["error", {
+                patterns: [{
+                    regex: "^(electron|@laneway/(desktop|git|settings|cli))(/|$)|(^|/)desktop/",
+                    message: "Shared renderer packages import nothing of the desktop app's.",
+                }],
+            }],
+            "no-restricted-syntax": ["error", {
+                selector: "MemberExpression[property.name='laneway'], TSIndexedAccessType[indexType.literal.value='laneway']",
+                message: "Shared renderer packages read through the controller they're given, not the desktop app's IPC.",
+            }],
+        },
     },
 )

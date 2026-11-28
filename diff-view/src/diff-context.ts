@@ -1,54 +1,6 @@
-import type { DiffLayout, DiffLine, FileDiffPage, FileDiffRequest } from "@laneway/shared"
+import type { DiffLayout, DiffLine, FileDiffPage } from "@laneway/shared"
 import { type FileDiffLoadedChangedFiles, type FileDiffMetadata, type HunkExpansionRegion, hydratePartialDiff } from "@pierre/diffs"
 import { pierrePatch } from "./diff-patch"
-
-export async function readDiffContext(
-    api: Pick<Window["laneway"], "readFileDiff" | "cancelInspection">,
-    repositoryId: string,
-    page: FileDiffPage,
-    signal: AbortSignal,
-): Promise<FileDiffLoadedChangedFiles> {
-    let requestId = `diff-context:${crypto.randomUUID()}`
-    let cancel = () => void api.cancelInspection(repositoryId, requestId)
-    signal.addEventListener("abort", cancel, { once: true })
-    let original = { source: page.source, path: page.file.path, view: page.view, entireFile: page.entireFile, expectedVersion: page.version }
-
-    try {
-        await read(original)
-        let full = await read({ ...original, entireFile: true, expectedVersion: undefined })
-        let lines = [...full.lines]
-        let next = full.nextOffset
-        while (next != undefined) {
-            let continuation = await read({ ...original, entireFile: true, expectedVersion: full.version, offset: next })
-            lines.push(...continuation.lines)
-            next = continuation.nextOffset
-        }
-        // Full-file and compact patches have different versions. Validate the displayed snapshot again before using the context.
-        await read(original)
-        let diff = pierrePatch({ ...full, lines })
-        if (!diff)
-            throw new Error("The file has no context to show.")
-
-        return {
-            oldFile: { name: page.file.oldPath ?? page.file.path, contents: diff.deletionLines.join("") },
-            newFile: { name: page.file.path, contents: diff.additionLines.join("") },
-        }
-    } finally {
-        signal.removeEventListener("abort", cancel)
-    }
-
-    async function read(request: FileDiffRequest) {
-        signal.throwIfAborted()
-        let result = await api.readFileDiff(repositoryId, requestId, request)
-        signal.throwIfAborted()
-        if (!result.ok)
-            throw new Error(result.error.message)
-        if (request.expectedVersion != undefined && result.page.version != request.expectedVersion)
-            throw new Error("The diff source changed. Refresh the diff before showing hidden lines.")
-
-        return result.page
-    }
-}
 
 /**
  * The line of a file as it is now that stands where a line of its old side stood: the same line where it wasn't

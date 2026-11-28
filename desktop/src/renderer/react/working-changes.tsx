@@ -1,3 +1,4 @@
+import { DiffControls } from "@laneway/diff-view/diff-panel"
 import type { BranchGraphMarker, ChangedFile, DiffSource, FileHistorySource, FileListView } from "@laneway/shared"
 import { Hint, IconButton } from "@laneway/ui/controls"
 import { ArchiveIcon, ChevronDownIcon, CloseIcon, DetachedIcon, FolderIcon, OpenColumnIcon, StagedAboveIcon, TreeIcon } from "@laneway/ui/icons"
@@ -13,7 +14,7 @@ import type { ColumnView } from "./branch-workspace"
 import { type CommitComposer, defaultBranchName } from "./commit-composer"
 import { type ComparisonColumnNode, comparisonHistorySource } from "./comparison-columns"
 import type { Landing, TransferSelection } from "./composition"
-import { DiffControls, DiffPanel } from "./diff-panel"
+import { ColumnDiffPanel } from "./diff-panel"
 import { EditableName } from "./editable-name"
 import { fileListViewOptions } from "./file-list-view"
 import { type FileInspection, FileRowsLayout, FileTree, revealRow } from "./file-tree"
@@ -504,12 +505,14 @@ export const FileList = memo(function FileList(
                 controls: file => {
                     let id = diffKey(group, file.path)
                     let diff = inspected.diffs[id]
-                    return diff && <DiffControls columnId={columnId} id={id} diff={diff} inspection={inspection} />
+                    return diff && <DiffControls columnId={columnId} id={id} diff={diff} controller={inspection} />
                 },
                 diff: file => {
                     let id = diffKey(group, file.path)
                     let diff = inspected.diffs[id]
-                    return diff && <DiffPanel columnId={columnId} id={id} diff={diff} inspection={inspection} eligible={selectable && group != "comparison"} />
+                    return diff && (
+                        <ColumnDiffPanel columnId={columnId} id={id} diff={diff} inspection={inspection} eligible={selectable && group != "comparison"} />
+                    )
                 },
             },
         })

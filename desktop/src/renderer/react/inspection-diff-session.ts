@@ -1,6 +1,6 @@
+import type { ImageDiffMode } from "@laneway/diff-view/image-files"
+import type { MarkdownView } from "@laneway/diff-view/markdown-files"
 import type { ChangeSelection, DiffSource, DiffView, FileDiffPage } from "@laneway/shared"
-import type { ImageDiffMode } from "./image-files"
-import type { MarkdownView } from "./markdown-files"
 
 export interface FileDiffState {
     showWhitespace: boolean

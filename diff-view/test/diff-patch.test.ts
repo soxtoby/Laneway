@@ -1,9 +1,30 @@
+import type { FileDiffPage } from "@laneway/shared"
 import { expect, test } from "bun:test"
-import { pierrePatch } from "../src/renderer/react/diff-patch"
-import { inspectionScenario } from "./renderer-fixtures"
+import { pierrePatch } from "../src/diff-patch"
+
+// A one-line change to a file's Working Changes.
+function changed(): { page: FileDiffPage } {
+    return {
+        page: {
+            source: { kind: "working", worktreePath: "C:/work" },
+            file: { path: "src/file.txt", status: "modified", staged: true, unstaged: true, untracked: false, ignored: false, conflicted: false },
+            view: "combined",
+            version: "one",
+            summary: [],
+            selectable: true,
+            lines: [{ id: 0, kind: "hunk", text: "@@ -1 +1 @@", hunk: 0 }, { id: 1, kind: "deletion", text: "old", oldLine: 1, hunk: 0 }, {
+                id: 2,
+                kind: "addition",
+                text: "new",
+                newLine: 1,
+                hunk: 0,
+            }],
+        },
+    }
+}
 
 test("Pierre receives loaded hunk counts and original line numbers", () => {
-    let { page } = inspectionScenario()
+    let { page } = changed()
     let partial = {
         ...page,
         nextOffset: 3,
@@ -30,7 +51,7 @@ test("Pierre receives loaded hunk counts and original line numbers", () => {
 })
 
 test("Pierre preserves missing newlines and treats filenames as data", () => {
-    let { page } = inspectionScenario()
+    let { page } = changed()
     page.file = { ...page.file, path: "src/<unsafe>\nname.ts", oldPath: "old.ts" }
     page.lines.push({ id: 3, kind: "notice", text: "\\ No newline at end of file", hunk: 0 })
 
@@ -42,13 +63,13 @@ test("Pierre preserves missing newlines and treats filenames as data", () => {
 })
 
 test("Pierre supports a read-only content page without patch headers", () => {
-    let { page } = inspectionScenario()
+    let { page } = changed()
     let diff = pierrePatch({ ...page, selectable: false, lines: [{ id: 0, kind: "context", text: "current", newLine: 1, hunk: -1 }] })!
     expect(diff.additionLines.join("")).toBe("current\n")
 })
 
 test("A file renamed without changes has no lines for Pierre to draw", () => {
-    let { page } = inspectionScenario()
+    let { page } = changed()
     let renamed = { ...page, file: { ...page.file, oldPath: "old.ts" }, lines: [] }
 
     expect(pierrePatch(renamed)).toBeUndefined()

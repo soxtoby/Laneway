@@ -1,0 +1,32 @@
+{
+    "name": "@laneway/diff-view",
+    "private": true,
+    "type": "module",
+    "exports": {
+        "./diff-view.css": "./src/diff-view.css",
+        "./diff-context": "./src/diff-context.ts",
+        "./diff-files": "./src/diff-files.tsx",
+        "./diff-lines": "./src/diff-lines.tsx",
+        "./diff-panel": "./src/diff-panel.tsx",
+        "./diff-patch": "./src/diff-patch.ts",
+        "./diff-renderer": "./src/diff-renderer.ts",
+        "./image-diff": "./src/image-diff.tsx",
+        "./image-files": "./src/image-files.ts",
+        "./markdown-diff": "./src/markdown-diff.tsx",
+        "./markdown-files": "./src/markdown-files.ts",
+        "./markdown-pictures": "./src/markdown-pictures.ts"
+    },
+    "dependencies": {
+        "@laneway/markdown-diff": "workspace:*",
+        "@laneway/shared": "workspace:*",
+        "@laneway/ui": "workspace:*",
+        "@pierre/diffs": "^1.6.2",
+        "hast-util-to-jsx-runtime": "^2.3.7",
+        "react": "^19.3.1",
+        "react-aria-components": "1.22.1"
+    },
+    "devDependencies": {
+        "@types/hast": "^3.0.5",
+        "@types/react": "^19.3.0"
+    }
+}

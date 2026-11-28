@@ -1,3 +1,4 @@
+import { DiffControls, DiffScopeContext } from "@laneway/diff-view/diff-panel"
 import type { ComparisonRef, FileHistoryEntry, FileHistorySource, FileListView } from "@laneway/shared"
 import { Hint, IconButton, MoreMenu } from "@laneway/ui/controls"
 import { CloseIcon, FileStatusIcon } from "@laneway/ui/icons"
@@ -12,7 +13,7 @@ import { CommitAge } from "./commit-age"
 import { CommitCopyItems, parentLabel } from "./commit-trail"
 import { comparisonCommit } from "./comparison-columns"
 import { useRowMenu } from "./dense-row"
-import { DiffControls, DiffPanel, DiffScopeContext } from "./diff-panel"
+import { ColumnDiffPanel } from "./diff-panel"
 import { type CommitDiffView, diffKey, type FileHistoryView, type Inspection } from "./inspection"
 import { TransferGrip, transferSource, useTransferScope } from "./transfer"
 import { FileList } from "./working-changes"
@@ -169,7 +170,7 @@ function HistoryEntry(
                     </Hint>
                 </AriaButton>
                 <CommitAge authoredAt={entry.authoredAt} />
-                {expanded && diff && <DiffControls columnId={history.hostId} id={id} diff={diff} inspection={inspection} />}
+                {expanded && diff && <DiffControls columnId={history.hostId} id={id} diff={diff} controller={inspection} />}
                 <span className="row-actions" data-visible={expanded || undefined}>
                     <MoreMenu label={menu.label}>{menu.items()}</MoreMenu>
                 </span>
@@ -192,7 +193,7 @@ function HistoryEntry(
                     )}
                     {files?.error && <p className="column-placeholder" role="alert">{files.error}</p>}
                     {files?.loading && !diff && <p className="column-placeholder" role="status">Reading diff…</p>}
-                    {diff && <DiffPanel columnId={history.hostId} id={id} diff={diff} inspection={inspection} eligible={eligible} />}
+                    {diff && <ColumnDiffPanel columnId={history.hostId} id={id} diff={diff} inspection={inspection} eligible={eligible} />}
                 </div>
             )}
         </section>

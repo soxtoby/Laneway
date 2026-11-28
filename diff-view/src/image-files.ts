@@ -1,6 +1,6 @@
-import type { ChangedFile, FileDiffPage, FileImagePage } from "@laneway/shared"
+import type { ChangedFile, FileDiffPage } from "@laneway/shared"
 
-// Which files compare as pictures, and reading their versions for the image diff.
+// Which files compare as pictures.
 
 export type ImageDiffMode = "side-by-side" | "swipe" | "onion" | "difference"
 
@@ -62,28 +62,6 @@ export function isComparableImage(file: Pick<ChangedFile, "path" | "status">) {
 /** The diff notices still worth showing above a file's pictures, such as renames and mode changes. */
 export function visibleSummary(page: FileDiffPage) {
     return isImagePath(page.file.path) ? page.summary.filter(text => !binaryNotices.has(text)) : page.summary
-}
-
-export async function readDiffImage(
-    api: Pick<Window["laneway"], "readFileImage" | "cancelInspection">,
-    repositoryId: string,
-    page: FileDiffPage,
-    signal: AbortSignal,
-    fetchLfs = false,
-): Promise<FileImagePage> {
-    let requestId = `diff-image:${crypto.randomUUID()}`
-    let cancel = () => void api.cancelInspection(repositoryId, requestId)
-    signal.addEventListener("abort", cancel, { once: true })
-    try {
-        signal.throwIfAborted()
-        let result = await api.readFileImage(repositoryId, requestId, { source: page.source, path: page.file.path, view: page.view, fetchLfs })
-        signal.throwIfAborted()
-        if (!result.ok)
-            throw new Error(result.error.message)
-        return result.page
-    } finally {
-        signal.removeEventListener("abort", cancel)
-    }
 }
 
 function extension(path: string) {

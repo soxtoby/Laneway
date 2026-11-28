@@ -4,12 +4,13 @@ import "@laneway/ui/kit/utilities.css"
 import "@laneway/ui/theme.css"
 import "../../src/renderer/react/page.css"
 import "../../src/renderer/react/laneway.css"
+import "@laneway/diff-view/diff-view.css"
+import { ImageModeToggle } from "@laneway/diff-view/diff-panel"
+import { ImageDiff, imageKey } from "@laneway/diff-view/image-diff"
+import type { ImageDiffMode } from "@laneway/diff-view/image-files"
 import type { FileDiffPage, FileImagePage } from "@laneway/shared"
 import { flushSync } from "react-dom"
 import { createRoot } from "react-dom/client"
-import { ImageModeToggle } from "../../src/renderer/react/diff-panel"
-import { ImageDiff, imageKey } from "../../src/renderer/react/image-diff"
-import type { ImageDiffMode } from "../../src/renderer/react/image-files"
 
 interface Images {
     old?: string

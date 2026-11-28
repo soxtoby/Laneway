@@ -257,13 +257,6 @@ describe("React diff column", () => {
         expect(files.scrollTop).toBe(500)
     })
 
-    test("shownFile takes the last section at the top, allowing a pixel, or the first before any reaches it", async () => {
-        let { shownFile } = await import("../src/renderer/react/diff-column")
-
-        expect(shownFile([{ path: "a", top: -500 }, { path: "b", top: 0.5 }, { path: "c", top: 300 }])).toBe("b")
-        expect(shownFile([{ path: "a", top: 20 }, { path: "b", top: 300 }])).toBe("a")
-    })
-
     test("Working Changes open it on the staged files, focused, in the column's saved layout and not restored", async () => {
         let scenario = inspectionScenario()
         let app = await startReactApp(scenario.api)

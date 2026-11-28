@@ -241,6 +241,18 @@ _Avoid_: Pull-request branch
 A provider-hosted discussion item attached to a Review and its original diff context; it becomes outdated rather than silently moving when the patchset changes.
 _Avoid_: Code comment
 
+**Laneway Tours**:
+Guided, explained reviews of a pull request or a stack of them, drawn with the desktop app's own diffs. A pull request's author prepares a Tour with their agent, when they create the pull request or later, and a reviewer reads it in the desktop app against the local repository or on a hosted page.
+_Avoid_: Explainer, walkthrough
+
+**Tour**:
+A guided walk through one pull request or a stack of them: an overview of its goal, merge risk, issue, stack, decision records, a clickable walk through the app, and the decisions worth questioning, then its Stops, then every file's whole diff. It is data, the author's explanations with the diff excerpts and screenshots they point at, in a versioned format that viewers refuse when they don't know its version. A Tour never means an onboarding tour of Laneway's own interface.
+_Avoid_: Onboarding tour, product tour, explainer
+
+**Stop**:
+One part of a Tour's change, grouped as Look closely, Core, or Supporting: why it exists and how behaviour changed, the decisions a reviewer might question, each as its choice, rationale, and trade-off, with a rationale the author's agent inferred marked as not stated in the pull request, screenshots of where it is in the app, and its files in the code's flow order, key files with focused diffs and related files named with what changed.
+_Avoid_: Step, section, chapter
+
 **Ticket Link**:
 A ticket association discovered from a stable textual reference or provider-native relationship, connecting the ticket to repository context without making it part of Git history.
 _Avoid_: Commit metadata
