@@ -159,7 +159,7 @@ export function TourViewer({ controller, host }: { controller: TourController; h
                     </main>
                     <aside className="tour-side">
                         <AppFlow inStop={stop?.screens ?? []} />
-                        <CodeMap inStop={inStop} path={screen ? new Set(screen.path ?? []) : undefined} here={here} hovered={hovered} />
+                        <CodeMap inStop={inStop} path={screen?.path?.length ? new Set(screen.path) : undefined} here={here} hovered={hovered} />
                     </aside>
                 </div>
                 <DefinitionChooser />
