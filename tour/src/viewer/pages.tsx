@@ -199,6 +199,11 @@ function TourDocument({ document }: { document: Tour["documents"][number] }) {
         readMarkdownPicture: async () => ({ state: "unavailable", reason: "A tour doesn't carry a document's pictures." }),
         readRemoteImage: async () => ({ ok: false, reason: "A tour doesn't load pictures from the web." }),
         openLink: url => void window.open(url, "_blank", "noreferrer"),
+        // A link within the repository opens its file's page beside the document's, at the same commit.
+        resolveLink: href => {
+            let resolved = document.url ? URL.parse(href, document.url) : undefined
+            return resolved?.protocol == "https:" ? resolved.href : undefined
+        },
     }
     return <MarkdownDiff page={page} layout="unified" reader={reader} />
 }

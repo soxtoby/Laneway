@@ -17,6 +17,11 @@ export interface MarkdownReader {
     readMarkdownPicture(page: FileDiffPage, side: "old" | "new", path: string): Promise<FileVersion>
     readRemoteImage(url: string): Promise<RemoteImageResult>
     openLink(url: string): void
+    /**
+     * Where a link within the repository leads, such as the linked file's page on the web; without this, such a link
+     * only shows where it goes.
+     */
+    resolveLink?(href: string): string | undefined
 }
 
 interface MarkdownDiffProps {
@@ -190,15 +195,16 @@ function sided(node: ElementContent, side: Side): ElementContent {
 function MarkdownLink({ href, children, ...props }: ComponentProps<"a">) {
     let { reader } = useContext(MarkdownContext)
     let external = href != undefined && /^(https?|mailto):/i.test(href)
+    let target = href == undefined ? undefined : external ? href : reader?.resolveLink?.(href)
     return (
-        <Hint text={href}>
+        <Hint text={target ?? href}>
             <a
                 {...props}
                 href={href}
                 onClick={event => {
                     event.preventDefault()
-                    if (external && href)
-                        reader?.openLink(href)
+                    if (target)
+                        reader?.openLink(target)
                 }}
             >
                 {children}
