@@ -111,6 +111,8 @@
     /* An image difference shows what changed against black; the swipe divider keeps an edge on any picture. */
     --image-difference-background: #000;
     --image-divider-edge: rgb(0 0 0 / 40%);
+    /* A line a diff marks at its number, such as one a tour's focused diff showed. */
+    --diff-mark: oklch(64% 0.19 41);
 }
 
 /* Repository Icon colours: each palette name has a tone for light surfaces and a brighter one for dark
@@ -227,6 +229,7 @@
         --virtual-background: oklch(from var(--pink) var(--lightness-100) calc(c * 0.35) h);
         --virtual-border: oklch(from var(--pink) var(--lightness-300) calc(c * 0.5) h);
         --graph-lane-lightness: 64%;
+        --diff-mark: oklch(75% 0.17 53);
     }
 }
 
