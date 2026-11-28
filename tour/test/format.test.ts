@@ -1,0 +1,86 @@
+import { describe, expect, test } from "bun:test"
+import { parseSource, parseTour } from "../src/format"
+import { imageSize } from "../src/images"
+import { webRepository } from "../src/remote"
+import { png, recipeSource } from "./fixtures"
+
+describe("parseSource", () => {
+    test("on a misspelt key, reports where it is rather than dropping it", () => {
+        let source = { ...recipeSource(), stops: [{ ...recipeSource().stops[0]!, kye: ["menu"] }] }
+
+        let result = parseSource(source)
+
+        expect(result).toEqual({ ok: false, problems: [`stops[0]: Unrecognized key: "kye"`] })
+    })
+
+    test("on a version it doesn't know, refuses it whole", () => {
+        expect(parseSource({ ...recipeSource(), version: 2, stack: "anything" })).toEqual({
+            ok: false,
+            problems: ["This tour source is version 2; this reads version 1."],
+        })
+    })
+
+    test("on a link that isn't https, reports it", () => {
+        let source = recipeSource()
+        source.stack[0] = { ...source.stack[0]!, url: "javascript:alert(1)" }
+
+        let result = parseSource(source)
+
+        expect(result.ok).toBe(false)
+        expect(!result.ok && result.problems[0]).toStartWith("stack[0].url:")
+    })
+
+    test("on a head that could be read as an option, reports it", () => {
+        let source = recipeSource()
+        source.stack[0] = { ...source.stack[0]!, head: "--output=x" }
+
+        expect(parseSource(source).ok).toBe(false)
+    })
+})
+
+describe("parseTour", () => {
+    test("on a version it doesn't know, refuses it", () => {
+        expect(parseTour({ format: "laneway-tour", version: 2 })).toEqual({ ok: false, problems: ["This tour is version 2; this reads version 1."] })
+    })
+
+    test("on a tour source, says it isn't a tour", () => {
+        expect(parseTour(recipeSource())).toEqual({ ok: false, problems: [`This isn't a Laneway tour: its format should be "laneway-tour".`] })
+    })
+})
+
+describe("webRepository", () => {
+    test("on each form of a GitHub remote, gives the repository's page", () => {
+        let remotes = [
+            "https://github.com/example/recipe-box.git",
+            "https://someone:secret@github.com/example/recipe-box",
+            "ssh://git@github.com:22/example/recipe-box.git",
+            "git@github.com:example/recipe-box.git",
+        ]
+
+        expect(remotes.map(webRepository)).toEqual(remotes.map(() => "https://github.com/example/recipe-box"))
+    })
+
+    test("on another host or plain http, gives nothing", () => {
+        expect(["https://gitlab.com/example/recipe-box.git", "http://github.com/example/recipe-box", "C:/repositories/recipe-box"].map(webRepository)).toEqual([
+            undefined,
+            undefined,
+            undefined,
+        ])
+    })
+})
+
+describe("imageSize", () => {
+    test("on a PNG, reads its size from its header", () => {
+        expect(imageSize(png(800, 465))).toEqual({ type: "png", width: 800, height: 465 })
+    })
+
+    test("on a JPEG, reads its size from its frame, past other segments", () => {
+        let jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 4, 0, 0, 0xff, 0xc0, 0, 11, 8, 0x01, 0xd1, 0x03, 0x20, 3, 0, 0, 0])
+
+        expect(imageSize(jpeg)).toEqual({ type: "jpg", width: 800, height: 465 })
+    })
+
+    test("on anything else, gives nothing", () => {
+        expect(imageSize(new TextEncoder().encode("GIF89a"))).toBeUndefined()
+    })
+})

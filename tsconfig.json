@@ -26,6 +26,7 @@
         "ui/**/*.tsx",
         "diff-view/**/*.ts",
         "diff-view/**/*.tsx",
+        "tour/**/*.ts",
         "cli/**/*.ts",
         "desktop/**/*.ts",
         "desktop/**/*.tsx"

@@ -1,0 +1,156 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { writeFileSync } from "node:fs"
+import { join } from "node:path"
+import type { TourSource } from "../src/format"
+import { type Resolved, resolveTour } from "../src/resolve"
+import { hostileConfig, png, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "./fixtures"
+
+// Each Git command takes tens of milliseconds to start on Windows, so the tests share one repository and one tour
+// resolved from it, and resolve again only for a source or repository of their own.
+let repository: StackRepository
+let sourceDirectory: string
+let result: Resolved
+
+beforeAll(() => {
+    sourceDirectory = temporaryDirectory("source")
+    writeFileSync(join(sourceDirectory, "list.png"), png(800, 465))
+    repository = stackRepository()
+    result = resolveRecipes(recipeSource())
+})
+
+afterAll(removeDirectories)
+
+function resolveRecipes(source: TourSource, root = repository.root) {
+    return resolveTour(source, { repository: root, sourceDirectory })
+}
+
+describe("resolveTour", () => {
+    test("on a stack, diffs each pull request from where it forks from the one below", () => {
+        expect(result.problems).toEqual([])
+        let [recipes, pantry, windows] = result.tour!.stack
+        expect(recipes!.base.sha).toBe(repository.git("rev-parse", "main").trim())
+        // #11 moved on after #12 forked from it, so #12 starts where it forked, not at #11's head.
+        expect(pantry!.base).toEqual({ ref: "recipes", sha: repository.recipesFork })
+        expect(windows!.base.sha).toBe(repository.git("rev-parse", "pantry").trim())
+        expect(recipes!.stat).toEqual({ files: 4, added: 7, removed: 3 })
+    })
+
+    test("on a file two pull requests change, keeps each one's patch apart", () => {
+        let files = result.tour!.files
+
+        expect(files["11:src/pantry.ts"]!.patch).toContain("+    return item.trim()")
+        expect(files["11:src/pantry.ts"]!.patch).not.toContain("flour")
+        expect(files["12:src/pantry.ts"]!.patch).toContain("+    return ['flour']")
+        expect(files["12:src/pantry.ts"]!.patch).not.toContain("+    return item.trim()")
+    })
+
+    test("on added, deleted, and unchanged files, records each version as it is", () => {
+        let tour = result.tour!
+
+        let shopping = tour.files["11:src/shopping.ts"]!
+        expect(shopping.status).toBe("added")
+        expect(shopping.patch).toContain("\\ No newline at end of file")
+        expect(tour.nodes.find(node => node.id == "shopping")!.view.focus!.lines).toEqual([1, 2, 3])
+        let helper = tour.files["12:src/old helper.ts"]!
+        expect(helper.status).toBe("deleted")
+        expect(helper.sha).toBe(repository.recipesFork)
+        expect(tour.nodes.find(node => node.id == "helper")!.view.focus).toMatchObject({ lines: [], deleted: [1, 2, 3] })
+        let stable = tour.files["unchanged:src/stable.ts"]!
+        expect(stable).toMatchObject({ status: "unchanged", contents: "export function stable() {\n    return true\n}\n", hunkLines: [] })
+    })
+
+    test("on a file with Windows line endings, keeps its carriage returns", () => {
+        let windows = result.tour!.nodes.find(node => node.id == "windows")!
+
+        expect(windows.view.focus!.patch).toContain("-export let second = 2\r\n+export let second = 22\r\n")
+    })
+
+    test("on a stop's own focus, shows those lines in place of its node's", () => {
+        let tour = result.tour!
+
+        let restock = tour.nodes.find(node => node.id == "restock")!.view.focus!
+        let stopView = tour.stops.find(stop => stop.id == "pantry")!.views.restock!.focus!
+        expect(restock.lines).toEqual([5, 6, 7])
+        expect(stopView.patch).toContain("-    return []\n+    return ['flour']")
+        expect(stopView.lead).toEqual({ hidden: 5, changed: 0 })
+    })
+
+    test("on a stop, orders its files down the code map's lanes, then along each", () => {
+        expect(result.tour!.stops.find(stop => stop.id == "menus")!.nodes).toEqual(["menu", "shopping", "stock"])
+    })
+
+    test("on an origin with credentials, links GitHub's pages without them", () => {
+        let tour = result.tour!
+
+        expect(tour.repository.url).toBe("https://github.com/example/recipe-box")
+        expect(tour.stack[1]!.url).toBe("https://github.com/example/recipe-box/pull/12")
+        expect(tour.files["12:src/old helper.ts"]!.url).toBe(`https://github.com/example/recipe-box/blob/${repository.recipesFork}/src/old%20helper.ts`)
+        expect(JSON.stringify(tour)).not.toContain("secret")
+    })
+
+    test("on names defined on lines it shows, links each to where it's defined", () => {
+        let symbols = result.tour!.symbols
+
+        // Both pull requests' versions show restock's definition, so a reader chooses between them.
+        expect(symbols.restock).toEqual([{ file: "11:src/pantry.ts", line: 5 }, { file: "12:src/pantry.ts", line: 5 }])
+        expect(symbols.stable).toEqual([{ file: "unchanged:src/stable.ts", line: 1 }])
+        // The other files define nothing a reader follows.
+        expect(symbols.creamy).toBeUndefined()
+    })
+
+    test("on a screenshot, measures it and places it beside the tour", () => {
+        expect(result.tour!.screens[0]).toMatchObject({ image: "screens/list.png", width: 800, height: 465 })
+        expect(result.screenshots).toEqual([{ from: join(sourceDirectory, "list.png"), to: "screens/list.png" }])
+    })
+
+    test("writes nothing of where the repository or the source is on disk", () => {
+        let json = JSON.stringify(result.tour)
+
+        for (let directory of [repository.root, sourceDirectory])
+            expect(json.includes(directory) || json.includes(directory.replaceAll("\\", "/"))).toBe(false)
+    })
+
+    test("on a repository whose Git settings change diffs, resolves the same tour", () => {
+        let configured = stackRepository()
+        let plain = JSON.stringify(resolveRecipes(recipeSource(), configured.root).tour)
+        hostileConfig(configured)
+
+        let sut = resolveRecipes(recipeSource(), configured.root)
+
+        expect(sut.problems).toEqual([])
+        expect(JSON.stringify(sut.tour)).toBe(plain)
+    }, 60000)
+
+    test("on what an author got wrong, reports where each is and resolves nothing", () => {
+        let source = recipeSource()
+        source.nodes[0]!.focus = ["no such line"]
+        source.nodes[5]!.path = "src/menu.ts"
+        source.stops[0]!.nodes.push("ghost")
+        source.stops[1]!.key = ["restock", "menu"]
+        source.edges = [{ from: "menu", to: "nowhere", label: "reads" }]
+        source.screens![0]!.hotspots![0]!.w = 900
+
+        let sut = resolveRecipes(source)
+
+        expect(sut.tour).toBeUndefined()
+        expect(sut.problems).toEqual([
+            "node menu: anchor not found: no such line",
+            "node stable: src/menu.ts is shown unchanged, but #11 changes it",
+            "node stable: anchor not found: function stable",
+            "stop menus: unknown node ghost",
+            "stop pantry: key file menu isn't one of its files",
+            "edge menu→nowhere: unknown node",
+            'screen list: the hotspot "Add" runs past the 800×465 screenshot',
+        ])
+    }, 30000)
+
+    test("on a head the repository doesn't have, reports it and reads nothing else", () => {
+        let source = recipeSource()
+        source.stack[1]!.head = "missing-branch"
+
+        let sut = resolveRecipes(source)
+
+        expect(sut.problems).toHaveLength(1)
+        expect(sut.problems[0]).toStartWith("stack[1] #12: missing-branch isn't a commit here")
+    }, 30000)
+})

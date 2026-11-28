@@ -44,4 +44,17 @@ export default defineConfig(
             }],
         },
     },
+    {
+        // The tour tool ships as one file that runs on Node with Git alone.
+        files: ["tour/src/**/*.ts"],
+        rules: {
+            "no-restricted-globals": ["error", { name: "Bun", message: "The tour tool runs on Node." }],
+            "no-restricted-imports": ["error", {
+                patterns: [{
+                    regex: "^(bun(:|$)|electron|react|@laneway/(desktop|git|settings|cli|ui|diff-view))(/|$)",
+                    message: "The tour tool runs on Node with Git alone, and its format imports only zod.",
+                }],
+            }],
+        },
+    },
 )

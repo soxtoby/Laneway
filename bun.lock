@@ -112,6 +112,16 @@
         "zod": "^4.6.7",
       },
     },
+    "tour": {
+      "name": "@laneway/tour",
+      "dependencies": {
+        "@laneway/shared": "workspace:*",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@laneway/diff-view": "workspace:*",
+      },
+    },
     "ui": {
       "name": "@laneway/ui",
       "dependencies": {
@@ -303,6 +313,8 @@
     "@laneway/settings": ["@laneway/settings@workspace:settings"],
 
     "@laneway/shared": ["@laneway/shared@workspace:shared"],
+
+    "@laneway/tour": ["@laneway/tour@workspace:tour"],
 
     "@laneway/ui": ["@laneway/ui@workspace:ui"],
 

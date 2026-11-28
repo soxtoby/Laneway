@@ -1,0 +1,259 @@
+import { z } from "zod"
+
+// A Tour's two documents. The author's agent writes a tour source: what to say about a pull request or a stack of
+// them, and which lines to show. The command line tool resolves it against the repository into a tour: the same
+// explanations with the patches, excerpts, and screenshots they point at. Each carries its format and version, and a
+// reader refuses a version it doesn't know.
+
+export let sourceFormat = "laneway-tour-source"
+export let tourFormat = "laneway-tour"
+export let sourceVersion = 1
+export let tourVersion = 1
+
+/** An ID that names one thing in a tour, and stays usable in a page's element IDs. */
+let id = z.string().regex(/^[A-Za-z0-9][\w.-]*$/, "Use letters, digits, '_', '-' and '.', starting with a letter or digit")
+let text = z.string().trim().min(1)
+let ref = z.string().min(1).regex(/^[^-\s][^\s]*$/, "A Git ref or commit, without spaces, not starting with '-'")
+let path = z.string().min(1).refine(value => !value.startsWith("/") && !value.split("/").includes(".."), "A path within the repository")
+let number = z.int().positive()
+let https = z.url({ protocol: /^https$/, hostname: z.regexes.domain })
+let tier = z.enum(["look", "core", "supporting"]).meta({ description: "Look closely, Core, or Supporting" })
+
+let focusEntry = z.union([
+    z.string().min(1).meta({
+        description: 'A line containing this text, after the last one found; "changes" is every changed line, "all" the whole file',
+    }),
+    z.strictObject({ a: z.string().min(1), n: z.int().positive() }).meta({ description: "`n` lines from the line containing `a`" }),
+    z.strictObject({ re: z.string().min(1) }).meta({ description: "Every line matching this regular expression" }),
+])
+let focus = z.array(focusEntry).meta({
+    description: "The lines a focused diff shows; gaps of up to two lines between them show too, and a deletion shows with the line after it",
+})
+
+let pullRequest = z.strictObject({
+    number,
+    title: text,
+    head: ref.meta({ description: "The branch or commit the pull request proposes" }),
+    side: text.optional().meta({ description: "Which side of the code it changes, such as client or server" }),
+    note: text.optional().meta({ description: "Something a reviewer should know first, such as that it's behind the one below" }),
+    url: https.optional().meta({ description: "Its page, when the repository's remote doesn't give one" }),
+})
+
+let decision = z.strictObject({
+    choice: text,
+    why: text,
+    tradeoff: text,
+    inferred: z.boolean().optional().meta({ description: "The pull request doesn't state this rationale; the author's agent inferred it" }),
+})
+
+let stop = z.strictObject({
+    id,
+    title: text,
+    tier,
+    pr: number.nullish().meta({ description: "The pull request it covers" }),
+    why: text.meta({ description: "Why this part exists and what changed in behaviour, behaviour first" }),
+    points: z.array(text).optional().meta({ description: "What changed in behaviour, a point each" }),
+    ui: text.optional().meta({ description: "What to look for in the app" }),
+    screens: z.array(id).optional(),
+    nodes: z.array(id).min(1).meta({ description: "Its files, as code map nodes" }),
+    key: z.array(id).optional().meta({ description: "The files whose diffs it shows; the rest collapse to their notes" }),
+    notes: z.record(id, text).optional().meta({ description: "What changed in each collapsed file" }),
+    decisions: z.array(decision).optional(),
+    focus: z.record(id, focus).optional().meta({ description: "The lines a file's diff shows in this stop, in place of its node's" }),
+})
+
+let node = z.strictObject({
+    id,
+    label: text,
+    path,
+    pr: number.nullish().meta({ description: "The pull request that changes it; none for a file shown unchanged" }),
+    lane: id,
+    row: z.number().nonnegative().meta({ description: "Its place along its lane" }),
+    summary: text.meta({ description: "What changed, led by what it does now" }),
+    focus: focus.optional(),
+})
+
+let hotspot = z.strictObject({
+    x: z.number().nonnegative(),
+    y: z.number().nonnegative(),
+    w: z.number().positive(),
+    h: z.number().positive(),
+    label: text,
+    to: id.nullish().meta({ description: "The screen it leads to; without one, it only says what it does" }),
+}).meta({ description: "A clickable area, in the screenshot's pixels" })
+
+let screen = z.strictObject({
+    id,
+    title: text,
+    short: text.meta({ description: "Its name in the flow of screens" }),
+    image: z.string().min(1).meta({ description: "A PNG or JPEG screenshot, relative to the tour source" }),
+    col: z.number().nonnegative().meta({ description: "Its place down the flow of screens" }),
+    row: z.number().nonnegative().meta({ description: "Its place across the flow of screens" }),
+    entry: text.optional().meta({ description: "How a user arrives at it" }),
+    requests: z.array(text).optional().meta({ description: "The requests it makes" }),
+    path: z.array(id).optional().meta({ description: "The code map nodes it runs" }),
+    hotspots: z.array(hotspot).optional(),
+})
+
+let document = z.strictObject({
+    title: text,
+    path,
+    pr: number.nullish().meta({ description: "The pull request that adds or changes it" }),
+    label: text.optional().meta({ description: "Its link's text, such as an ADR's number" }),
+})
+
+let otherFile = z.strictObject({
+    path,
+    pr: number.nullish(),
+    note: text.meta({ description: "What changed, such as tests or generated code" }),
+    focus: focus.optional(),
+})
+
+let overview = z.strictObject({
+    goal: text,
+    risk: text.meta({ description: "How risky merging is, and why" }),
+    issue: text.optional(),
+    walkStart: id.optional().meta({ description: "The screen the walk through the app starts at" }),
+    walkIntro: text.optional().meta({ description: "How to walk through the app, such as who to sign in as" }),
+})
+
+let lane = z.strictObject({ id, label: text })
+let seam = z.strictObject({
+    afterLane: id.meta({ description: "The last lane above the seam" }),
+    left: text.meta({ description: "What lies above it, such as the client" }),
+    right: text.meta({ description: "What lies below it, such as the server" }),
+})
+let edge = z.strictObject({ from: id, to: id, label: text, http: z.boolean().optional() })
+
+export let TourSource = z.strictObject({
+    format: z.literal(sourceFormat),
+    version: z.literal(sourceVersion),
+    title: text,
+    base: ref.meta({ description: "What the stack is built on, such as origin/main" }),
+    remote: z.string().min(1).optional().meta({ description: "The remote whose web pages files and pull requests link to; origin by default" }),
+    stack: z.array(pullRequest).min(1).meta({ description: "The pull requests, from the one on the base up" }),
+    overview,
+    documents: z.array(document).optional().meta({ description: "Documents shown whole on the overview, such as a decision record" }),
+    lanes: z.array(lane).min(1).meta({ description: "The code map's lanes, top to bottom, such as Pages, Components, API routes" }),
+    seam: seam.optional(),
+    nodes: z.array(node).min(1).meta({ description: "The code map's files" }),
+    edges: z.array(edge).optional(),
+    stops: z.array(stop).min(1),
+    otherFiles: z.array(otherFile).optional().meta({ description: "Changed files outside the code map, shown under All files" }),
+    screens: z.array(screen).optional(),
+}).meta({ title: "Laneway tour source" })
+
+export type TourSource = z.infer<typeof TourSource>
+export type FocusEntry = z.infer<typeof focusEntry>
+
+let sha = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
+let commit = z.strictObject({ ref, sha })
+let stat = z.strictObject({ added: z.int().nonnegative(), removed: z.int().nonnegative() })
+let fileKey = z.string().min(1)
+
+let gap = z.strictObject({
+    side: z.enum(["additions", "deletions"]),
+    lineNumber: z.int().nonnegative(),
+    hidden: z.int().nonnegative(),
+    changed: z.int().nonnegative(),
+}).meta({ description: "Lines a focused diff hides after one of its hunks: `hidden` of the file as it is now, `changed` of them changed" })
+
+let excerpt = z.strictObject({
+    patch: z.string(),
+    lead: z.strictObject({ hidden: z.int().nonnegative(), changed: z.int().nonnegative() }),
+    gaps: z.array(gap),
+    lines: z.array(z.int().positive()).meta({ description: "The new file's lines it shows" }),
+    deleted: z.array(z.int().positive()).meta({ description: "The old file's deleted lines it shows" }),
+})
+
+let view = z.strictObject({
+    file: fileKey,
+    focus: excerpt.optional().meta({ description: "Only the lines that matter; without it the file shows whole" }),
+})
+
+let file = z.strictObject({
+    path,
+    pr: number.optional(),
+    sha,
+    url: https.optional(),
+    status: z.enum(["added", "modified", "deleted", "unchanged"]),
+    binary: z.boolean().optional(),
+    stat: stat.optional(),
+    patch: z.string().optional().meta({ description: "The pull request's diff of the file, with three lines of context" }),
+    hunkLines: z.array(z.int().positive()).meta({ description: "The new file's lines its patch shows" }),
+    contents: z.string().optional().meta({ description: "An unchanged file's text" }),
+})
+
+export let Tour = z.strictObject({
+    format: z.literal(tourFormat),
+    version: z.literal(tourVersion),
+    title: text,
+    repository: z.strictObject({ url: https.optional() }),
+    base: commit,
+    stack: z.array(z.strictObject({
+        number,
+        title: text,
+        head: commit,
+        base: commit.meta({ description: "Where it forks from what it's built on" }),
+        url: https.optional(),
+        side: text.optional(),
+        note: text.optional(),
+        stat: stat.extend({ files: z.int().nonnegative() }),
+    })).min(1),
+    overview,
+    documents: z.array(document.omit({ path: true, pr: true }).extend({ file: fileKey, url: https.optional(), markdown: z.string(), view })),
+    lanes: z.array(lane).min(1),
+    seam: seam.optional(),
+    nodes: z.array(node.omit({ focus: true }).extend({ pr: number.optional(), file: fileKey, view })).min(1),
+    edges: z.array(edge),
+    stops: z.array(stop.omit({ focus: true }).extend({ pr: number.optional(), views: z.record(id, view) })).min(1),
+    otherFiles: z.array(otherFile.omit({ focus: true }).extend({ pr: number.optional(), file: fileKey, view })),
+    screens: z.array(screen.extend({
+        hotspots: z.array(hotspot.extend({ to: id.optional() })).optional(),
+        image: z.string().regex(/^screens\/[\w.-]+\.(png|jpg)$/).meta({ description: "Beside the tour" }),
+        width: z.int().positive(),
+        height: z.int().positive(),
+    })),
+    files: z.record(fileKey, file),
+    symbols: z.record(z.string().min(1), z.array(z.strictObject({ file: fileKey, line: z.int().positive() }))).meta({
+        description: "Where each name the tour shows is defined, on lines it can show",
+    }),
+}).meta({ title: "Laneway tour" })
+
+export type Tour = z.infer<typeof Tour>
+export type TourFile = Tour["files"][string]
+export type TourView = z.infer<typeof view>
+export type TourExcerpt = z.infer<typeof excerpt>
+
+export type Parsed<T> = { ok: true; value: T } | { ok: false; problems: string[] }
+
+/** A tour source an agent wrote, or what's wrong with it. A source of another format or version is refused outright. */
+export function parseSource(input: unknown): Parsed<TourSource> {
+    return parse(input, TourSource, sourceFormat, sourceVersion, "tour source")
+}
+
+/** A resolved tour, or what's wrong with it. A tour of a version this reader doesn't know is refused. */
+export function parseTour(input: unknown): Parsed<Tour> {
+    return parse(input, Tour, tourFormat, tourVersion, "tour")
+}
+
+function parse<T>(input: unknown, schema: z.ZodType<T>, format: string, version: number, name: string): Parsed<T> {
+    let header = input && typeof input == "object" ? input as { format?: unknown; version?: unknown } : {}
+    if (header.format != format)
+        return { ok: false, problems: [`This isn't a Laneway ${name}: its format should be "${format}".`] }
+    if (header.version != version)
+        return { ok: false, problems: [`This ${name} is version ${String(header.version)}; this reads version ${version}.`] }
+    let result = schema.safeParse(input)
+    return result.success
+        ? { ok: true, value: result.data }
+        : { ok: false, problems: result.error.issues.map(issue => `${issuePath(issue.path)}: ${issue.message}`) }
+}
+
+function issuePath(path: PropertyKey[]) {
+    return path.reduce<string>((text, part) => typeof part == "number" ? `${text}[${part}]` : text ? `${text}.${String(part)}` : String(part), "") || "(top)"
+}
+
+/** The JSON Schema of a tour source, for an agent to check what it writes, or of a resolved tour. */
+export function jsonSchema(kind: "source" | "tour") {
+    return z.toJSONSchema(kind == "source" ? TourSource : Tour, { target: "draft-2020-12" })
+}

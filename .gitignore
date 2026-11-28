@@ -1,5 +1,6 @@
 node_modules/
 cli/bin/
+tour/dist/
 desktop/out/
 desktop/dist/
 *.log

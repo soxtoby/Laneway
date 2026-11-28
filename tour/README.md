@@ -1,0 +1,17 @@
+# Laneway Tours
+
+A Tour is a guided, explained review of a pull request or a stack of them ([GLOSSARY.md](../GLOSSARY.md), [ADR 0031](../docs/adr/0031-resolve-tours-from-git-into-versioned-data.md)). This workspace holds its format and `laneway-tour`, the command line tool that resolves a tour source into a tour.
+
+`bun run build:tour` bundles the tool into `tour/dist/laneway-tour.mjs`, one file that runs on Node 20 or later with Git and nothing else. A release copies that file into the authoring skill.
+
+```sh
+node laneway-tour.mjs build tour-source.json --repo <repository>   # writes tour-source.tour/tour.json and its screens/
+node laneway-tour.mjs check tour-source.json --repo <repository>   # reports problems, writes nothing
+node laneway-tour.mjs schema                                       # the source's JSON Schema, with each field described
+```
+
+The tool reads commits the repository already has and changes nothing. A problem names where it is, such as `stop pantry: key file menu isn't one of its files`, and then no tour is written.
+
+- `src/format.ts` defines both documents and their versions; a reader refuses a version it doesn't know.
+- `src/resolve.ts` resolves a source: patches, focused excerpts, and the names a tour can show.
+- `src/patch.ts` turns a tour's patches into the lines Laneway's diff views draw.
