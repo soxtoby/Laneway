@@ -368,6 +368,20 @@ describe("Workspace manager", () => {
         await rm(resolve(parentPath, "reviews"), { recursive: true })
         expect(await restored.tourOpenDefaultPath()).toBe(parentPath)
     })
+
+    test("starts choosing the first tour in the folder the authoring skill writes tours in, once it has", async () => {
+        let written = resolve(await temporaryDirectory("laneway-workspace-home-"), "laneway-tours")
+        let statePath = resolve(await temporaryDirectory("laneway-workspace-state-"), "workspace.json")
+        let settingsPath = resolve(await temporaryDirectory("laneway-workspace-settings-"), "settings.json")
+        let manager = new WorkspaceManager(new OpenRepositories(settingsPath), statePath)
+        await manager.load()
+
+        let before = await manager.tourOpenDefaultPath(written)
+        await mkdir(written)
+        let after = await manager.tourOpenDefaultPath(written)
+
+        expect([before, after]).toEqual([undefined, written])
+    })
 })
 
 async function temporaryDirectory(prefix: string) {

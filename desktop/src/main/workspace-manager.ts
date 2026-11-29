@@ -1,7 +1,8 @@
 import { pathExists } from "@laneway/git"
 import { parseWorkspacePresentation, readWorkspace, resetWorkspace, type StoredRepository, type StoredWorkspace, WorkspaceStateError, writeWorkspace } from "@laneway/settings"
 import type { EntryError, OpenRepository, RepositoryInfo, Workspace } from "@laneway/shared"
-import { basename, dirname } from "node:path"
+import { homedir } from "node:os"
+import { basename, dirname, join } from "node:path"
 import { entryError, type OpenRepositories } from "./repositories"
 import { inferFavicon } from "./repository-icons"
 
@@ -90,14 +91,17 @@ export class WorkspaceManager {
         return this.stored.lastRepositoryParentPath
     }
 
-    /** Where choosing a tour starts: the folder the last one was opened from, or the nearest of its parents still there. */
-    async tourOpenDefaultPath() {
+    /**
+     * Where choosing a tour starts: the folder the last one was opened from, or the nearest of its parents still there,
+     * or else the folder the authoring skill writes tours in, if it has.
+     */
+    async tourOpenDefaultPath(written = join(homedir(), "laneway-tours")) {
         let folder = this.stored.lastTourFolder
         while (folder && !await pathExists(folder)) {
             let parent = dirname(folder)
             folder = parent == folder ? undefined : parent
         }
-        return folder
+        return folder ?? (await pathExists(written) ? written : undefined)
     }
 
     async rememberTourFolder(folder: string) {
