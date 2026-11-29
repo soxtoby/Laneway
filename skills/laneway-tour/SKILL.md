@@ -1,6 +1,6 @@
 ---
 name: laneway-tour
-description: Use when writing a Laneway tour of a pull request or a stack of them, a guided review with stops, focused diffs, and screenshots, at pull request creation or for an existing pull request.
+description: Use when writing a Laneway tour of a pull request or stack, at pull request creation or for an existing one.
 ---
 
 # Laneway tour
@@ -20,12 +20,14 @@ Write the source as `tour-source.json` in `laneway-tours/<repository>/<top branc
 
     Done when you can say, for every changed file, what it does differently now.
 
-2. **Read the source's reference.** `laneway-tour schema` prints the JSON Schema of a tour source with every field described. It's the reference for fields; this skill is the reference for what to put in them.
+2. **Read the source's fields**: `laneway-tour schema` prints the JSON Schema of a tour source, with every field described.
 
 3. **Map the code.**
     - Lanes run top to bottom in the order a request flows through this codebase, such as Pages, Components, Loaders, API routes, Commands, Rules & data. When nothing in the change calls anything else, lanes are the areas it touches, and the map has no edges.
     - Each node is a file in its lane, numbered by `row` along it from 0, with a summary of what it does now. Edges show what calls what. A seam marks where the client ends and the server begins, when the stack crosses it.
-    - A tour shows every file its pull requests change, as that pull request's. Each changed file is a node, an `otherFiles` entry with a note such as "Tests for rounding", or a document, with its pull request's number. A file two pull requests change is a node for each. A deleted file is a node like any other, summarised by what's gone. `check` names any file a pull request changes that the tour doesn't show.
+    - A file belongs to the pull request that changes it. A file two pull requests change is a node for each, and a deleted file is a node summarised by what's gone. Files that need no explaining, such as tests or generated code, are `otherFiles` entries with a note, such as "Tests for rounding".
+
+    Done when every file each pull request changes is a node, an `otherFiles` entry, or a document, with that pull request's number.
 
 4. **Choose stops and tiers.** A stop is one part of the change a reviewer reads in one sitting. Its tier says how to read it:
     - **Look closely** (`look`): where a mistake would cost most, or the change is subtle.
@@ -34,23 +36,19 @@ Write the source as `tour-source.json` in `laneway-tours/<repository>/<top branc
 
     Each stop's key files show their diffs, focused on the lines a reviewer must read, with the rest behind "lines hidden". Its other files collapse to a name and a note. Each stop has a why; give it points and decisions where they help, as [Writing a tour](#writing-a-tour) says.
 
+    Done when every node a pull request changes is in a stop.
+
 5. **Write the title and overview.** The title names the stack's outcome. The overview gives its goal (for a stack of unrelated changes, each one's), its merge risk, and its issue. Decision records the stack adds show whole on the overview, as `documents`.
 
-6. **Capture the app**, when the change shows in an app the user can run here:
-    - Run it signed in as a test user, on test data. Everyone who can read the tour sees its screenshots, for as long as the tour is kept.
-    - Screenshot each screen the change touches as PNG or JPEG, at one window size and a device scale factor of 1, so an element's box on the page is its box in the image.
-    - Mark each clickable area that matters as a hotspot, in the image's pixels, labelled, with the screen it leads to. `check` confirms a hotspot lies within its image, not that it covers the right element, so look at each.
-    - Give each screen its place in the flow, the requests it makes, and the code map nodes it runs. Set the walk's first screen, and how to follow it, such as who to sign in as.
-
-    Leave screens out when there's no app to run, or nothing on screen changed.
+6. **Capture the app** when the change shows in an app the user can run here, as [screens.md](screens.md) says. Leave screens out otherwise.
 
 7. **Check until clean**: `laneway-tour check <tour-source.json> --repo <repository>`. Each problem names where it is. Fix it and run again until it reports no problems.
 
 8. **Build and verify**: `laneway-tour build <tour-source.json> --repo <repository>` writes the tour to `tour-source.tour/`: `tour.json` and its screenshots. `laneway-tour verify <tour folder> --repo <repository>` checks the tour against its commits. Done when it says the tour matches its commits.
 
-9. **Open it.** In Laneway, with the repository open, choose **Open tour…** in the Command Lens and pick the tour's `tour.json`: it opens beside the branch of its top pull request. Read it through once as the reviewer will, then tell the user where it is.
+9. **Hand it over.** Tell the user where the tour is, and that **Open tour…** in Laneway's Command Lens opens its `tour.json` beside the branch of its top pull request.
 
-10. **Publish when the user asks**, and only then: `publish` sends the tour, with its patches, code excerpts, and screenshots, to a tour-web instance. `laneway-tour publish <tour folder> --to <instance address>` needs the tour to link to its repository on GitHub, which `build` takes from the `origin` remote, or from `--web https://github.com/<owner>/<name>`; `build` says when it found no link. The first time, `publish` prints a code for the user to enter at GitHub, and waits up to 15 minutes. Give the user the address it prints, for the pull request's description.
+10. **Publish when the user asks**, and only then, as [publish.md](publish.md) says: publishing sends the tour's code and screenshots to a server.
 
 ## Writing a tour
 
