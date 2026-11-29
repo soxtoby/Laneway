@@ -4,7 +4,7 @@ import { imageSize } from "@laneway/tour/images"
 import { decodeText } from "@laneway/tour/patch"
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { extname, join } from "node:path"
-import { gitHub, type GitHubUser, GitHubSignedOut, GitHubUnavailable } from "./github"
+import { gitHub, GitHubSignedOut, GitHubUnavailable, type GitHubUser } from "./github"
 import { expired, type Kept } from "./retention"
 import { base64url, cookie, type Sealer, setCookie } from "./sessions"
 import { getJson, getText, putJson, putText, type Store } from "./store"
@@ -77,6 +77,8 @@ export function createTourWeb(options: TourWebOptions) {
     let signInUrl = options.githubSignInUrl ?? options.githubUrl
     let github = (token: string) => gitHub(options.githubApiUrl, token, fetcher)
     let assets = assetFiles(options.www)
+    if (!assets.has("/index.html"))
+        log("no-page", { folder: options.www })
 
     // Who a token belongs to, and which repositories it can read, are asked of GitHub at most every few minutes.
     let users = new Expiring<GitHubUser>()
@@ -183,7 +185,11 @@ export function createTourWeb(options: TourWebOptions) {
     }
 
     async function callback(request: Request, url: URL) {
-        let started = await sealer.open<{ state: string; verifier: string; back: string }>("sign-in", cookie(request.headers.get("cookie"), signInCookie), now())
+        let started = await sealer.open<{ state: string; verifier: string; back: string }>(
+            "sign-in",
+            cookie(request.headers.get("cookie"), signInCookie),
+            now(),
+        )
         let code = url.searchParams.get("code")
         if (!started || !code || url.searchParams.get("state") != started.state)
             return page(message("Signing in didn't finish", "Open the tour's link again to sign in."), 400)
@@ -238,7 +244,9 @@ export function createTourWeb(options: TourWebOptions) {
         }
         if (method == "GET" && part?.startsWith("screens/")) {
             let image = await store.get(`tours/${id}/${part}`)
-            return image ? answer(200, image.bytes, { "content-type": image.contentType, "cache-control": "private, max-age=3600" }) : json(404, { error: "Not found" })
+            return image
+                ? answer(200, image.bytes, { "content-type": image.contentType, "cache-control": "private, max-age=3600" })
+                : json(404, { error: "Not found" })
         }
         if (method == "GET" && part == "context") {
             // Only a file the tour shows, at its own pull request's commits.

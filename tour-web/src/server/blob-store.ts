@@ -1,4 +1,4 @@
-import { DefaultAzureCredential } from "@azure/identity"
+import { ManagedIdentityCredential } from "@azure/identity"
 import { BlobServiceClient, type ContainerClient } from "@azure/storage-blob"
 import type { Store } from "./store"
 
@@ -8,7 +8,7 @@ import type { Store } from "./store"
 export function blobStore(options: { serviceUrl?: string; connectionString?: string; container: string }): Store {
     let service = options.connectionString
         ? BlobServiceClient.fromConnectionString(options.connectionString)
-        : new BlobServiceClient(options.serviceUrl!, new DefaultAzureCredential())
+        : new BlobServiceClient(options.serviceUrl!, new ManagedIdentityCredential())
     let container: ContainerClient = service.getContainerClient(options.container)
     return {
         async get(name) {

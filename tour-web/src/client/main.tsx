@@ -7,8 +7,7 @@ import type { TourCheck } from "@laneway/tour/check"
 import { parseTour, type Tour, type TourFile } from "@laneway/tour/format"
 import { type TourHost, type TourStanding, TourViewer } from "@laneway/tour/viewer"
 import { createTourController, type Preferences } from "@laneway/tour/viewer-controller"
-import { Hint, IconButton } from "@laneway/ui/controls"
-import { CompareIcon } from "@laneway/ui/icons"
+import { Hint } from "@laneway/ui/controls"
 import { MyToastRegion, queue } from "@laneway/ui/kit/Toast"
 import { useEffect, useMemo, useState } from "react"
 import { createRoot } from "react-dom/client"
@@ -139,13 +138,9 @@ function StackStatus({ status, compare }: { status: PullRequestStatus; compare?:
                 <span>{text}</span>
             </Hint>
             {compare && (
-                <IconButton
-                    label={`Compare this tour's #${status.pr} with it now, on GitHub`}
-                    small
-                    onPress={() => void window.open(compare, "_blank", "noopener,noreferrer")}
-                >
-                    <CompareIcon />
-                </IconButton>
+                <Hint text={`Compare the commit this tour shows for #${status.pr} with its head now, on GitHub`}>
+                    <a className="tour-btn" href={compare} target="_blank" rel="noopener noreferrer">Compare ↗</a>
+                </Hint>
             )}
         </span>
     )

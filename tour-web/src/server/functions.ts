@@ -28,7 +28,8 @@ let web = (async () => {
             ...process.env.TOURS_STORAGE_CONNECTION ? { connectionString: process.env.TOURS_STORAGE_CONNECTION } : { serviceUrl: setting("TOURS_STORAGE_URL") },
             container: setting("TOURS_CONTAINER", "tours"),
         }),
-        www: join(__dirname, "www"),
+        // The bundler fixes a module's own path at build time, so the package's folder is the host's script root.
+        www: process.env.TOUR_WEB_WWW ?? join(process.env.AzureWebJobsScriptRoot ?? process.cwd(), "www"),
         // Each record is a line of JSON, which Functions sends to Application Insights.
         log: (event, fields) => console.log(JSON.stringify({ event, ...fields })),
         limits: {
