@@ -76,7 +76,8 @@ export function openGit(repository: string): Git {
     return {
         commit: ref => run(["show", "-s", "--no-patch", "--format=%H", `${revision(ref)}^{commit}`]).trim(),
         mergeBase: (one, other) => run(["merge-base", revision(one), revision(other)]).trim(),
-        blob: (commit, path) => run(["cat-file", "blob", `${revision(commit)}:${path}`], "buffer"),
+        // A blob's bytes as they're stored: `show` without a text conversion prints nothing else.
+        blob: (commit, path) => run(["show", "--no-textconv", `${revision(commit)}:${path}`], "buffer"),
         changes: (from, to) => parseRawChanges(run(["diff", ...diffOptions, "--raw", "--no-abbrev", "-z", revision(from), revision(to)])),
         // As text: whether a file is binary is the tour's to decide, from its commits alone.
         diff: (from, to, path, context) => run(["diff", ...diffOptions, "--text", `-U${context}`, revision(from), revision(to), "--", path]),
