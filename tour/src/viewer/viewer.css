@@ -41,6 +41,26 @@
 }
 
 /* Top bar: the tour's title, its stack, and where VS Code opens files. */
+/* A tour that couldn't be checked against its commits, or doesn't match them, says so under its title. */
+.tour-standing {
+    flex-basis: 100%;
+    padding: 6px 10px;
+    border: 1px solid var(--warning-border);
+    border-radius: 6px;
+    background: var(--warning-background);
+    color: var(--warning-color);
+    font-size: 13px;
+
+    summary {
+        cursor: default;
+    }
+
+    ul {
+        margin: 6px 0 0;
+        padding-inline-start: 20px;
+    }
+}
+
 .tour-topbar {
     display: flex;
     align-items: center;

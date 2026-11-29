@@ -40,7 +40,7 @@ describe("checkTour", () => {
         edited.files["11:src/shopping.ts"] = { ...shopping, binary: true, patch: undefined, stat: undefined, hunkLines: [] }
         edited.files["unchanged:src/stable.ts"]!.contents += "// and more\n"
         edited.documents[0]!.markdown += "\nIt is fast."
-        edited.stack[0]!.stat.added++
+        edited.stack[2]!.stat.added++
 
         expect(problems(await check(edited))).toEqual(
             expect.arrayContaining([
@@ -50,7 +50,7 @@ describe("checkTour", () => {
                 "#11 src/shopping.ts: the tour calls it binary, but it's text",
                 "src/stable.ts: its text isn't the file's at " + tour.stack[2]!.head.sha.slice(0, 7),
                 "document 13:docs/decision.md: it isn't the file's text",
-                "#11: its counts aren't its files'",
+                "#13: its counts aren't its files'",
             ]),
         )
     })

@@ -27,4 +27,23 @@ describe("TourViewer", () => {
         expect(choices).toEqual(["pricing.ts:1", "orders.ts:7"])
         await view.unmount()
     })
+
+    test("says when its host couldn't check it against its commits, or found it doesn't match them", async () => {
+        let host = { screen: async (image: string) => image, openLink: () => {} }
+        let notice = async (standing: Parameters<typeof TourViewer>[0]["standing"]) => {
+            let view = await renderReact(
+                <TourViewer controller={createTourController(sampleTour(), memoryPreferences(), () => {})} host={host} standing={standing} />,
+            )
+            let text = view.container.querySelector(".tour-standing")?.textContent
+            await view.unmount()
+            return text
+        }
+
+        expect(await notice({ state: "checked" })).toBeUndefined()
+        expect(await notice({ state: "unchecked", where: "on GitHub" })).toBe("Not checked against its commits, which aren't on GitHub yet.")
+        expect(
+            await notice({ state: "mismatch", where: "in this repository", problems: ["#21 src/orders.ts: its patch doesn't turn #21's base into its head"] }),
+        )
+            .toBe("This tour doesn't match its commits in this repository.#21 src/orders.ts: its patch doesn't turn #21's base into its head")
+    })
 })

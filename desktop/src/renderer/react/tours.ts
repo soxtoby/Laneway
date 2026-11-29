@@ -1,4 +1,5 @@
 import { parseTour, type Tour, type TourFile } from "@laneway/tour/format"
+import type { TourStanding } from "@laneway/tour/viewer"
 import { createTourController, type Preferences, type TourController } from "@laneway/tour/viewer-controller"
 import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
 import type { BranchWorkspace } from "./branch-workspace"
@@ -21,6 +22,9 @@ export interface TourSession {
     /** A pull request's file as it was where the pull request forks and at its head, read from those commits here. */
     readContext(file: TourFile, signal: AbortSignal): Promise<FileDiffLoadedChangedFiles>
     openLink(url: string): void
+    /** How the tour stands against its commits here, once main has checked it. */
+    standing(): TourStanding | undefined
+    subscribe(listener: () => void): () => void
     dispose(): void
 }
 
@@ -29,7 +33,7 @@ export let minimumTourColumnWidth = 480
 
 type TourApi = Pick<
     Window["laneway"],
-    "openTour" | "readTourImage" | "closeTour" | "readBranchGraph" | "readBranchHistory" | "readFileVersion" | "cancelInspection" | "openLink"
+    "openTour" | "readTourImage" | "checkTour" | "closeTour" | "readBranchGraph" | "readBranchHistory" | "readFileVersion" | "cancelInspection" | "openLink"
 >
 
 export interface Tours {
@@ -117,6 +121,27 @@ export function createTours({ api, columns, inspection, notify }: {
 function createSession(api: TourApi, repositoryId: string, tourId: string, tour: Tour, branches: TourBranch[], notify: (message: string) => void): TourSession {
     let screens = new Map<string, Promise<string>>()
     let disposed = false
+    let standing: TourStanding | undefined
+    let listeners = new Set<() => void>()
+    // The tour's check runs once it's open: its patches, files, and excerpts against its commits in this repository.
+    let where = "in this repository"
+    void api.checkTour(tourId, repositoryId).then(result => {
+        if (disposed)
+            return
+        if (!result.ok)
+            return notify(`This tour couldn't be checked against its commits: ${result.reason}`)
+        let { check } = result
+        standing = check.state == "checked"
+            ? check
+            : check.state == "unchecked"
+            ? { state: "unchecked", where }
+            : { state: "mismatch", where, problems: check.problems }
+        for (let listener of listeners)
+            listener()
+    }, error => {
+        if (!disposed)
+            notify(`This tour couldn't be checked against its commits: ${errorMessage(error)}`)
+    })
     return {
         tourId,
         repositoryId,
@@ -155,6 +180,11 @@ function createSession(api: TourApi, repositoryId: string, tourId: string, tour:
             return { oldFile: { name: file.path, contents: old }, newFile: { name: file.path, contents: current } }
         },
         openLink: url => void api.openLink(url),
+        standing: () => standing,
+        subscribe(listener) {
+            listeners.add(listener)
+            return () => listeners.delete(listener)
+        },
         dispose() {
             disposed = true
             for (let address of screens.values())

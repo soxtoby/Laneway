@@ -11,11 +11,11 @@ import { CodeMap } from "./code-map"
 import { PullRequestChip, Stat } from "./file-card"
 import { PageContent } from "./pages"
 import { AppFlow } from "./screens"
-import { TourContext, type TourHost, type TourScope, useTour } from "./tour-context"
+import { TourContext, type TourHost, type TourScope, type TourStanding, useTour } from "./tour-context"
 import type { TourController } from "./tour-controller"
 import { displayPath, pageTitle, tierLabels, tiers } from "./tour-data"
 
-export type { TourHost } from "./tour-context"
+export type { TourHost, TourStanding } from "./tour-context"
 
 interface TourViewerProps {
     controller: TourController
@@ -25,6 +25,8 @@ interface TourViewerProps {
      * the viewer shares a window with other views and the view holding it takes focus.
      */
     keyScope?: RefObject<HTMLElement | null>
+    /** How the tour stands against its commits, once its host has checked it. */
+    standing?: TourStanding
 }
 
 /**
@@ -34,7 +36,7 @@ interface TourViewerProps {
  *
  * A host page shows the kit's toasts, and loads `viewer.css` and diff-view's stylesheet after its own.
  */
-export function TourViewer({ controller, host, keyScope }: TourViewerProps) {
+export function TourViewer({ controller, host, keyScope, standing }: TourViewerProps) {
     let snapshot = useSyncExternalStore(controller.subscribe, controller.snapshot)
     let tour = controller.tour
     let scroller = useRef<HTMLElement>(null)
@@ -128,6 +130,7 @@ export function TourViewer({ controller, host, keyScope }: TourViewerProps) {
                     </div>
                     <span className="tour-spacer" />
                     {!host.fileTools && <LocalRootButton />}
+                    <StandingNotice standing={standing} />
                 </header>
                 <div className="tour-layout">
                     <nav className="tour-nav" aria-label="Pages">
@@ -304,5 +307,19 @@ function DefinitionChooser() {
                 ))}
             </Dialog>
         </Modal>
+    )
+}
+
+/** Says when a tour couldn't be checked against its commits, or doesn't match them, and what doesn't. */
+function StandingNotice({ standing }: { standing: TourStanding | undefined }) {
+    if (standing?.state == "unchecked")
+        return <p className="tour-standing" role="status">{`Not checked against its commits, which aren't ${standing.where} yet.`}</p>
+    if (standing?.state != "mismatch")
+        return null
+    return (
+        <details className="tour-standing" data-state="mismatch" role="status">
+            <summary>{`This tour doesn't match its commits ${standing.where}.`}</summary>
+            <ul>{standing.problems.map(problem => <li key={problem}>{problem}</li>)}</ul>
+        </details>
     )
 }

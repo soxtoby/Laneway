@@ -20,6 +20,12 @@ export interface TourHost {
     stackStatus?(pr: number): ReactNode
 }
 
+/** How a tour stands against its commits `where` its host read them, such as "on GitHub" or "in this repository". */
+export type TourStanding =
+    | { state: "checked" }
+    | { state: "unchecked"; where: string }
+    | { state: "mismatch"; where: string; problems: string[] }
+
 export interface TourScope {
     controller: TourController
     host: TourHost

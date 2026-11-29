@@ -2,7 +2,7 @@ import type { TourFile } from "@laneway/tour/format"
 import { type TourHost, TourViewer } from "@laneway/tour/viewer"
 import { Hint, IconButton } from "@laneway/ui/controls"
 import { CloseIcon, CompareIcon, MaximizeIcon, RestoreIcon } from "@laneway/ui/icons"
-import { type MouseEvent, useMemo, useRef } from "react"
+import { type MouseEvent, useMemo, useRef, useSyncExternalStore } from "react"
 import type { AppController } from "./app-controller"
 import { CopyPathButton, FileScriptButton, useFileScripts } from "./file-scripts"
 import type { TourColumnView } from "./inspection"
@@ -26,6 +26,7 @@ export function TourColumn({ view, sourceName, root, stacked, controller, maximi
 }) {
     let { session, sourceId } = view
     let { columns } = controller
+    let standing = useSyncExternalStore(session.subscribe, session.standing)
     // J, K, and Escape act while focus is anywhere in the column, which takes it as it opens.
     let element = useRef<HTMLElement>(null)
     let host = useMemo<TourHost>(() => ({
@@ -84,7 +85,7 @@ export function TourColumn({ view, sourceName, root, stacked, controller, maximi
                 </IconButton>
             </header>
             <div className="tour-column-body">
-                <TourViewer controller={session.controller} host={host} keyScope={element} />
+                <TourViewer controller={session.controller} host={host} keyScope={element} standing={standing} />
             </div>
         </aside>
     )

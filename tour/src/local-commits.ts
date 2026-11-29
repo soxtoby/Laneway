@@ -2,7 +2,8 @@ import { spawn } from "node:child_process"
 import type { TourCommits } from "./check"
 import { diffOptions, GitError, parseRawChanges, pinned } from "./git"
 
-// A repository on disk, read for checking a tour: the same Git the tour was resolved with, without waiting on it.
+// A repository on disk, read for checking a tour: the same Git the tour was resolved with, without waiting on it. It
+// reads only what the repository holds: a partial clone fetches nothing it lacks.
 
 interface Run {
     code: number | null
@@ -10,11 +11,12 @@ interface Run {
     stderr: string
 }
 
-export function localCommits(repository: string): TourCommits {
+/** `executable` is the Git to run, from PATH unless named. */
+export function localCommits(repository: string, executable = "git"): TourCommits {
     let git = (args: string[], input?: string) =>
         new Promise<Run>((resolve, reject) => {
-            let child = spawn("git", ["-C", repository, ...pinned, ...args], {
-                env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_LITERAL_PATHSPECS: "1" },
+            let child = spawn(executable, ["-C", repository, ...pinned, ...args], {
+                env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_LITERAL_PATHSPECS: "1", GIT_NO_LAZY_FETCH: "1" },
                 windowsHide: true,
             })
             let stdout: Buffer[] = []

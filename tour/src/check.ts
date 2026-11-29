@@ -96,10 +96,19 @@ export async function checkTour(tour: Tour, commits: TourCommits, options: { con
     let read = new Map<string, FocusFile & { text: string }>()
     let added = new Map<number, number>()
     let removed = new Map<number, number>()
+    // A file that can't be read as the tour says isn't compared further, nor is what's derived from it.
+    let failed = new Set<string>()
+    let failedPrs = new Set<number>()
     await pool(Object.entries(tour.files), options.concurrency ?? 8, async ([key, file]) => {
         let where = file.pr == undefined ? file.path : `#${file.pr} ${file.path}`
+        let fail = (message: string) => {
+            failed.add(key)
+            if (file.pr != undefined)
+                failedPrs.add(file.pr)
+            report(message)
+        }
         if (file.status == "unchanged") {
-            let loaded = await unchanged(key, file, where)
+            let loaded = await unchanged(key, file, where, fail)
             if (loaded)
                 read.set(key, loaded)
             return
@@ -107,7 +116,7 @@ export async function checkTour(tour: Tour, commits: TourCommits, options: { con
         let pr = file.pr == undefined ? undefined : prs.get(file.pr)
         let change = pr && changes.get(pr.number)?.get(file.path)
         if (!pr || key != `${pr.number}:${file.path}` || !change || change.submodule)
-            return void report(`${where}: not a file its pull request changes`)
+            return fail(`${where}: not a file its pull request changes`)
         let sha = file.status == "deleted" ? pr.base.sha : pr.head.sha
         if (file.sha != sha)
             report(`${where}: it names commit ${short(file.sha)}, not ${short(sha)}`)
@@ -118,10 +127,10 @@ export async function checkTour(tour: Tour, commits: TourCommits, options: { con
             file.status == "deleted" ? new Uint8Array() : commits.read(pr.head.sha, file.path),
         ])
         if (!oldBytes || !newBytes)
-            return void report(`${where}: the commits don't hold it as the tour says`)
+            return fail(`${where}: the commits don't hold it as the tour says`)
         let binary = await binaryIn(sha, file.path) || looksBinary(oldBytes) || looksBinary(newBytes)
         if (binary != !!file.binary)
-            return void report(binary ? `${where}: the tour shows it as text, but Git diffs it as binary` : `${where}: the tour calls it binary, but it's text`)
+            return fail(binary ? `${where}: the tour shows it as text, but Git diffs it as binary` : `${where}: the tour calls it binary, but it's text`)
         if (binary) {
             if (file.patch != undefined || file.stat || file.hunkLines.length)
                 report(`${where}: a binary file with a diff`)
@@ -130,7 +139,7 @@ export async function checkTour(tour: Tour, commits: TourCommits, options: { con
         let oldText = decodeText(oldBytes)
         let newText = decodeText(newBytes)
         if (file.patch == undefined || applyPatch(oldText, file.patch) !== newText)
-            return void report(`${where}: its patch doesn't turn #${pr.number}'s base into its head`)
+            return fail(`${where}: its patch doesn't turn #${pr.number}'s base into its head`)
         let rows = parseRows(file.patch)
         let stat = { added: rows.filter(row => row.type == "add").length, removed: rows.filter(row => row.type == "del").length }
         if (!same(file.stat, stat))
@@ -150,9 +159,9 @@ export async function checkTour(tour: Tour, commits: TourCommits, options: { con
         })
     })
 
-    async function unchanged(key: string, file: TourFile, where: string) {
+    async function unchanged(key: string, file: TourFile, where: string, fail: (message: string) => void) {
         if (key != `unchanged:${file.path}` || file.pr != undefined)
-            return void report(`${where}: shown unchanged under another name`)
+            return fail(`${where}: shown unchanged under another name`)
         if (file.sha != top)
             report(`${where}: shown unchanged at ${short(file.sha)}, not the top of the stack`)
         if (file.url != (repository ? fileUrl(repository, top, file.path) : undefined))
@@ -164,7 +173,7 @@ export async function checkTour(tour: Tour, commits: TourCommits, options: { con
         let bytes = await commits.read(top, file.path)
         let text = bytes && decodeText(bytes)
         if (text == undefined || file.contents !== text)
-            return void report(`${where}: its text isn't the file's at ${short(top)}`)
+            return fail(`${where}: its text isn't the file's at ${short(top)}`)
         let lines = splitLines(text)
         let rows = lines.map((line, index): Row => ({ type: "ctx", oldNo: index + 1, newNo: index + 1, text: line }))
         return { path: file.path, status: "unchanged" as const, oldLines: lines, newLines: lines, rows, text }
@@ -172,6 +181,8 @@ export async function checkTour(tour: Tour, commits: TourCommits, options: { con
 
     for (let pr of tour.stack) {
         let changed = changes.get(pr.number)!
+        if (failedPrs.has(pr.number))
+            continue
         if (pr.stat.files != changed.size || pr.stat.added != (added.get(pr.number) ?? 0) || pr.stat.removed != (removed.get(pr.number) ?? 0))
             report(`#${pr.number}: its counts aren't its files'`)
     }
@@ -187,7 +198,7 @@ export async function checkTour(tour: Tour, commits: TourCommits, options: { con
         let file = read.get(view.file)
         if (!tour.files[view.file])
             report(`${where}: no such file`)
-        else if (view.focus && (!file || !same(excerptOf(file, view.focus), view.focus)))
+        else if (!failed.has(view.file) && view.focus && (!file || !same(excerptOf(file, view.focus), view.focus)))
             report(`${where}: its focused lines aren't the file's`)
     }
     for (let document of tour.documents) {

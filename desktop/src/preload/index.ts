@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld("laneway", {
     openLink: (url: string) => ipcRenderer.invoke("markdown:open-link", url),
     openTour: () => ipcRenderer.invoke("tour:open"),
     readTourImage: (tourId: string, image: string) => ipcRenderer.invoke("tour:image", tourId, image),
+    checkTour: (tourId: string, repositoryId: string) => ipcRenderer.invoke("tour:check", tourId, repositoryId),
     closeTour: (tourId: string) => ipcRenderer.invoke("tour:close", tourId),
     getState: () => ipcRenderer.invoke("app:state"),
     openRepository: () => ipcRenderer.invoke("entry:open"),

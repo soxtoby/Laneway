@@ -242,6 +242,7 @@ export function fakeLaneway(overrides: Partial<Window["laneway"]> = {}): Window[
         openLink: async () => undefined,
         openTour: async () => ({ ok: false, cancelled: true }),
         readTourImage: async () => ({ ok: false, reason: "No tour is open" }),
+        checkTour: async () => ({ ok: true, check: { state: "checked" } }),
         closeTour: async () => undefined,
         readFileHistory: async () => ({ ok: true, page: { entries: [] } }),
         openRepository: async () => ({ ok: false, error: { code: "git.cancelled", message: "Cancelled" } }),

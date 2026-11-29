@@ -47,6 +47,24 @@ async function openTour(app: Awaited<ReturnType<typeof startReactApp>>) {
 let tourColumn = () => document.querySelector<HTMLElement>(".tour-column")
 
 describe("Tour Column", () => {
+    test("says when the tour doesn't match its commits in this repository, once main has checked it", async () => {
+        let scenario = tourScenario()
+        let checked: string[][] = []
+        let problems = ["#21 src/orders.ts: its patch doesn't turn #21's base into its head"]
+        let app = await startReactApp({
+            ...scenario.api,
+            checkTour: async (tourId: string, repositoryId: string) => {
+                checked.push([tourId, repositoryId])
+                return { ok: true as const, check: { state: "mismatch" as const, problems } }
+            },
+        })
+
+        await openTour(app)
+
+        expect(checked).toEqual([["tour-1", app.controller.columns.snapshot().repositoryId!]])
+        expect(tourColumn()!.querySelector(".tour-standing")?.textContent).toBe(`This tour doesn't match its commits in this repository.${problems[0]}`)
+    })
+
     test("opens from the Command Lens beside the column of its top branch, saying where each branch has moved since", async () => {
         let scenario = tourScenario()
         let app = await startReactApp(scenario.api)

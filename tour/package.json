@@ -4,6 +4,8 @@
     "type": "module",
     "exports": {
         "./format": "./src/format.ts",
+        "./check": "./src/check.ts",
+        "./local-commits": "./src/local-commits.ts",
         "./resolve": "./src/resolve.ts",
         "./patch": "./src/patch.ts",
         "./viewer": "./src/viewer/tour-viewer.tsx",

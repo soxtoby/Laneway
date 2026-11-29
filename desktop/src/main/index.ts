@@ -9,6 +9,7 @@ import { registerOperationHandlers } from "./ipc/operation-ipc"
 import { registerRepositoryHandlers } from "./ipc/repository-ipc"
 import { registerTourHandlers } from "./ipc/tour-ipc"
 import { OpenRepositories } from "./repositories"
+import { OpenedTours } from "./tours"
 import { readyUpdate, registerUpdates } from "./updates"
 import { createWindow, resource } from "./window"
 import { WorkspaceManager } from "./workspace-manager"
@@ -107,7 +108,12 @@ function registerHandlers() {
     registerOperationHandlers(repositories, enginePath, commitDrafts)
     registerInspectionHandlers(repositories, enginePath)
     registerMarkdownHandlers()
-    registerTourHandlers()
+    registerTourHandlers(
+        new OpenedTours(repositoryId => {
+            let { mainWorktree, git } = repositories.worktreeRepository(repositoryId).descriptor
+            return { root: mainWorktree, git: git.path }
+        }),
+    )
     ipcMain.handle("app:state", async () => ({
         workspace: await workspace.refreshAvailability(),
         settings: await repositories.gitSettings(),
