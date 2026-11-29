@@ -3,9 +3,8 @@
 //   bun tour-web/scripts/dev.ts <repository> [--owner example --name recipe-box] [--port 47400]
 // The repository counts as private, with the App installed: "author" can write to it, "reader" can read it, and
 // "stranger" can't. Readers sign in as --sign-in-as (reader by default), and the tour tool as --publish-as (author
-// by default). Publish to it with
-//   node skills/laneway-tour/laneway-tour.mjs publish <tour folder> --to http://localhost:47400
-// Its pull requests are open at the heads of the stack's branches the repository has as `pr/<number>` refs, if any.
+// by default), with the command it prints. Its pull requests are open at the heads of the stack's branches the
+// repository has as `pr/<number>` refs, if any.
 import { execFileSync } from "node:child_process"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -84,3 +83,5 @@ let web = createTourWeb({
 })
 let server = Bun.serve({ port, fetch: web.handle })
 console.log(`tour-web at ${server.url}, with GitHub stood in for at ${github.url}`)
+console.log(`Sign in to publish to it: node skills/laneway-tour/laneway-tour.mjs sign-in ${server.url.origin} --github ${github.url}`)
+console.log(`Then publish: node skills/laneway-tour/laneway-tour.mjs publish <tour folder> --to ${server.url.origin}`)

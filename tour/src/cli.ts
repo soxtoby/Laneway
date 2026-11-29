@@ -4,7 +4,7 @@ import { parseArgs } from "node:util"
 import { checkTour } from "./check"
 import { jsonSchema, parseSource, parseTour, sourceVersion, tourVersion } from "./format"
 import { localCommits } from "./local-commits"
-import { PublishError, publishTour, unpublishTour } from "./publish"
+import { instanceFile, PublishError, type Publishing, publishTour, signIn, unpublishTour } from "./publish"
 import { resolveTour } from "./resolve"
 
 // laneway-tour: resolves a tour source an agent wrote into a tour, against the repository it describes. It runs on
@@ -14,7 +14,8 @@ let usage = `Usage:
   laneway-tour build <source.json> [--repo <dir>] [--out <dir>] [--web <url> | --no-web]
   laneway-tour check <source.json> [--repo <dir>] [--web <url> | --no-web]
   laneway-tour verify <tour dir> [--repo <dir>]
-  laneway-tour publish <tour dir> --to <url>
+  laneway-tour sign-in <url> [--github <url>]
+  laneway-tour publish <tour dir> [--to <url>] [--repo <dir>]
   laneway-tour unpublish <tour url>
   laneway-tour schema [source | tour]
 
@@ -22,8 +23,12 @@ build      Writes the tour to <dir>/tour.json, with its screenshots in <dir>/scr
            <dir> is <source>.tour beside the source unless --out says otherwise.
 check      Reports what's wrong with the source, writing nothing.
 verify     Checks a built tour against its commits in the repository.
-publish    Publishes a built tour to a tour-web instance, such as https://tours.example.com,
-           signing in to GitHub the first time, and prints its address.
+sign-in    Signs in to GitHub for a tour-web instance, such as https://tours.example.com, so
+           you can publish to it. Run it yourself, in a terminal: it's how you agree to send
+           tours there.
+publish    Publishes a built tour to a tour-web instance you've signed in to, prints its
+           address, and adds it to published.json in the tour's folder. The instance is --to,
+           or the one ${instanceFile} names on the repository's default branch.
 unpublish  Deletes a tour you published, by its address.
 schema     Prints the JSON Schema of a tour source, or of a resolved tour.
 
@@ -31,6 +36,7 @@ schema     Prints the JSON Schema of a tour source, or of a resolved tour.
 --web     The repository's page, such as https://github.com/owner/name, in place of its remote's.
 --no-web  Links to no web pages, and reads no remote.
 --to      The tour-web instance to publish to.
+--github  The GitHub the instance signs in at, if it isn't https://github.com.
 
 Reads tour sources of version ${sourceVersion} and writes tours of version ${tourVersion}.`
 
@@ -58,12 +64,18 @@ export async function main(args: string[]) {
     }
     if (command == "verify" && target && positionals.length == 2)
         return verify(target, values.repo)
-    if (command == "publish" && target && values.to && positionals.length == 2)
-        return published(() => publishTour(resolve(target), values.to!.replace(/\/+$/, ""), { say: line => console.error(line) }))
+    if (command == "sign-in" && target && positionals.length == 2)
+        return reported(async () => `Signed in: you can publish tours to ${await signIn(target, values.github, publishing)}`)
+    if (command == "publish" && target && positionals.length == 2) {
+        return reported(async () => {
+            let { url, standing } = await publishTour(resolve(target), { to: values.to, repository: resolve(values.repo ?? ".") }, publishing)
+            return standing == "unchecked" ? `${url}\n(Not checked against its commits yet: GitHub doesn't have them all.)` : url
+        })
+    }
     if (command == "unpublish" && target && positionals.length == 2) {
-        return published(async () => {
-            await unpublishTour(target, { say: line => console.error(line) })
-            return { url: target, standing: "deleted" }
+        return reported(async () => {
+            await unpublishTour(target, publishing)
+            return `Deleted ${target}`
         })
     }
     if ((command != "build" && command != "check") || !target || positionals.length > 2) {
@@ -126,6 +138,7 @@ function parse(args: string[]) {
             web: { type: "string" },
             "no-web": { type: "boolean" },
             to: { type: "string" },
+            github: { type: "string" },
             help: { type: "boolean", short: "h" },
         },
     })
@@ -157,18 +170,21 @@ async function verify(target: string, repository = ".") {
     return 0
 }
 
-async function published(publish: () => Promise<{ url: string; standing: string }>) {
+// Signing in, publishing, and deleting print what they did, or why they didn't.
+async function reported(act: () => Promise<string>) {
     try {
-        let { url, standing } = await publish()
-        if (standing == "deleted")
-            console.log(`Deleted ${url}`)
-        else
-            console.log(standing == "unchecked" ? `${url}\n(Not checked against its commits yet: GitHub doesn't have them all.)` : url)
+        console.log(await act())
         return 0
     } catch (error) {
-        if (error instanceof PublishError)
+        if (error instanceof PublishError && error.problems.length)
             return failed("The tour", [error.message, ...error.problems])
         console.error(error instanceof Error ? error.message : String(error))
         return 1
     }
+}
+
+// What to tell someone to run: Node with this file, wherever it's installed.
+let publishing: Publishing = {
+    say: line => console.error(line),
+    command: `node ${/\s/.test(process.argv[1] ?? "") ? `"${process.argv[1]}"` : process.argv[1]}`,
 }

@@ -45,12 +45,24 @@ A tour is deleted three days after the last of its pull requests closes, 30 days
 
 ## Publishing
 
-```sh
-laneway-tour publish <tour folder> --to https://<instance>
+A repository names the instance its tours are published to in `.laneway/tours.json`, committed to its default branch ([ADR 0039](../docs/adr/0039-publish-tours-where-a-repositorys-default-branch-names.md)):
+
+```json
+{ "publishTo": "https://<instance>" }
 ```
 
-The first time, it asks you to sign in to GitHub with a code. It keeps the token and the one that renews it in your user settings (`%LOCALAPPDATA%\laneway-tour` or `~/.config/laneway-tour`), so later publishes don't ask again for up to six months. It prints the tour's address, which goes in its pull request. A tour whose patches don't match its commits on GitHub is refused. One whose commits GitHub doesn't have yet is published as not checked, and checked again as it's read.
+A team commits it beside the authoring skill, installed in the repository pinned to the release the instance was built from: `npx skills add soxtoby/Laneway@<tag> --skill laneway-tour --copy`. `--copy` copies the skill rather than linking it, since Git on Windows usually checks symbolic links out as text.
+
+Each author signs in to the instance once, themselves, in a terminal. An agent can't do it for them: signing in is how an author agrees to send tours there.
+
+```sh
+node <skill folder>/laneway-tour.mjs sign-in https://<instance>
+```
+
+It names the instance and gives a code to enter at GitHub. It keeps the token and the one that renews it in your user settings (`%LOCALAPPDATA%\laneway-tour` or `~/.config/laneway-tour`), so you don't sign in again for up to six months. An instance that signs in somewhere other than GitHub, such as a GitHub Enterprise Server, needs `--github <its address>`.
+
+Then `laneway-tour publish <tour folder>`, in a clone of the repository or with `--repo <clone>`, publishes to the instance its default branch names, as last fetched; `--to <instance>` names another. It publishes only to an instance you've signed in to, prints the tour's address, which goes in its pull request, and adds the address to `published.json` in the tour's folder. A tour whose patches don't match its commits on GitHub is refused. One whose commits GitHub doesn't have yet is published as not checked, and checked again as it's read.
 
 ## Running it locally
 
-`bun tour-web/scripts/dev.ts <repository>` serves tour-web at http://localhost:47400 against a stand-in for GitHub over a repository on disk, with tours kept in memory. "author" can write to it, "reader" can read it, and "stranger" can't; `--sign-in-as` chooses who signs in. Refs named `refs/pr/<number>` stand for open pull requests at their commits.
+`bun tour-web/scripts/dev.ts <repository>` serves tour-web at http://localhost:47400 against a stand-in for GitHub over a repository on disk, with tours kept in memory. "author" can write to it, "reader" can read it, and "stranger" can't; `--sign-in-as` chooses who signs in. Refs named `refs/pr/<number>` stand for open pull requests at their commits. It prints how to sign in to it, with `--github` naming the stand-in.

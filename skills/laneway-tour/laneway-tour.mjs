@@ -7015,7 +7015,9 @@ function openGit(repository) {
       } catch {
         return;
       }
-    }
+    },
+    remotes: () => run(["remote"]).split(`
+`).map((remote) => remote.trim()).filter(Boolean)
   };
 }
 function parseRawChanges(output) {
@@ -7089,6 +7091,9 @@ function localCommits(repository, executable = "git") {
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+var instanceFile = ".laneway/tours.json";
+var github = "https://github.com";
+
 class PublishError extends Error {
   problems;
   constructor(message, problems = []) {
@@ -7102,13 +7107,26 @@ function tokensPath() {
   let base = process.platform == "win32" ? process.env.LOCALAPPDATA ?? join(homedir(), "AppData", "Local") : process.env.XDG_CONFIG_HOME ?? join(homedir(), ".config");
   return join(base, "laneway-tour", "tokens.json");
 }
-async function publishTour(folder, instance, publishing) {
+async function signIn(address, githubUrl, publishing) {
+  let instance = origin(address);
+  let config = await getJson(`${instance}/api/config`);
+  let expected = origin(githubUrl ?? github);
+  if (origin(config.githubUrl) != expected) {
+    throw new PublishError(`${instance} signs in at ${config.githubUrl}, not ${expected}. If that's your GitHub, sign in with --github ${config.githubUrl}.`);
+  }
+  let app = { clientId: config.clientId, githubUrl: expected };
+  let tokens = await deviceFlow(instance, app, publishing);
+  let signIns = readSignIns();
+  signIns[instance] = { ...app, ...tokens };
+  writeSignIns(signIns);
+  return instance;
+}
+async function publishTour(folder, destination, publishing) {
   let tour = parseTour(JSON.parse(readFileSync(join(folder, "tour.json"), "utf8")));
   if (!tour.ok)
     throw new PublishError("This isn't a tour to publish.", tour.problems);
-  let screens = {};
-  for (let screen of tour.value.screens)
-    screens[screen.image] = readFileSync(join(folder, screen.image)).toString("base64");
+  let instance = destination.to == undefined ? namedInstance(openGit(destination.repository), tour.value) : origin(destination.to);
+  let screens = Object.fromEntries(tour.value.screens.map((screen) => [screen.image, readFileSync(join(folder, screen.image)).toString("base64")]));
   let body = JSON.stringify({ tour: tour.value, screens });
   let response = await authorized(instance, publishing, (token) => fetch(`${instance}/api/tours`, {
     method: "POST",
@@ -7118,50 +7136,105 @@ async function publishTour(folder, instance, publishing) {
   let answer = await response.json();
   if (!response.ok || !answer.url)
     throw new PublishError(answer.error ?? `The instance answered ${response.status}.`, answer.problems);
+  record2(folder, answer.url, publishing);
   return { url: answer.url, standing: answer.standing?.state ?? "checked" };
 }
 async function unpublishTour(address, publishing) {
-  let match = address.match(/^(https?:\/\/[^/]+)\/t\/([\w-]{22})$/);
-  if (!match)
+  let id = URL.canParse(address) ? new URL(address).pathname.match(/^\/t\/([\w-]{22})$/)?.[1] : undefined;
+  if (!id)
     throw new PublishError(`${address} isn't a published tour's address.`);
-  let [, instance, id] = match;
+  let instance = origin(address);
   let response = await authorized(instance, publishing, (token) => fetch(`${instance}/api/tours/${id}`, { method: "DELETE", headers: { authorization: `Bearer ${token}` } }));
   if (!response.ok) {
     let answer = await response.json().catch(() => ({}));
     throw new PublishError(answer.error ?? `The instance answered ${response.status}.`);
   }
 }
+function namedInstance(git, tour) {
+  let repositoryUrl = tour.repository.url?.toLowerCase();
+  if (!repositoryUrl)
+    throw new PublishError("The tour doesn't link to its repository on GitHub: build it again with --web https://github.com/<owner>/<name>.");
+  let remote = git.remotes().find((name) => webRepository(git.remoteUrl(name))?.toLowerCase() == repositoryUrl);
+  if (!remote)
+    throw new PublishError(`The repository has no remote for ${tour.repository.url}: publish from a clone of it, or pass --to <instance>.`);
+  let named = readNamed(git, remote);
+  if (typeof named?.publishTo != "string")
+    throw new PublishError(`${instanceFile} on ${remote}/HEAD isn't { "publishTo": "<instance address>" }.`);
+  return origin(named.publishTo);
+}
+function readNamed(git, remote) {
+  let defaultBranch = `${remote}/HEAD`;
+  try {
+    git.commit(defaultBranch);
+  } catch {
+    throw new PublishError(`The repository doesn't know ${remote}'s default branch: \`git remote set-head ${remote} --auto\` asks ${remote} for it.`);
+  }
+  let text;
+  try {
+    text = new TextDecoder().decode(git.blob(defaultBranch, instanceFile));
+  } catch {
+    throw new PublishError(`${defaultBranch}, as last fetched, has no ${instanceFile} naming where to publish: commit one there, or pass --to <instance>.`);
+  }
+  try {
+    return JSON.parse(text);
+  } catch {
+    return;
+  }
+}
+function origin(address) {
+  let url = URL.canParse(address) ? new URL(address) : undefined;
+  if (!url || url.protocol != "https:" && url.protocol != "http:")
+    throw new PublishError(`${address} isn't a web address.`);
+  return url.origin;
+}
+function record2(folder, url, publishing) {
+  let path = join(folder, "published.json");
+  try {
+    let kept = readJson(path);
+    let addresses = Array.isArray(kept) ? kept : [];
+    writeFileSync(path, `${JSON.stringify([...addresses, { url, publishedAt: new Date().toISOString() }], undefined, 2)}
+`);
+  } catch (error) {
+    publishing.say(`Couldn't add its address to ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
 async function authorized(instance, publishing, send) {
-  let response = await send(await signedIn(instance, publishing, false));
+  let response = await send(await token(instance, publishing, false));
   if (response.status == 401)
-    response = await send(await signedIn(instance, publishing, true));
+    response = await send(await token(instance, publishing, true));
+  if (response.status == 401)
+    throw signInAgain(instance, publishing);
   return response;
 }
-async function signedIn(instance, publishing, fresh) {
-  let config = await getJson(`${instance}/api/config`);
-  let all = readTokens();
-  let kept = all[instance];
+async function token(instance, publishing, renew) {
+  let signIns = readSignIns();
+  let kept = signIns[instance];
+  if (!kept?.clientId || !kept.githubUrl) {
+    throw new PublishError(`You haven't signed in to ${instance}. To publish tours there, run this yourself, in a terminal: ${publishing.command} sign-in ${instance}`);
+  }
   let now = Date.now();
-  let tokens;
-  if (!fresh && kept && kept.expires > now + 60 * 1000)
+  if (!renew && kept.expires > now + 60 * 1000)
     return kept.access;
-  if (!fresh && kept?.refresh && (kept.refreshExpires ?? 0) > now)
-    tokens = await exchange(config, { grant_type: "refresh_token", refresh_token: kept.refresh }).catch(() => {
-      return;
-    });
-  tokens ??= await deviceFlow(config, publishing);
-  all[instance] = tokens;
-  writeTokens(all);
-  return tokens.access;
+  let renewed = kept.refresh && (kept.refreshExpires ?? 0) > now ? await exchange(kept, { grant_type: "refresh_token", refresh_token: kept.refresh }).catch(() => {
+    return;
+  }) : undefined;
+  if (!renewed)
+    throw signInAgain(instance, publishing);
+  signIns[instance] = { ...kept, ...renewed };
+  writeSignIns(signIns);
+  return renewed.access;
 }
-async function deviceFlow(config, publishing) {
-  let code = await postForm(`${config.githubUrl}/login/device/code`, { client_id: config.clientId });
-  publishing.say(`To publish, sign in to GitHub: open ${code.verification_uri} and enter ${code.user_code}`);
+function signInAgain(instance, publishing) {
+  return new PublishError(`Your sign-in to ${instance} has lapsed. To sign in again, run this yourself, in a terminal: ${publishing.command} sign-in ${instance}`);
+}
+async function deviceFlow(instance, app, publishing) {
+  let code = await postForm(`${app.githubUrl}/login/device/code`, { client_id: app.clientId });
+  publishing.say(`To publish tours to ${instance}, sign in to GitHub: open ${code.verification_uri} and enter ${code.user_code}`);
   let interval = code.interval ?? 5;
   let until = Date.now() + code.expires_in * 1000;
   while (Date.now() < until) {
     await new Promise((resolve) => setTimeout(resolve, interval * 1000));
-    let tokens = await exchange(config, { device_code: code.device_code, grant_type: "urn:ietf:params:oauth:grant-type:device_code" }).catch((error) => {
+    let tokens = await exchange(app, { device_code: code.device_code, grant_type: "urn:ietf:params:oauth:grant-type:device_code" }).catch((error) => {
       let reason = error.message;
       if (reason == "authorization_pending")
         return;
@@ -7176,8 +7249,8 @@ async function deviceFlow(config, publishing) {
   }
   throw new PublishError("Signing in to GitHub took too long.");
 }
-async function exchange(config, grant) {
-  let granted = await postForm(`${config.githubUrl}/login/oauth/access_token`, { client_id: config.clientId, ...grant });
+async function exchange(app, grant) {
+  let granted = await postForm(`${app.githubUrl}/login/oauth/access_token`, { client_id: app.clientId, ...grant });
   if (!granted.access_token)
     throw new Error(granted.error ?? "no token");
   let now = Date.now();
@@ -7199,21 +7272,23 @@ async function postForm(url, fields) {
     throw new PublishError(`GitHub answered ${response.status} at ${url}.`);
   return await response.json();
 }
-function readTokens() {
-  let path = tokensPath();
-  try {
-    return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
-  } catch {
-    return {};
-  }
+function readSignIns() {
+  return readJson(tokensPath()) ?? {};
 }
-function writeTokens(tokens) {
+function writeSignIns(signIns) {
   let path = tokensPath();
   mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, JSON.stringify(tokens), { mode: 384 });
+  writeFileSync(path, JSON.stringify(signIns), { mode: 384 });
   try {
     chmodSync(path, 384);
   } catch {}
+}
+function readJson(path) {
+  try {
+    return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : undefined;
+  } catch {
+    return;
+  }
 }
 
 // tour/src/resolve.ts
@@ -7608,7 +7683,8 @@ var usage = `Usage:
   laneway-tour build <source.json> [--repo <dir>] [--out <dir>] [--web <url> | --no-web]
   laneway-tour check <source.json> [--repo <dir>] [--web <url> | --no-web]
   laneway-tour verify <tour dir> [--repo <dir>]
-  laneway-tour publish <tour dir> --to <url>
+  laneway-tour sign-in <url> [--github <url>]
+  laneway-tour publish <tour dir> [--to <url>] [--repo <dir>]
   laneway-tour unpublish <tour url>
   laneway-tour schema [source | tour]
 
@@ -7616,8 +7692,12 @@ build      Writes the tour to <dir>/tour.json, with its screenshots in <dir>/scr
            <dir> is <source>.tour beside the source unless --out says otherwise.
 check      Reports what's wrong with the source, writing nothing.
 verify     Checks a built tour against its commits in the repository.
-publish    Publishes a built tour to a tour-web instance, such as https://tours.example.com,
-           signing in to GitHub the first time, and prints its address.
+sign-in    Signs in to GitHub for a tour-web instance, such as https://tours.example.com, so
+           you can publish to it. Run it yourself, in a terminal: it's how you agree to send
+           tours there.
+publish    Publishes a built tour to a tour-web instance you've signed in to, prints its
+           address, and adds it to published.json in the tour's folder. The instance is --to,
+           or the one ${instanceFile} names on the repository's default branch.
 unpublish  Deletes a tour you published, by its address.
 schema     Prints the JSON Schema of a tour source, or of a resolved tour.
 
@@ -7625,6 +7705,7 @@ schema     Prints the JSON Schema of a tour source, or of a resolved tour.
 --web     The repository's page, such as https://github.com/owner/name, in place of its remote's.
 --no-web  Links to no web pages, and reads no remote.
 --to      The tour-web instance to publish to.
+--github  The GitHub the instance signs in at, if it isn't https://github.com.
 
 Reads tour sources of version ${sourceVersion} and writes tours of version ${tourVersion}.`;
 async function main(args) {
@@ -7653,12 +7734,19 @@ ${usage}`);
   }
   if (command == "verify" && target && positionals.length == 2)
     return verify(target, values.repo);
-  if (command == "publish" && target && values.to && positionals.length == 2)
-    return published(() => publishTour(resolve(target), values.to.replace(/\/+$/, ""), { say: (line) => console.error(line) }));
+  if (command == "sign-in" && target && positionals.length == 2)
+    return reported(async () => `Signed in: you can publish tours to ${await signIn(target, values.github, publishing)}`);
+  if (command == "publish" && target && positionals.length == 2) {
+    return reported(async () => {
+      let { url, standing } = await publishTour(resolve(target), { to: values.to, repository: resolve(values.repo ?? ".") }, publishing);
+      return standing == "unchecked" ? `${url}
+(Not checked against its commits yet: GitHub doesn't have them all.)` : url;
+    });
+  }
   if (command == "unpublish" && target && positionals.length == 2) {
-    return published(async () => {
-      await unpublishTour(target, { say: (line) => console.error(line) });
-      return { url: target, standing: "deleted" };
+    return reported(async () => {
+      await unpublishTour(target, publishing);
+      return `Deleted ${target}`;
     });
   }
   if (command != "build" && command != "check" || !target || positionals.length > 2) {
@@ -7714,6 +7802,7 @@ function parse5(args) {
       web: { type: "string" },
       "no-web": { type: "boolean" },
       to: { type: "string" },
+      github: { type: "string" },
       help: { type: "boolean", short: "h" }
     }
   });
@@ -7744,22 +7833,21 @@ async function verify(target, repository = ".") {
   console.log(`${target}: matches its commits`);
   return 0;
 }
-async function published(publish) {
+async function reported(act) {
   try {
-    let { url, standing } = await publish();
-    if (standing == "deleted")
-      console.log(`Deleted ${url}`);
-    else
-      console.log(standing == "unchecked" ? `${url}
-(Not checked against its commits yet: GitHub doesn't have them all.)` : url);
+    console.log(await act());
     return 0;
   } catch (error) {
-    if (error instanceof PublishError)
+    if (error instanceof PublishError && error.problems.length)
       return failed("The tour", [error.message, ...error.problems]);
     console.error(error instanceof Error ? error.message : String(error));
     return 1;
   }
 }
+var publishing = {
+  say: (line) => console.error(line),
+  command: `node ${/\s/.test(process.argv[1] ?? "") ? `"${process.argv[1]}"` : process.argv[1]}`
+};
 
 // tour/src/main.ts
 process.exitCode = await main(process.argv.slice(2));

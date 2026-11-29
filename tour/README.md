@@ -10,7 +10,8 @@ An author's agent writes tours with the skill. Install it pinned to the release 
 node laneway-tour.mjs build tour-source.json --repo <repository>   # writes tour-source.tour/tour.json and its screens/
 node laneway-tour.mjs check tour-source.json --repo <repository>   # reports problems, writes nothing
 node laneway-tour.mjs verify tour-source.tour --repo <repository>  # checks a built tour against its commits
-node laneway-tour.mjs publish tour-source.tour --to <instance>     # publishes it to a tour-web instance
+node laneway-tour.mjs sign-in <instance>                           # signs in to a tour-web instance, by hand
+node laneway-tour.mjs publish tour-source.tour --repo <repository> # publishes it where the repository names, or --to
 node laneway-tour.mjs unpublish <tour address>                     # deletes a tour you published
 node laneway-tour.mjs schema                                       # the source's JSON Schema, with each field described
 ```
