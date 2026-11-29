@@ -28,6 +28,8 @@
         "diff-view/**/*.tsx",
         "tour/**/*.ts",
         "tour/**/*.tsx",
+        "tour-web/**/*.ts",
+        "tour-web/**/*.tsx",
         "cli/**/*.ts",
         "desktop/**/*.ts",
         "desktop/**/*.tsx"

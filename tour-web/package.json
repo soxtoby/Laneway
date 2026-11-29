@@ -1,0 +1,20 @@
+{
+    "name": "@laneway/tour-web",
+    "private": true,
+    "type": "module",
+    "dependencies": {
+        "@azure/functions": "^4.17.1",
+        "@azure/identity": "^4.14.1",
+        "@azure/storage-blob": "^12.34.0",
+        "@laneway/diff-view": "workspace:*",
+        "@laneway/tour": "workspace:*",
+        "@laneway/ui": "workspace:*",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1"
+    },
+    "devDependencies": {
+        "@pierre/diffs": "^1.6.2",
+        "@types/react": "^19.3.0",
+        "@types/react-dom": "^19.3.0"
+    }
+}

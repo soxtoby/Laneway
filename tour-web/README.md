@@ -1,0 +1,56 @@
+# tour-web
+
+Hosts [Laneway Tours](../GLOSSARY.md) on the web, so a reviewer can read a tour from a link in its pull request. Readers sign in with GitHub and read a tour only while GitHub says they can read its repository ([ADR 0034](../docs/adr/0034-host-tours-on-azure-for-whoever-can-read-their-repository.md)). Each tour is checked against its commits on GitHub when it's published ([ADR 0035](../docs/adr/0035-check-a-tour-against-its-commits-wherever-its-read.md)).
+
+It's one Azure Functions app on the Flex Consumption plan, with a GitHub App of its own, which an organization deploys into its own Azure subscription. Running a shared instance for other organizations needs its own risk assessment first.
+
+## What it keeps
+
+- Each tour's `tour.json` and screenshots, in a private Blob Storage container only the app's managed identity reaches.
+- Who published each tour, which GitHub repository it's of (by ID, so a repository later given the same name can't read it), and when it was last opened.
+- Logs of each request and who made it, never a tour's content, in Application Insights.
+
+A tour is deleted three days after the last of its pull requests closes, 30 days after it's published if they'd closed before, and once no one has opened it for 30 days. Its publisher can delete it sooner with `laneway-tour unpublish <address>`.
+
+## Setting up an instance
+
+1. **Deploy the template** into a resource group of its own, with placeholder GitHub values for now:
+
+    ```sh
+    az group create -n tours -l <region>
+    az deployment group create -g tours -f tour-web/infra/main.bicep \
+        -p githubClientId=pending githubClientSecret=pending githubWebhookSecret=<a random secret> sessionKey=$(openssl rand -base64 32)
+    ```
+
+    Its outputs give the app's address, callback URL, and webhook URL. Pass `publicUrl` for a custom domain.
+
+2. **Register a GitHub App** owned by your organization, from [the manifest](infra/github-app.json) with `INSTANCE` replaced by the app's host, or by hand with the same settings:
+    - Callback URL: `https://<instance>/auth/callback`. Keep "Expire user authorization tokens" on.
+    - Webhook URL `https://<instance>/github/notices`, with the webhook secret from step 1.
+    - Repository permissions: Contents, Metadata, and Pull requests, all read-only. Event: Pull request.
+    - Only on this account. Then turn on **Enable Device Flow**, which the tour tool signs in with, and generate a client secret.
+
+3. **Deploy the template again** with the App's client ID and secret.
+
+4. **Build and deploy the app**: `bun run build:tour-web` writes the package to `tour-web/dist`, which needs nothing installed:
+
+    ```sh
+    cd tour-web/dist && zip -r ../tour-web.zip . && cd ..
+    az functionapp deployment source config-zip -g tours -n <app name> --src tour-web.zip
+    ```
+
+5. **Install the App** on the repositories whose tours the instance may hold. Tours can be published only for those, and only by someone who can write to them.
+
+6. **Record the instance** in your own records: its region, its GitHub App, and who owns it.
+
+## Publishing
+
+```sh
+laneway-tour publish <tour folder> --to https://<instance>
+```
+
+The first time, it asks you to sign in to GitHub with a code. It keeps the token and the one that renews it in your user settings (`%LOCALAPPDATA%\laneway-tour` or `~/.config/laneway-tour`), so later publishes don't ask again for up to six months. It prints the tour's address, which goes in its pull request. A tour whose patches don't match its commits on GitHub is refused. One whose commits GitHub doesn't have yet is published as not checked, and checked again as it's read.
+
+## Running it locally
+
+`bun tour-web/scripts/dev.ts <repository>` serves tour-web at http://localhost:47400 against a stand-in for GitHub over a repository on disk, with tours kept in memory. "author" can write to it, "reader" can read it, and "stranger" can't; `--sign-in-as` chooses who signs in. Refs named `refs/pr/<number>` stand for open pull requests at their commits.

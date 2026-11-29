@@ -1,0 +1,14 @@
+/* Where a pull request stands on GitHub now, beside its chip in the tour's top bar. */
+.tour-web-status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--spacing-1);
+    font-size: var(--font-size-sm);
+    color: var(--warning-color);
+
+    &[data-state="merged"],
+    &[data-state="closed"],
+    &[data-state="missing"] {
+        color: var(--text-color-disabled);
+    }
+}

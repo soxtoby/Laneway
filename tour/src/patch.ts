@@ -58,7 +58,8 @@ export function parseRows(patch: string): Row[] {
 /**
  * The new file a patch makes from the old one, or nothing when the patch doesn't fit it: every row it keeps or deletes
  * must be the old file's, each hunk must hold the rows its header counts, and nothing but rows and Git's notices may
- * follow the first hunk. A notice that a line has no final newline applies to the row before it.
+ * follow the first hunk. A notice that a line has no final newline applies to the row before it. A patch without
+ * hunks, as for a change of mode alone, leaves the file as it was.
  */
 export function applyPatch(oldText: string, patch: string): string | undefined {
     let old = withEnds(oldText)
@@ -69,7 +70,7 @@ export function applyPatch(oldText: string, patch: string): string | undefined {
         lines.pop()
     let index = lines.findIndex(line => line.startsWith("@@"))
     if (index < 0)
-        return oldText == "" ? "" : undefined
+        return oldText
     while (index < lines.length) {
         let header = lines[index]!.match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/)
         if (!header)

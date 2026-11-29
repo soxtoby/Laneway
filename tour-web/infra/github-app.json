@@ -1,0 +1,18 @@
+{
+    "name": "Laneway Tours",
+    "url": "https://INSTANCE",
+    "hook_attributes": {
+        "url": "https://INSTANCE/github/notices",
+        "active": true
+    },
+    "redirect_url": "https://INSTANCE/",
+    "callback_urls": ["https://INSTANCE/auth/callback"],
+    "public": false,
+    "default_permissions": {
+        "contents": "read",
+        "metadata": "read",
+        "pull_requests": "read"
+    },
+    "default_events": ["pull_request"],
+    "request_oauth_on_install": false
+}

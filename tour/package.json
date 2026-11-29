@@ -8,9 +8,11 @@
         "./local-commits": "./src/local-commits.ts",
         "./resolve": "./src/resolve.ts",
         "./patch": "./src/patch.ts",
+        "./images": "./src/images.ts",
         "./viewer": "./src/viewer/tour-viewer.tsx",
         "./viewer-controller": "./src/viewer/tour-controller.ts",
-        "./viewer.css": "./src/viewer/viewer.css"
+        "./viewer.css": "./src/viewer/viewer.css",
+        "./page.css": "./src/viewer/page.css"
     },
     "dependencies": {
         "@laneway/diff-view": "workspace:*",

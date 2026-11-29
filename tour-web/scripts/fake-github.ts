@@ -1,0 +1,231 @@
+import { execFileSync } from "node:child_process"
+
+// A stand-in for GitHub, for tests and for running tour-web locally: the sign-in flows of a GitHub App and the API calls
+// tour-web makes, over real repositories on disk. It behaves as GitHub's documentation says:
+// - A user access token reaches only what both its user and the App can: a private repository the App isn't installed
+//   on, or the user can't read, is missing (404).
+//   https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app
+// - The user's installations, and each repository's permissions for the user in them:
+//   https://docs.github.com/en/rest/apps/installations
+// - Comparisons, Git commits, trees, and raw blobs: https://docs.github.com/en/rest/commits/commits#compare-two-commits,
+//   https://docs.github.com/en/rest/git/trees, https://docs.github.com/en/rest/git/blobs
+// - The web flow exchanges a code with the client secret and, given a challenge, the PKCE verifier; the device flow
+//   needs only the client ID:
+//   https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app
+
+export interface FakeUser {
+    id: number
+    login: string
+    token: string
+}
+
+export interface FakePullRequest {
+    state: "open" | "closed"
+    merged?: boolean
+    closedAt?: string
+    head: string
+}
+
+export interface FakeRepository {
+    id: number
+    owner: string
+    name: string
+    /** The repository on disk whose objects GitHub has. */
+    root: string
+    private: boolean
+    installed: boolean
+    access: Record<string, "read" | "write">
+    pulls: Record<number, FakePullRequest>
+    /** Commits GitHub doesn't have yet, such as ones not pushed. */
+    unpushed?: Set<string>
+}
+
+export interface FakeGitHubOptions {
+    clientId: string
+    clientSecret: string
+    users: FakeUser[]
+    repositories: FakeRepository[]
+    /** Who signs in when a reader is sent to sign in. */
+    signInAs: string
+    /** Who signs in with the device flow, as the tour tool does, if not `signInAs`. */
+    deviceSignInAs?: string
+}
+
+export function fakeGitHub(options: FakeGitHubOptions) {
+    let codes = new Map<string, { login: string; challenge?: string }>()
+    let devices = new Map<string, string>()
+    let requests: string[] = []
+    /** Paths that fail with 500, such as to stand for GitHub being down. */
+    let failing = new Set<string>()
+    let serial = 0
+
+    let userOf = (request: Request) => {
+        let token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/)?.[1]
+        return options.users.find(user => user.token == token)
+    }
+    let canRead = (repository: FakeRepository, user: FakeUser) => !repository.private || (repository.installed && !!repository.access[user.login])
+    let git = (repository: FakeRepository, ...args: string[]) => {
+        try {
+            return execFileSync("git", ["-C", repository.root, ...args], { stdio: ["ignore", "pipe", "pipe"] })
+        } catch {
+            return undefined
+        }
+    }
+    let commitHere = (repository: FakeRepository, sha: string) =>
+        !repository.unpushed?.has(sha) && git(repository, "cat-file", "-t", sha)?.toString().trim() == "commit"
+    let json = (value: unknown, status = 200) => Response.json(value, { status })
+    let missing = () => json({ message: "Not Found" }, 404)
+
+    let server = Bun.serve({
+        port: 0,
+        async fetch(request): Promise<Response> {
+            let url = new URL(request.url)
+            let path = url.pathname
+            requests.push(`${request.method} ${path}`)
+            if ([...failing].some(prefix => path.startsWith(prefix)))
+                return json({ message: "Server Error" }, 500)
+
+            if (path == "/login/oauth/authorize") {
+                let code = `code-${++serial}`
+                codes.set(code, {
+                    login: options.signInAs,
+                    ...url.searchParams.get("code_challenge") ? { challenge: url.searchParams.get("code_challenge")! } : {},
+                })
+                let back = new URL(url.searchParams.get("redirect_uri")!)
+                back.searchParams.set("code", code)
+                back.searchParams.set("state", url.searchParams.get("state") ?? "")
+                return Response.redirect(back.toString(), 302)
+            }
+            if (path == "/login/device/code" && request.method == "POST") {
+                let device = `device-${++serial}`
+                devices.set(device, options.deviceSignInAs ?? options.signInAs)
+                return json({ device_code: device, user_code: "WDJB-MJHT", verification_uri: `${server.url}login/device`, expires_in: 900, interval: 0 })
+            }
+            if (path == "/login/oauth/access_token" && request.method == "POST") {
+                let text = await request.text()
+                let body = (request.headers.get("content-type") ?? "").includes("json")
+                    ? JSON.parse(text) as Record<string, string>
+                    : Object.fromEntries(new URLSearchParams(text))
+                if (body.client_id != options.clientId)
+                    return json({ error: "incorrect_client_credentials" })
+                let login: string | undefined
+                if (body.grant_type == "urn:ietf:params:oauth:grant-type:device_code")
+                    login = devices.get(body.device_code ?? "")
+                else {
+                    let granted = codes.get(body.code ?? "")
+                    codes.delete(body.code ?? "")
+                    let verified = !granted?.challenge || await challengeOf(body.code_verifier ?? "") == granted.challenge
+                    if (granted && verified && body.client_secret == options.clientSecret)
+                        login = granted.login
+                }
+                let user = options.users.find(candidate => candidate.login == login)
+                return json(user ? { access_token: user.token, token_type: "bearer", expires_in: 28800, scope: "" } : { error: "bad_verification_code" })
+            }
+
+            let user = userOf(request)
+            if (!user)
+                return json({ message: "Bad credentials" }, 401)
+            if (path == "/user")
+                return json({ id: user.id, login: user.login })
+            if (path == "/user/installations") {
+                let owners = [
+                    ...new Set(
+                        options.repositories.filter(repository => repository.installed && repository.access[user.login]).map(repository => repository.owner),
+                    ),
+                ]
+                let page = Number(url.searchParams.get("page") ?? 1)
+                return json({
+                    total_count: owners.length,
+                    installations: page == 1 ? owners.map(owner => ({ id: installationId(owner), account: { login: owner } })) : [],
+                })
+            }
+            let installation = path.match(/^\/user\/installations\/(\d+)\/repositories$/)
+            if (installation) {
+                let listed = options.repositories.filter(repository =>
+                    installationId(repository.owner) == Number(installation[1]) && repository.installed && repository.access[user.login]
+                )
+                let page = Number(url.searchParams.get("page") ?? 1)
+                return json({
+                    total_count: listed.length,
+                    repositories: page == 1
+                        ? listed.map(repository => ({
+                            id: repository.id,
+                            full_name: `${repository.owner}/${repository.name}`,
+                            permissions: { pull: true, push: repository.access[user.login] == "write" },
+                        }))
+                        : [],
+                })
+            }
+
+            let match = path.match(/^\/repos\/([^/]+)\/([^/]+)(\/.*)?$/)
+            let repository = match && options.repositories.find(candidate => candidate.owner == match[1] && candidate.name == match[2])
+            if (!match || !repository || !canRead(repository, user))
+                return missing()
+            let rest = match[3] ?? ""
+            if (rest == "")
+                return json({ id: repository.id, full_name: `${repository.owner}/${repository.name}`, private: repository.private })
+            let pull = rest.match(/^\/pulls\/(\d+)$/)
+            if (pull) {
+                let found = repository.pulls[Number(pull[1])]
+                return found
+                    ? json({
+                        state: found.state,
+                        merged_at: found.merged ? found.closedAt : null,
+                        closed_at: found.closedAt ?? null,
+                        head: { sha: found.head },
+                    })
+                    : missing()
+            }
+            let compare = rest.match(/^\/compare\/([0-9a-f]+)\.\.\.([0-9a-f]+)$/)
+            if (compare) {
+                let [, base, head] = compare as unknown as [string, string, string]
+                if (!commitHere(repository, base) || !commitHere(repository, head))
+                    return missing()
+                let mergeBase = git(repository, "merge-base", base, head)?.toString().trim()
+                let ahead = Number(git(repository, "rev-list", "--count", `${base}..${head}`)?.toString().trim())
+                let behind = Number(git(repository, "rev-list", "--count", `${head}..${base}`)?.toString().trim())
+                let status = ahead && behind ? "diverged" : ahead ? "ahead" : behind ? "behind" : "identical"
+                return json({ status, ahead_by: ahead, behind_by: behind, merge_base_commit: { sha: mergeBase }, files: [] })
+            }
+            let commit = rest.match(/^\/git\/commits\/([0-9a-f]+)$/)
+            if (commit) {
+                return commitHere(repository, commit[1]!)
+                    ? json({ sha: commit[1], tree: { sha: git(repository, "rev-parse", `${commit[1]}^{tree}`)!.toString().trim() } })
+                    : missing()
+            }
+            let tree = rest.match(/^\/git\/trees\/([0-9a-f]+)$/)
+            if (tree) {
+                let listing = git(repository, "ls-tree", "-z", tree[1]!)
+                if (!listing)
+                    return missing()
+                let entries = listing.toString("utf8").split("\0").filter(Boolean).map(entry => {
+                    let [meta, name] = entry.split("\t") as [string, string]
+                    let [mode, type, sha] = meta.split(" ")
+                    return { path: name, mode, type, sha }
+                })
+                return json({ sha: tree[1], tree: entries, truncated: false })
+            }
+            let blob = rest.match(/^\/git\/blobs\/([0-9a-f]+)$/)
+            if (blob) {
+                let bytes = git(repository, "cat-file", "blob", blob[1]!)
+                return bytes ? new Response(new Uint8Array(bytes), { headers: { "content-type": "application/vnd.github.raw" } }) : missing()
+            }
+            return missing()
+        },
+    })
+    return {
+        url: server.url.origin,
+        requests,
+        failing,
+        stop: () => server.stop(true),
+    }
+}
+
+function installationId(owner: string) {
+    return [...owner].reduce((sum, char) => sum * 31 + char.charCodeAt(0), 7) % 1000000
+}
+
+async function challengeOf(verifier: string) {
+    let digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)))
+    return btoa(String.fromCharCode(...digest)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+}

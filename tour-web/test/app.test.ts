@@ -1,0 +1,335 @@
+import type { Tour } from "@laneway/tour/format"
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
+import { writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { resolveTour } from "../../tour/src/resolve"
+import { png, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "../../tour/test/fixtures"
+import { fakeGitHub, type FakeGitHubOptions, type FakeRepository } from "../scripts/fake-github"
+import { createTourWeb } from "../src/server/app"
+import { createSealer } from "../src/server/sessions"
+import { memoryStore } from "../src/server/store"
+
+// tour-web against a stand-in for GitHub over the recipe stack: #11, #12, and #13 of example/recipe-box, which the
+// author can write to and the reader can read; the stranger can read neither.
+
+let instance = "https://tours.test"
+let users = {
+    author: { id: 1, login: "author", token: "token-author" },
+    reader: { id: 2, login: "reader", token: "token-reader" },
+    stranger: { id: 3, login: "stranger", token: "token-stranger" },
+}
+let day = 24 * 60 * 60 * 1000
+let screenshot = png(800, 465)
+let repository: StackRepository
+let tour: Tour
+let www: string
+let running: { stop(): void }[] = []
+
+beforeAll(() => {
+    let sourceDirectory = temporaryDirectory("source")
+    writeFileSync(join(sourceDirectory, "list.png"), screenshot)
+    repository = stackRepository()
+    tour = resolveTour(recipeSource(), { repository: repository.root, sourceDirectory, web: "https://github.com/example/recipe-box" }).tour!
+    www = temporaryDirectory("www")
+    writeFileSync(join(www, "index.html"), "<!DOCTYPE html><title>Tour</title>")
+    writeFileSync(join(www, "chunk-a1.js"), "export {}")
+})
+
+afterEach(() => {
+    for (let server of running.splice(0))
+        server.stop()
+})
+
+afterAll(removeDirectories)
+
+async function start(change: (repository: FakeRepository) => void = () => {}) {
+    let recipes: FakeRepository = {
+        id: 41,
+        owner: "example",
+        name: "recipe-box",
+        root: repository.root,
+        private: true,
+        installed: true,
+        access: { author: "write", reader: "read" },
+        pulls: Object.fromEntries(tour.stack.map(pr => [pr.number, { state: "open", head: pr.head.sha }])),
+    }
+    change(recipes)
+    let options: FakeGitHubOptions = {
+        clientId: "app-client",
+        clientSecret: "app-secret",
+        users: Object.values(users),
+        repositories: [recipes],
+        signInAs: "reader",
+    }
+    let github = fakeGitHub(options)
+    running.push(github)
+    let store = memoryStore()
+    let clock = { now: Date.parse("2026-11-29T00:00:00Z") }
+    let events: [string, Record<string, unknown>][] = []
+    let app = createTourWeb({
+        publicUrl: instance,
+        githubUrl: "https://github.com",
+        githubApiUrl: github.url,
+        githubSignInUrl: github.url,
+        clientId: "app-client",
+        clientSecret: "app-secret",
+        webhookSecret: "notice-secret",
+        sealer: await createSealer(btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))),
+        store,
+        www,
+        now: () => clock.now,
+        log: (event, fields) => void events.push([event, fields]),
+    })
+    let call = (path: string, init: RequestInit = {}) => app.handle(new Request(`${instance}${path}`, init))
+    let publish = async (
+        published: unknown = tour,
+        token = users.author.token,
+        screens: Record<string, string> = { "screens/list.png": base64(screenshot) },
+    ) => {
+        let response = await call("/api/tours", {
+            method: "POST",
+            headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+            body: JSON.stringify({ tour: published, screens }),
+        })
+        return { status: response.status, body: await response.json() as { id: string; url: string; standing: unknown; error?: string; problems?: string[] } }
+    }
+    /** Signs in through GitHub's web flow as someone, returning the session cookie. */
+    let signIn = async (login: keyof typeof users, back = "/t/0123456789abcdefghijkl") => {
+        options.signInAs = login
+        let started = await call(`/auth/sign-in?return=${encodeURIComponent(back)}`)
+        let state = cookieOf(started)
+        let authorized = await fetch(started.headers.get("location")!, { redirect: "manual" })
+        let finished = await app.handle(new Request(authorized.headers.get("location")!, { headers: { cookie: state } }))
+        expect(finished.headers.get("location")).toBe(back)
+        return cookieOf(finished)
+    }
+    let notify = async (action: string, number: number, secret = "notice-secret") => {
+        let body = JSON.stringify({ action, number, repository: { id: 41 }, pull_request: { closed_at: new Date(clock.now).toISOString() } })
+        return call("/github/notices", {
+            method: "POST",
+            headers: { "x-github-event": "pull_request", "x-hub-signature-256": await signature(secret, body) },
+            body,
+        })
+    }
+    return { app, github, store, clock, events, call, publish, signIn, notify, recipes }
+}
+
+describe("tour-web", () => {
+    test("publishes a tour its author can write to, checked against GitHub, for readers of its repository alone", async () => {
+        let { call, publish, signIn, events } = await start()
+
+        let published = await publish()
+        let reader = await signIn("reader")
+        let read = await call(`/api/tours/${published.body.id}`, { headers: { cookie: reader } })
+        let body = await read.json() as { tour: Tour; standing: unknown; publisher: string }
+        let image = await call(`/api/tours/${published.body.id}/screens/list.png`, { headers: { cookie: reader } })
+        let stranger = await call(`/api/tours/${published.body.id}`, { headers: { cookie: await signIn("stranger") } })
+        let nowhere = await call("/api/tours/0123456789abcdefghijkl", { headers: { cookie: reader } })
+
+        expect(published.status).toBe(201)
+        expect(published.body).toEqual({ id: expect.stringMatching(/^[\w-]{22}$/), url: `${instance}/t/${published.body.id}`, standing: { state: "checked" } })
+        expect([body.tour.title, body.standing, body.publisher]).toEqual([tour.title, { state: "checked" }, "author"])
+        expect(read.headers.get("cache-control")).toBe("no-store")
+        expect([image.status, image.headers.get("content-type"), new Uint8Array(await image.arrayBuffer())]).toEqual([200, "image/png", screenshot])
+        expect([stranger.status, await stranger.json()]).toEqual([404, await nowhere.json()])
+        expect(JSON.stringify(events)).not.toContain(tour.files["11:src/menu.ts"]!.patch!.slice(0, 40))
+    }, 30000)
+
+    test("sends a reader who isn't signed in to sign in, then back to the tour", async () => {
+        let { call, publish, signIn } = await start()
+        let { body } = await publish()
+
+        let page = await call(`/t/${body.id}`)
+        let api = await call(`/api/tours/${body.id}`)
+        let session = await signIn("reader", `/t/${body.id}`)
+        let shown = await call(`/t/${body.id}`, { headers: { cookie: session } })
+        let started = await call(`/auth/sign-in?return=${encodeURIComponent("https://elsewhere.test/")}`)
+        let forged = await call(`/auth/callback?code=code-1&state=forged`, { headers: { cookie: cookieOf(started) } })
+        let tampered = await call(`/api/tours/${body.id}`, { headers: { cookie: session.replace(/.{4}$/, "AAAA") } })
+
+        expect([page.status, page.headers.get("location")]).toEqual([302, `/auth/sign-in?return=%2Ft%2F${body.id}`])
+        expect(api.status).toBe(401)
+        expect(session).toStartWith("__Host-tour-session=")
+        expect([shown.status, await shown.text()]).toEqual([200, "<!DOCTYPE html><title>Tour</title>"])
+        expect(shown.headers.get("content-security-policy")).toContain("frame-ancestors 'none'")
+        expect(new URL(started.headers.get("location")!).searchParams.get("code_challenge_method")).toBe("S256")
+        expect(forged.status).toBe(400)
+        expect(tampered.status).toBe(401)
+    }, 30000)
+
+    test("refuses to publish a tour it can't vouch for, storing nothing", async () => {
+        let { call, publish, github, store, recipes } = await start()
+        let edited = structuredClone(tour)
+        edited.files["11:src/menu.ts"]!.patch = edited.files["11:src/menu.ts"]!.patch!.replace("+    return days * 4", "+    return days * 5")
+        let escaping = structuredClone(tour)
+        escaping.files["11:src/menu.ts"]!.path = "src/../../menu.ts"
+
+        let anonymous = await call("/api/tours", { method: "POST", body: "{}" })
+        let readOnly = await publish(tour, users.reader.token)
+        let mismatched = await publish(edited)
+        let outside = await publish(escaping)
+        let resized = await publish(tour, users.author.token, { "screens/list.png": base64(png(10, 10)) })
+        github.failing.add("/user/installations")
+        let unavailable = await publish()
+        github.failing.clear()
+        recipes.installed = false
+        let uninstalled = await publish()
+
+        expect(anonymous.status).toBe(401)
+        expect([readOnly.status, readOnly.body.error]).toEqual([403, "Only someone who can write to example/recipe-box can publish its tours."])
+        expect([mismatched.status, mismatched.body.problems]).toEqual([422, ["#11 src/menu.ts: its patch doesn't turn #11's base into its head"]])
+        expect([outside.status, outside.body.problems]).toEqual([422, ["files.11:src/menu.ts.path: A path within the repository"]])
+        expect([resized.status, resized.body.problems]).toEqual([422, ["screens/list.png: missing, or not the PNG or JPEG the tour measured"]])
+        expect(unavailable.status).toBe(502)
+        expect(uninstalled.status).toBe(403)
+        expect(store.names()).toEqual([])
+    }, 30000)
+
+    test("publishes a tour of commits GitHub doesn't have yet as not checked, and checks it once it has them", async () => {
+        let top = tour.stack[2]!.head.sha
+        let { call, publish, signIn, clock, recipes } = await start(recipes => recipes.unpushed = new Set([top]))
+
+        let published = await publish()
+        let reader = await signIn("reader")
+        let early = await call(`/api/tours/${published.body.id}/check`, { method: "POST", headers: { cookie: reader, origin: instance } })
+        recipes.unpushed = undefined
+        clock.now += 11 * 60 * 1000
+        let elsewhere = await call(`/api/tours/${published.body.id}/check`, { method: "POST", headers: { cookie: reader, origin: "https://elsewhere.test" } })
+        let checked = await call(`/api/tours/${published.body.id}/check`, { method: "POST", headers: { cookie: reader, origin: instance } })
+        let read = await call(`/api/tours/${published.body.id}`, { headers: { cookie: reader } })
+
+        expect([published.status, published.body.standing]).toEqual([201, { state: "unchecked", missing: [top] }])
+        expect(await early.json()).toEqual({ state: "unchecked", missing: [top] })
+        expect(elsewhere.status).toBe(403)
+        expect(await checked.json()).toEqual({ state: "checked" })
+        expect((await read.json() as { standing: unknown }).standing).toEqual({ state: "checked" })
+    }, 30000)
+
+    test("reads the lines a patch leaves out from GitHub, with the reader's own token, for the tour's own files alone", async () => {
+        let { call, publish, signIn, github } = await start()
+        let { body } = await publish()
+        let reader = await signIn("reader")
+        let pr = tour.stack[0]!
+
+        let context = await call(`/api/tours/${body.id}/context?file=${encodeURIComponent("11:src/menu.ts")}`, { headers: { cookie: reader } })
+        let foreign = await call(`/api/tours/${body.id}/context?file=${encodeURIComponent("11:../secret")}`, { headers: { cookie: reader } })
+        let stranger = await call(`/api/tours/${body.id}/context?file=${encodeURIComponent("11:src/menu.ts")}`, {
+            headers: { cookie: await signIn("stranger") },
+        })
+
+        expect(await context.json()).toEqual({
+            old: repository.git("show", `${pr.base.sha}:src/menu.ts`),
+            new: repository.git("show", `${pr.head.sha}:src/menu.ts`),
+        })
+        expect(foreign.status).toBe(404)
+        expect(stranger.status).toBe(404)
+        expect(github.requests.filter(request => /\/\.\.(\/|$)/.test(request))).toEqual([])
+    }, 30000)
+
+    test("says where each pull request stands on GitHub now", async () => {
+        repository.git("checkout", "-q", "pantry")
+        writeFileSync(join(repository.root, "src", "later.ts"), "export let later = 1\n")
+        repository.git("add", "-A")
+        repository.git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "Later")
+        let moved = repository.git("rev-parse", "HEAD").trim()
+        let { call, publish, signIn, recipes } = await start()
+        let { body } = await publish()
+        recipes.pulls[11] = { state: "closed", merged: true, closedAt: "2026-11-29T01:00:00Z", head: tour.stack[0]!.head.sha }
+        recipes.pulls[12] = { state: "open", head: moved }
+        delete recipes.pulls[13]
+
+        let status = await call(`/api/tours/${body.id}/status`, { headers: { cookie: await signIn("reader") } })
+
+        expect(await status.json()).toEqual([{ pr: 11, state: "merged" }, { pr: 12, state: "moved", since: 1, head: moved }, { pr: 13, state: "missing" }])
+    }, 30000)
+
+    test("keeps a tour until three days after its pull requests close, or 30 days after anyone last opened it", async () => {
+        let { call, publish, signIn, notify, store, clock, app } = await start()
+        let kept = (id: string) => store.names().some(name => name.startsWith(`tours/${id}/`))
+        let closing = await publish()
+        let reopened = await publish()
+        let unopened = await publish()
+        let opened = await publish()
+
+        expect((await notify("closed", 11, "another-secret")).status).toBe(401)
+        for (let pr of [11, 12, 13])
+            expect((await notify("closed", pr)).status).toBe(204)
+        expect((await notify("reopened", 13)).status).toBe(204)
+        await app.sweep()
+        let early = [closing, reopened, unopened, opened].map(tour => kept(tour.body.id))
+        clock.now += 20 * day
+        await call(`/api/tours/${opened.body.id}`, { headers: { cookie: await signIn("reader") } })
+        clock.now += 11 * day
+        await app.sweep()
+
+        expect(early).toEqual([true, true, true, true])
+        expect([closing, reopened, unopened, opened].map(tour => kept(tour.body.id))).toEqual([false, false, false, true])
+        expect(store.names().filter(name => name.startsWith("index/")).every(name => name.endsWith(opened.body.id))).toBe(true)
+    }, 30000)
+
+    test("deletes a tour published after its pull requests closed 30 days later, however often it's opened", async () => {
+        let { call, publish, signIn, store, clock, app } = await start(recipes => {
+            for (let pull of Object.values(recipes.pulls))
+                Object.assign(pull, { state: "closed", closedAt: "2026-11-01T00:00:00Z" })
+        })
+        let { body } = await publish()
+        let reader = await signIn("reader")
+
+        clock.now += 29 * day
+        await call(`/api/tours/${body.id}`, { headers: { cookie: reader } })
+        await app.sweep()
+        let early = store.names().length
+        clock.now += 2 * day
+        await app.sweep()
+
+        expect(early).toBeGreaterThan(0)
+        expect(store.names()).toEqual([])
+    }, 30000)
+
+    test("lets only its publisher delete a tour", async () => {
+        let { call, publish, signIn, store } = await start()
+        let { body } = await publish()
+        let remove = (headers: Record<string, string>) => call(`/api/tours/${body.id}`, { method: "DELETE", headers })
+
+        let byReader = await remove({ authorization: `Bearer ${users.reader.token}` })
+        let fromElsewhere = await remove({ cookie: await signIn("author"), origin: "https://elsewhere.test" })
+        let byAuthor = await remove({ authorization: `Bearer ${users.author.token}` })
+
+        expect([byReader.status, fromElsewhere.status, byAuthor.status]).toEqual([403, 403, 204])
+        expect(store.names()).toEqual([])
+    }, 30000)
+
+    test("follows a tour's repository by its ID, so another repository later given its name can't read it", async () => {
+        let { call, publish, signIn, recipes } = await start()
+        let { body } = await publish()
+        recipes.id = 99
+
+        let read = await call(`/api/tours/${body.id}`, { headers: { cookie: await signIn("reader") } })
+
+        expect(read.status).toBe(404)
+    }, 30000)
+
+    test("serves only the built page's files, cached for good, and nothing else on disk", async () => {
+        let { call } = await start()
+
+        let chunk = await call("/chunk-a1.js")
+        let outside = await call("/../package.json")
+
+        expect([chunk.status, chunk.headers.get("cache-control")]).toEqual([200, "public, max-age=31536000, immutable"])
+        expect(outside.status).toBe(404)
+    }, 30000)
+})
+
+function base64(bytes: Uint8Array) {
+    return btoa(String.fromCharCode(...bytes))
+}
+
+function cookieOf(response: Response) {
+    return response.headers.get("set-cookie")!.split(";")[0]!
+}
+
+async function signature(secret: string, body: string) {
+    let key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"])
+    let digest = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(body)))
+    return `sha256=${[...digest].map(byte => byte.toString(16).padStart(2, "0")).join("")}`
+}

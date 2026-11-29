@@ -7,14 +7,18 @@ A Tour is a guided, explained review of a pull request or a stack of them ([GLOS
 ```sh
 node laneway-tour.mjs build tour-source.json --repo <repository>   # writes tour-source.tour/tour.json and its screens/
 node laneway-tour.mjs check tour-source.json --repo <repository>   # reports problems, writes nothing
+node laneway-tour.mjs verify tour-source.tour --repo <repository>  # checks a built tour against its commits
+node laneway-tour.mjs publish tour-source.tour --to <instance>     # publishes it to a tour-web instance
+node laneway-tour.mjs unpublish <tour address>                     # deletes a tour you published
 node laneway-tour.mjs schema                                       # the source's JSON Schema, with each field described
 ```
 
-The tool reads commits the repository already has and changes nothing. A problem names where it is, such as `stop pantry: key file menu isn't one of its files`, and then no tour is written.
+The tool reads commits the repository already has and changes nothing. A problem names where it is, such as `stop pantry: key file menu isn't one of its files`, and then no tour is written. A tour shows every file its pull requests change, so a source lists each in its code map or `otherFiles`. Any reader with the tour's commits can check that what it shows from the code is what they give ([ADR 0035](../docs/adr/0035-check-a-tour-against-its-commits-wherever-its-read.md)). Publishing is described in [tour-web](../tour-web/README.md).
 
 `bun tour/scripts/view.ts <tour folder>` builds the viewer ([ADR 0032](../docs/adr/0032-read-tours-in-one-viewer-on-diff-view.md)) and serves it with the tour beside it, at `http://localhost:47300/`. In the desktop app, **Open tour…** in the Command Lens opens a tour's `tour.json` beside its branch ([ADR 0033](../docs/adr/0033-open-tours-in-a-tour-column-beside-their-branch.md)).
 
 - `src/format.ts` defines both documents and their versions; a reader refuses a version it doesn't know.
 - `src/resolve.ts` resolves a source: patches, focused excerpts, and the names a tour can show.
+- `src/check.ts` checks a tour against its commits, wherever they're read from: `src/local-commits.ts` reads them from a repository on disk.
 - `src/patch.ts` turns a tour's patches into the lines Laneway's diff views draw.
 - `src/viewer/` is the viewer: React on `@laneway/diff-view` and `@laneway/ui`, which a page hosts with a tour.

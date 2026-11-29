@@ -1,6 +1,7 @@
 node_modules/
 cli/bin/
 tour/dist/
+tour-web/dist/
 .playwright-cli/
 desktop/out/
 desktop/dist/

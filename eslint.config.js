@@ -4,7 +4,17 @@ import { defineConfig, globalIgnores } from "eslint/config"
 import tseslint from "typescript-eslint"
 
 export default defineConfig(
-    globalIgnores(["**/node_modules/**", "cli/bin/**", "desktop/out/**", "desktop/dist/**", "tour/dist/**", ".tmp/**", "tmp/**", "prototype/**"]),
+    globalIgnores([
+        "**/node_modules/**",
+        "cli/bin/**",
+        "desktop/out/**",
+        "desktop/dist/**",
+        "tour/dist/**",
+        "tour-web/dist/**",
+        ".tmp/**",
+        "tmp/**",
+        "prototype/**",
+    ]),
     {
         files: ["**/*.js"],
         extends: [js.configs.recommended],
@@ -26,6 +36,7 @@ export default defineConfig(
             "diff-view/test/**/*.{ts,tsx}",
             "tour/src/viewer/**/*.{ts,tsx}",
             "tour/test/**/*.{ts,tsx}",
+            "tour-web/src/client/**/*.{ts,tsx}",
         ],
         extends: [reactHooks.configs.flat.recommended],
     },
