@@ -4,7 +4,7 @@ import "@laneway/ui/kit/utilities.css"
 import "@laneway/ui/theme.css"
 import "@laneway/tour/page.css"
 import type { TourCheck } from "@laneway/tour/check"
-import { parseTour, type Tour, type TourFile } from "@laneway/tour/format"
+import { parseTour, type StackKey, stackKey, type Tour, type TourFile } from "@laneway/tour/format"
 import { type TourHost, type TourStanding, TourViewer } from "@laneway/tour/viewer"
 import { createTourController, type Preferences } from "@laneway/tour/viewer-controller"
 import { Hint } from "@laneway/ui/controls"
@@ -19,7 +19,7 @@ import "./web.css"
 // from the instance, which reads GitHub as the signed-in reader.
 
 interface PullRequestStatus {
-    pr: number
+    pr: StackKey
     state: "current" | "moved" | "rewritten" | "merged" | "closed" | "missing"
     since?: number
     head?: string
@@ -96,7 +96,7 @@ function PublishedTour({ tourId, tour, check }: { tourId: string; tour: Tour; ch
         },
         stackStatus: pr => {
             let status = statuses.find(candidate => candidate.pr == pr)
-            let head = tour.stack.find(entry => entry.number == pr)?.head.sha
+            let head = tour.stack.find(entry => stackKey(entry) == pr)?.head.sha
             return status && (
                 <StackStatus
                     status={status}

@@ -49,6 +49,17 @@ describe("tourBranches", () => {
         expect(found).toEqual([{ pr: 21, head: b, branch: totals, state: "current" }, { pr: 22, head: c, branch: top, state: "moved", since: 1, more: false }])
     })
 
+    test("names a branch without a pull request by its head, and finds it by that name", async () => {
+        let parents = { [a]: [], [b]: [a], [c]: [b], [d]: [c] }
+        let totals = branch("refs/heads/totals", d)
+        let tour = sampleTour()
+        delete (tour.stack[0] as { number?: number }).number
+
+        let found = await tourBranches(api(parents, [totals]), "repository", [totals], tour)
+
+        expect(found[0]).toEqual({ pr: "totals", head: b, branch: totals, state: "moved", since: 2, more: false })
+    })
+
     test("calls a branch of the head's name that no longer holds it rewritten, and a head no branch holds missing", async () => {
         let parents = { [a]: [], [b]: [a], [e]: [a], [f]: [a] }
         let totals = branch("refs/remotes/origin/totals", e)

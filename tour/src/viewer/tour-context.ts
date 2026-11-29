@@ -1,6 +1,6 @@
 import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
 import { createContext, type ReactNode, type RefObject, useContext, useSyncExternalStore } from "react"
-import type { TourFile } from "../format"
+import type { StackKey, TourFile } from "../format"
 import type { TourController, TourSnapshot } from "./tour-controller"
 
 /**
@@ -16,8 +16,8 @@ export interface TourHost {
     fileTools?(file: TourFile, line: number): ReactNode
     /** A file's two versions in its pull request, so its whole diff can show the lines between its hunks. */
     readContext?(file: TourFile, signal: AbortSignal): Promise<FileDiffLoadedChangedFiles>
-    /** What the top bar adds to a pull request, such as that its branch has moved on since the tour. */
-    stackStatus?(pr: number): ReactNode
+    /** What the top bar adds to a stack entry, such as that its branch has moved on since the tour. */
+    stackStatus?(pr: StackKey): ReactNode
 }
 
 /** How a tour stands against its commits `where` its host read them, such as "on GitHub" or "in this repository". */

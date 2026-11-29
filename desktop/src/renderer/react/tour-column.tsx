@@ -1,4 +1,4 @@
-import type { TourFile } from "@laneway/tour/format"
+import { stackLabel, type TourFile } from "@laneway/tour/format"
 import { type TourHost, TourViewer } from "@laneway/tour/viewer"
 import { Hint, IconButton } from "@laneway/ui/controls"
 import { CloseIcon, CompareIcon, MaximizeIcon, RestoreIcon } from "@laneway/ui/icons"
@@ -110,7 +110,7 @@ function StackStatus({ entry, compare }: { entry: TourBranch; compare(): void })
         ? `${entry.since}${entry.more ? "+" : ""} ${entry.since == 1 && !entry.more ? "commit" : "commits"} since this tour`
         : "Moved since this tour"
     let detail = entry.state == "missing"
-        ? `No branch here holds #${entry.pr} as this tour shows it.`
+        ? `No branch here holds ${stackLabel(entry.pr)} as this tour shows it.`
         : entry.state == "rewritten"
         ? `${name} no longer holds the commit this tour shows.`
         : `${name} has moved on from the commit this tour shows.`
@@ -120,7 +120,7 @@ function StackStatus({ entry, compare }: { entry: TourBranch; compare(): void })
                 <span className="tour-stack-status-text">{text}</span>
             </Hint>
             {entry.branch && !entry.gone && (
-                <IconButton label={`Compare this tour's #${entry.pr} with ${name}`} small onPress={compare}>
+                <IconButton label={`Compare this tour's ${stackLabel(entry.pr)} with ${name}`} small onPress={compare}>
                     <CompareIcon />
                 </IconButton>
             )}

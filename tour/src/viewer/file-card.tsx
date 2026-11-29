@@ -4,7 +4,7 @@ import { Hint } from "@laneway/ui/controls"
 import { Button } from "@laneway/ui/kit/Button"
 import { SegmentedControl, SegmentedControlItem } from "@laneway/ui/kit/SegmentedControl"
 import { type RefObject, useEffect, useRef } from "react"
-import type { TourExcerpt, TourFile } from "../format"
+import { type StackKey, stackLabel, type TourExcerpt, type TourFile } from "../format"
 import { patchLines } from "../patch"
 import { scrollTopOf, useTour, useTourValue } from "./tour-context"
 import { type Card, definitions, displayPath, prIndex } from "./tour-data"
@@ -110,9 +110,10 @@ function FileHeading({ file, unchanged }: { file: TourFile; unchanged: string })
     )
 }
 
-export function PullRequestChip({ pr }: { pr: number }) {
+/** A stack entry's chip, in its colour: `#12` for a pull request, its branch otherwise. */
+export function PullRequestChip({ pr }: { pr: StackKey }) {
     let { controller } = useTour()
-    return <span className={`tour-pr tour-pr-${prIndex(controller.tour, pr) ?? "none"}`}>#{pr}</span>
+    return <span className={`tour-pr tour-pr-${prIndex(controller.tour, pr) ?? "none"}`}>{stackLabel(pr)}</span>
 }
 
 export function Stat({ added, removed }: { added: number; removed: number }) {

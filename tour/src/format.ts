@@ -1,7 +1,7 @@
 import { z } from "zod"
 
-// A Tour's two documents. The author's agent writes a tour source: what to say about a pull request or a stack of
-// them, and which lines to show. The command line tool resolves it against the repository into a tour: the same
+// A Tour's two documents. The author's agent writes a tour source: what to say about a pull request, a branch, or a
+// stack of them, and which lines to show. The command line tool resolves it against the repository into a tour: the same
 // explanations with the patches, excerpts, and screenshots they point at. Each carries its format and version, and a
 // reader refuses a version it doesn't know.
 
@@ -16,6 +16,8 @@ let text = z.string().trim().min(1)
 let ref = z.string().min(1).regex(/^[^-\s][^\s]*$/, "A Git ref or commit, without spaces, not starting with '-'")
 let path = z.string().min(1).refine(value => !value.startsWith("/") && !value.split("/").includes(".."), "A path within the repository")
 let number = z.int().positive()
+/** A stack entry, as other parts of a tour name it: its pull request's number, or its head for one without. */
+let entry = z.union([number, z.string().min(1)])
 let https = z.url({ protocol: /^https$/, hostname: z.regexes.domain })
 let tier = z.enum(["look", "core", "supporting"]).meta({ description: "Look closely, Core, or Supporting" })
 
@@ -32,7 +34,7 @@ let focus = z.array(focusEntry).meta({
 })
 
 let pullRequest = z.strictObject({
-    number,
+    number: number.optional().meta({ description: "Its pull request's number; a branch without one is named by its head" }),
     title: text,
     head: ref.meta({ description: "The branch or commit the pull request proposes" }),
     side: text.optional().meta({ description: "Which side of the code it changes, such as client or server" }),
@@ -51,7 +53,7 @@ let stop = z.strictObject({
     id,
     title: text,
     tier,
-    pr: number.nullish().meta({ description: "The pull request it covers" }),
+    pr: entry.nullish().meta({ description: "The stack entry it covers, by number, or by head for one without a pull request" }),
     why: text.meta({ description: "Why this part exists and what changed in behaviour, behaviour first" }),
     points: z.array(text).optional().meta({ description: "What changed in behaviour, a point each" }),
     ui: text.optional().meta({ description: "What to look for in the app" }),
@@ -67,7 +69,9 @@ let node = z.strictObject({
     id,
     label: text,
     path,
-    pr: number.nullish().meta({ description: "The pull request that changes it; none for a file shown unchanged" }),
+    pr: entry.nullish().meta({
+        description: "The stack entry that changes it, by number, or by head for one without a pull request; none for a file shown unchanged",
+    }),
     lane: id,
     row: z.number().nonnegative().meta({ description: "Its place along its lane" }),
     summary: text.meta({ description: "What changed, led by what it does now" }),
@@ -99,13 +103,13 @@ let screen = z.strictObject({
 let document = z.strictObject({
     title: text,
     path,
-    pr: number.nullish().meta({ description: "The pull request that adds or changes it" }),
+    pr: entry.nullish().meta({ description: "The stack entry that adds or changes it, by number, or by head for one without a pull request" }),
     label: text.optional().meta({ description: "Its link's text, such as an ADR's number" }),
 })
 
 let otherFile = z.strictObject({
     path,
-    pr: number.nullish(),
+    pr: entry.nullish(),
     note: text.meta({ description: "What changed, such as tests or generated code" }),
     focus: focus.optional(),
 })
@@ -134,7 +138,7 @@ export let TourSource = z.strictObject({
     remote: z.string().min(1).optional().meta({
         description: "The remote whose GitHub pages the tour links its files and pull requests to; origin by default",
     }),
-    stack: z.array(pullRequest).min(1).meta({ description: "The pull requests, from the one on the base up" }),
+    stack: z.array(pullRequest).min(1).meta({ description: "The pull requests, or branches without one, from the one on the base up" }),
     overview,
     documents: z.array(document).optional().meta({ description: "Documents shown whole on the overview, such as a decision record" }),
     lanes: z.array(lane).min(1).meta({ description: "The code map's lanes, top to bottom, such as Pages, Components, API routes" }),
@@ -176,7 +180,7 @@ let view = z.strictObject({
 
 let file = z.strictObject({
     path,
-    pr: number.optional(),
+    pr: entry.optional(),
     sha,
     url: https.optional(),
     status: z.enum(["added", "modified", "deleted", "unchanged"]),
@@ -194,7 +198,7 @@ export let Tour = z.strictObject({
     repository: z.strictObject({ url: https.optional() }),
     base: commit,
     stack: z.array(z.strictObject({
-        number,
+        number: number.optional(),
         title: text,
         head: commit,
         base: commit.meta({ description: "Where it forks from what it's built on" }),
@@ -207,10 +211,10 @@ export let Tour = z.strictObject({
     documents: z.array(document.omit({ path: true, pr: true }).extend({ file: fileKey, url: https.optional(), markdown: z.string(), view })),
     lanes: z.array(lane).min(1),
     seam: seam.optional(),
-    nodes: z.array(node.omit({ focus: true }).extend({ pr: number.optional(), file: fileKey, view })).min(1),
+    nodes: z.array(node.omit({ focus: true }).extend({ pr: entry.optional(), file: fileKey, view })).min(1),
     edges: z.array(edge),
-    stops: z.array(stop.omit({ focus: true }).extend({ pr: number.optional(), views: z.record(id, view) })).min(1),
-    otherFiles: z.array(otherFile.omit({ focus: true }).extend({ pr: number.optional(), file: fileKey, view })),
+    stops: z.array(stop.omit({ focus: true }).extend({ pr: entry.optional(), views: z.record(id, view) })).min(1),
+    otherFiles: z.array(otherFile.omit({ focus: true }).extend({ pr: entry.optional(), file: fileKey, view })),
     screens: z.array(screen.extend({
         hotspots: z.array(hotspot.extend({ to: id.optional() })).optional(),
         image: z.string().regex(/^screens\/[\w.-]+\.(png|jpg)$/).meta({ description: "Beside the tour" }),
@@ -224,6 +228,18 @@ export let Tour = z.strictObject({
 }).meta({ title: "Laneway tour" })
 
 export type Tour = z.infer<typeof Tour>
+/** A stack entry as a tour names it: its pull request's number, or its head for a branch without one. */
+export type StackKey = number | string
+export type StackEntry = Tour["stack"][number]
+
+export function stackKey(entry: { number?: number; head: string | { ref: string } }): StackKey {
+    return entry.number ?? (typeof entry.head == "string" ? entry.head : entry.head.ref)
+}
+
+/** How a stack entry is shown: `#12` for a pull request, its branch otherwise. */
+export function stackLabel(key: StackKey) {
+    return typeof key == "number" ? `#${key}` : key
+}
 export type TourFile = Tour["files"][string]
 export type TourView = z.infer<typeof view>
 export type TourExcerpt = z.infer<typeof excerpt>

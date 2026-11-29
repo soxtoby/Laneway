@@ -306,360 +306,6 @@ ${hunks.join(`
   };
 }
 
-// tour/src/patch.ts
-var decoder = new TextDecoder("utf-8", { ignoreBOM: true });
-function decodeText(bytes) {
-  return decoder.decode(bytes);
-}
-function splitLines(text) {
-  let lines = text.split(`
-`);
-  if (lines.at(-1) == "")
-    lines.pop();
-  return lines;
-}
-function parseRows(patch) {
-  let rows = [];
-  let oldNo = 0;
-  let newNo = 0;
-  let inHunk = false;
-  for (let line of splitLines(patch)) {
-    let hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
-    if (hunk) {
-      inHunk = true;
-      oldNo = Number(hunk[1]) - 1;
-      newNo = Number(hunk[2]) - 1;
-      continue;
-    }
-    if (!inHunk || line.startsWith("\\"))
-      continue;
-    let marker = line[0];
-    let text = line.slice(1);
-    if (marker == "+")
-      rows.push({ type: "add", newNo: ++newNo, text });
-    else if (marker == "-")
-      rows.push({ type: "del", oldNo: ++oldNo, text });
-    else if (marker == " ")
-      rows.push({ type: "ctx", oldNo: ++oldNo, newNo: ++newNo, text });
-    else
-      inHunk = false;
-  }
-  return rows;
-}
-function applyPatch(oldText, patch) {
-  let old = withEnds(oldText);
-  let out = [];
-  let at = 0;
-  let lines = patch.split(`
-`);
-  if (lines.at(-1) == "")
-    lines.pop();
-  let index = lines.findIndex((line) => line.startsWith("@@"));
-  if (index < 0)
-    return oldText;
-  while (index < lines.length) {
-    let header = lines[index].match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
-    if (!header)
-      return;
-    let oldStart = Number(header[1]);
-    let oldCount = header[2] == undefined ? 1 : Number(header[2]);
-    let newCount = header[4] == undefined ? 1 : Number(header[4]);
-    let from = oldCount ? oldStart - 1 : oldStart;
-    if (from < at || from > old.length)
-      return;
-    out.push(...old.slice(at, from));
-    at = from;
-    index++;
-    let oldSeen = 0;
-    let newSeen = 0;
-    while (index < lines.length && !lines[index].startsWith("@@")) {
-      let line = lines[index];
-      let marker = line[0];
-      let ended = lines[index + 1]?.startsWith("\\") ? "" : `
-`;
-      let text = line.slice(1) + ended;
-      if (marker == " " || marker == "-") {
-        if (old[at] != text)
-          return;
-        at++;
-        oldSeen++;
-        if (marker == " ") {
-          out.push(text);
-          newSeen++;
-        }
-      } else if (marker == "+") {
-        out.push(text);
-        newSeen++;
-      } else if (marker != "\\") {
-        return;
-      }
-      index++;
-    }
-    if (oldSeen != oldCount || newSeen != newCount)
-      return;
-  }
-  out.push(...old.slice(at));
-  return out.join("");
-}
-function withEnds(text) {
-  let lines = text.split(/(?<=\n)/);
-  return lines.at(-1) == "" ? lines.slice(0, -1) : lines;
-}
-function wholeRows(oldLines, patch) {
-  let rows = [];
-  let oldNo = 0;
-  let newNo = 0;
-  let fill = (until) => {
-    while (oldNo < until)
-      rows.push({ type: "ctx", oldNo: ++oldNo, newNo: ++newNo, text: oldLines[oldNo - 1] });
-  };
-  for (let row of parseRows(patch)) {
-    fill((row.oldNo ?? oldNo + 1) - 1);
-    if (row.type == "add" && row.newNo > newNo + 1)
-      fill(oldNo + row.newNo - newNo - 1);
-    rows.push(row);
-    oldNo = row.oldNo ?? oldNo;
-    newNo = row.newNo ?? newNo;
-  }
-  fill(oldLines.length);
-  return rows;
-}
-
-// tour/src/remote.ts
-function webRepository(remote) {
-  let match = remote?.trim().match(/^(?:https:\/\/(?:[^@/]+@)?|ssh:\/\/(?:[^@/]+@)?|git@)github\.com(?::\d+)?[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i);
-  return match ? `https://github.com/${match[1]}/${match[2]}` : undefined;
-}
-function fileUrl(repository, commit, path) {
-  return repository && `${repository}/blob/${commit}/${path.split("/").map(encodeURIComponent).join("/")}`;
-}
-function pullRequestUrl(repository, number) {
-  return repository && `${repository}/pull/${number}`;
-}
-
-// tour/src/symbols.ts
-var definitionPatterns = [
-  /^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/,
-  /^\s*(?:export\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/,
-  /^\s*(?:export\s+)?(?:interface|type|enum)\s+([A-Za-z_$][\w$]*)/,
-  /^(?:export\s+)?(?:let|const|var)\s+([A-Za-z_$][\w$]*)\s*[=:]/,
-  /^\s+(?:(?:public|private|protected|static|readonly|async|override)\s+)*([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\((?!\s*["'`]).*\{\s*$/
-];
-var notNames = new Set(["if", "for", "while", "switch", "catch", "return", "function", "constructor", "super", "await", "new", "typeof", "else"]);
-function isTestPath(path) {
-  return /(^|\/)(tests?|__tests__)\//.test(path) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(path);
-}
-function definedName(line) {
-  for (let pattern of definitionPatterns) {
-    let name = line.match(pattern)?.[1];
-    if (name && !notNames.has(name))
-      return name;
-  }
-  return;
-}
-
-// tour/src/check.ts
-var problemLimit = 20;
-async function checkTour(tour, commits, options = {}) {
-  let shas = [...new Set([tour.base.sha, ...tour.stack.flatMap((pr) => [pr.base.sha, pr.head.sha])])];
-  let missing = await commits.missing(shas);
-  if (missing.length)
-    return { state: "unchecked", missing };
-  let problems = [];
-  let report = (message) => problems.push(message);
-  let repository = tour.repository.url;
-  let top = tour.stack.at(-1).head.sha;
-  let prs = new Map(tour.stack.map((pr) => [pr.number, pr]));
-  let changes = new Map;
-  await Promise.all(tour.stack.map(async (pr, index) => {
-    let below = index == 0 ? tour.base.sha : tour.stack[index - 1].head.sha;
-    let fork = await commits.mergeBase(below, pr.head.sha);
-    if (fork != pr.base.sha)
-      report(`#${pr.number}: its diff starts at ${short(pr.base.sha)}, but it forks at ${fork ? short(fork) : "no commit"}`);
-    changes.set(pr.number, await commits.changes(pr.base.sha, pr.head.sha));
-    if (repository && pr.url != null && pr.url != pullRequestUrl(repository, pr.number))
-      report(`#${pr.number}: its link isn't its pull request's page`);
-  }));
-  if (problems.length)
-    return mismatch(problems);
-  for (let [number, changed] of changes) {
-    for (let [path, change] of changed) {
-      let file = tour.files[`${number}:${path}`];
-      if (change.submodule) {
-        if (file)
-          report(`#${number} ${path}: a submodule, which a tour can't show`);
-      } else if (!file)
-        report(`#${number} changes ${path}, which the tour doesn't show`);
-      else if (file.status != change.status)
-        report(`#${number} ${path}: the tour shows it ${file.status}, but it's ${change.status}`);
-    }
-  }
-  let attributes = new Map;
-  let attributesAt = (commit, folder) => {
-    let key = `${commit}:${folder}`;
-    if (!attributes.has(key))
-      attributes.set(key, commits.read(commit, attributesPath(folder)).then((bytes) => bytes && decodeText(bytes)));
-    return attributes.get(key);
-  };
-  let binaryIn = async (commit, path) => {
-    let files = new Map;
-    for (let folder of attributeFolders(path)) {
-      let text = await attributesAt(commit, folder);
-      if (text != null)
-        files.set(folder, text);
-    }
-    return diffUnset(path, files);
-  };
-  let read = new Map;
-  let added = new Map;
-  let removed = new Map;
-  let failed = new Set;
-  let failedPrs = new Set;
-  await pool(Object.entries(tour.files), options.concurrency ?? 8, async ([key, file]) => {
-    let where = file.pr == undefined ? file.path : `#${file.pr} ${file.path}`;
-    let fail = (message) => {
-      failed.add(key);
-      if (file.pr != null)
-        failedPrs.add(file.pr);
-      report(message);
-    };
-    if (file.status == "unchanged") {
-      let loaded = await unchanged(key, file, where, fail);
-      if (loaded)
-        read.set(key, loaded);
-      return;
-    }
-    let pr = file.pr == undefined ? undefined : prs.get(file.pr);
-    let change = pr && changes.get(pr.number)?.get(file.path);
-    if (!pr || key != `${pr.number}:${file.path}` || !change || change.submodule)
-      return fail(`${where}: not a file its pull request changes`);
-    let sha = file.status == "deleted" ? pr.base.sha : pr.head.sha;
-    if (file.sha != sha)
-      report(`${where}: it names commit ${short(file.sha)}, not ${short(sha)}`);
-    if (file.url != (repository ? fileUrl(repository, sha, file.path) : undefined))
-      report(`${where}: its link isn't its page at ${short(sha)}`);
-    let [oldBytes, newBytes] = await Promise.all([
-      file.status == "added" ? new Uint8Array : commits.read(pr.base.sha, file.path),
-      file.status == "deleted" ? new Uint8Array : commits.read(pr.head.sha, file.path)
-    ]);
-    if (!oldBytes || !newBytes)
-      return fail(`${where}: the commits don't hold it as the tour says`);
-    let binary = await binaryIn(sha, file.path) || looksBinary(oldBytes) || looksBinary(newBytes);
-    if (binary != !!file.binary)
-      return fail(binary ? `${where}: the tour shows it as text, but Git diffs it as binary` : `${where}: the tour calls it binary, but it's text`);
-    if (binary) {
-      if (file.patch != null || file.stat || file.hunkLines.length)
-        report(`${where}: a binary file with a diff`);
-      return;
-    }
-    let oldText = decodeText(oldBytes);
-    let newText = decodeText(newBytes);
-    if (file.patch == undefined || applyPatch(oldText, file.patch) !== newText)
-      return fail(`${where}: its patch doesn't turn #${pr.number}'s base into its head`);
-    let rows = parseRows(file.patch);
-    let stat = { added: rows.filter((row) => row.type == "add").length, removed: rows.filter((row) => row.type == "del").length };
-    if (!same(file.stat, stat))
-      report(`${where}: its counts aren't its patch's`);
-    if (!same(file.hunkLines, rows.flatMap((row) => row.newNo ? [row.newNo] : [])))
-      report(`${where}: the lines it marks as in its patch aren't`);
-    added.set(pr.number, (added.get(pr.number) ?? 0) + stat.added);
-    removed.set(pr.number, (removed.get(pr.number) ?? 0) + stat.removed);
-    let oldLines = splitLines(oldText);
-    read.set(key, {
-      path: file.path,
-      status: file.status,
-      oldLines,
-      newLines: splitLines(newText),
-      rows: wholeRows(oldLines, file.patch),
-      text: file.status == "deleted" ? oldText : newText
-    });
-  });
-  async function unchanged(key, file, where, fail) {
-    if (key != `unchanged:${file.path}` || file.pr != null)
-      return fail(`${where}: shown unchanged under another name`);
-    if (file.sha != top)
-      report(`${where}: shown unchanged at ${short(file.sha)}, not the top of the stack`);
-    if (file.url != (repository ? fileUrl(repository, top, file.path) : undefined))
-      report(`${where}: its link isn't its page at ${short(top)}`);
-    for (let [number, changed] of changes) {
-      if (changed.has(file.path))
-        report(`${where}: shown unchanged, but #${number} changes it`);
-    }
-    let bytes = await commits.read(top, file.path);
-    let text = bytes && decodeText(bytes);
-    if (text == undefined || file.contents !== text)
-      return fail(`${where}: its text isn't the file's at ${short(top)}`);
-    let lines = splitLines(text);
-    let rows = lines.map((line, index) => ({ type: "ctx", oldNo: index + 1, newNo: index + 1, text: line }));
-    return { path: file.path, status: "unchanged", oldLines: lines, newLines: lines, rows, text };
-  }
-  for (let pr of tour.stack) {
-    let changed = changes.get(pr.number);
-    if (failedPrs.has(pr.number))
-      continue;
-    if (pr.stat.files != changed.size || pr.stat.added != (added.get(pr.number) ?? 0) || pr.stat.removed != (removed.get(pr.number) ?? 0))
-      report(`#${pr.number}: its counts aren't its files'`);
-  }
-  let views = [
-    ...tour.nodes.map((node) => [`node ${node.id}`, node.view]),
-    ...tour.stops.flatMap((stop) => Object.entries(stop.views).map(([id, view]) => [`stop ${stop.id} / ${id}`, view])),
-    ...tour.otherFiles.map((other) => [`other file ${other.path}`, other.view]),
-    ...tour.documents.map((document) => [`document ${document.file}`, document.view])
-  ];
-  for (let [where, view] of views) {
-    let file = read.get(view.file);
-    if (!tour.files[view.file])
-      report(`${where}: no such file`);
-    else if (!failed.has(view.file) && view.focus && (!file || !same(excerptOf(file, view.focus), view.focus)))
-      report(`${where}: its focused lines aren't the file's`);
-  }
-  for (let document of tour.documents) {
-    let file = read.get(document.file);
-    if (file && (file.text !== document.markdown || document.url != tour.files[document.file]?.url))
-      report(`document ${document.file}: it isn't the file's text`);
-  }
-  for (let [name, definitions] of Object.entries(tour.symbols)) {
-    for (let definition of definitions) {
-      let file = read.get(definition.file);
-      if (file && definedName(file.newLines[definition.line - 1] ?? "") != name)
-        report(`${name}: ${definition.file} doesn't define it at line ${definition.line}`);
-    }
-  }
-  return problems.length ? mismatch(problems) : { state: "checked" };
-}
-function excerptOf(file, focus) {
-  let selected = new Set(focus.lines);
-  if (!file.newLines.length && focus.deleted.length)
-    selected.add(0);
-  return focusExcerpt(file, selected, () => {});
-}
-function mismatch(problems) {
-  let unique = [...new Set(problems)];
-  let shown = unique.slice(0, problemLimit);
-  if (unique.length > problemLimit)
-    shown.push(`and ${unique.length - problemLimit} more`);
-  return { state: "mismatch", problems: shown };
-}
-function short(sha) {
-  return sha.slice(0, 7);
-}
-async function pool(items, size, work) {
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
-    while (next < items.length)
-      await work(items[next++]);
-  }));
-}
-function same(one, other) {
-  if (one === other)
-    return true;
-  if (!one || !other || typeof one != "object" || typeof other != "object" || Array.isArray(one) != Array.isArray(other))
-    return false;
-  let keys = Object.keys(one).filter((key) => one[key] !== undefined);
-  let otherKeys = Object.keys(other).filter((key) => other[key] !== undefined);
-  return keys.length == otherKeys.length && keys.every((key) => same(one[key], other[key]));
-}
-
 // node_modules/.bun/zod@4.6.7/node_modules/zod/v4/core/util.js
 function getEnumValues(entries) {
   const numericValues = Object.values(entries).filter((v) => typeof v === "number");
@@ -6730,6 +6376,7 @@ var text = string2().trim().min(1);
 var ref = string2().min(1).regex(/^[^-\s][^\s]*$/, "A Git ref or commit, without spaces, not starting with '-'");
 var path = string2().min(1).refine((value) => !value.startsWith("/") && !value.split("/").includes(".."), "A path within the repository");
 var number3 = int().positive();
+var entry = union([number3, string2().min(1)]);
 var https = url({ protocol: /^https$/, hostname: exports_regexes.domain });
 var tier = _enum(["look", "core", "supporting"]).meta({ description: "Look closely, Core, or Supporting" });
 var focusEntry = union([
@@ -6743,7 +6390,7 @@ var focus = array(focusEntry).meta({
   description: "The lines a focused diff shows; gaps of up to two lines between them show too, and a deletion shows with the line after it"
 });
 var pullRequest = strictObject({
-  number: number3,
+  number: number3.optional().meta({ description: "Its pull request's number; a branch without one is named by its head" }),
   title: text,
   head: ref.meta({ description: "The branch or commit the pull request proposes" }),
   side: text.optional().meta({ description: "Which side of the code it changes, such as client or server" }),
@@ -6760,7 +6407,7 @@ var stop = strictObject({
   id,
   title: text,
   tier,
-  pr: number3.nullish().meta({ description: "The pull request it covers" }),
+  pr: entry.nullish().meta({ description: "The stack entry it covers, by number, or by head for one without a pull request" }),
   why: text.meta({ description: "Why this part exists and what changed in behaviour, behaviour first" }),
   points: array(text).optional().meta({ description: "What changed in behaviour, a point each" }),
   ui: text.optional().meta({ description: "What to look for in the app" }),
@@ -6775,7 +6422,9 @@ var node2 = strictObject({
   id,
   label: text,
   path,
-  pr: number3.nullish().meta({ description: "The pull request that changes it; none for a file shown unchanged" }),
+  pr: entry.nullish().meta({
+    description: "The stack entry that changes it, by number, or by head for one without a pull request; none for a file shown unchanged"
+  }),
   lane: id,
   row: number2().nonnegative().meta({ description: "Its place along its lane" }),
   summary: text.meta({ description: "What changed, led by what it does now" }),
@@ -6804,12 +6453,12 @@ var screen = strictObject({
 var document = strictObject({
   title: text,
   path,
-  pr: number3.nullish().meta({ description: "The pull request that adds or changes it" }),
+  pr: entry.nullish().meta({ description: "The stack entry that adds or changes it, by number, or by head for one without a pull request" }),
   label: text.optional().meta({ description: "Its link's text, such as an ADR's number" })
 });
 var otherFile = strictObject({
   path,
-  pr: number3.nullish(),
+  pr: entry.nullish(),
   note: text.meta({ description: "What changed, such as tests or generated code" }),
   focus: focus.optional()
 });
@@ -6835,7 +6484,7 @@ var TourSource = strictObject({
   remote: string2().min(1).optional().meta({
     description: "The remote whose GitHub pages the tour links its files and pull requests to; origin by default"
   }),
-  stack: array(pullRequest).min(1).meta({ description: "The pull requests, from the one on the base up" }),
+  stack: array(pullRequest).min(1).meta({ description: "The pull requests, or branches without one, from the one on the base up" }),
   overview,
   documents: array(document).optional().meta({ description: "Documents shown whole on the overview, such as a decision record" }),
   lanes: array(lane).min(1).meta({ description: "The code map's lanes, top to bottom, such as Pages, Components, API routes" }),
@@ -6869,7 +6518,7 @@ var view = strictObject({
 });
 var file = strictObject({
   path,
-  pr: number3.optional(),
+  pr: entry.optional(),
   sha,
   url: https.optional(),
   status: _enum(["added", "modified", "deleted", "unchanged"]),
@@ -6886,7 +6535,7 @@ var Tour = strictObject({
   repository: strictObject({ url: https.optional() }),
   base: commit,
   stack: array(strictObject({
-    number: number3,
+    number: number3.optional(),
     title: text,
     head: commit,
     base: commit.meta({ description: "Where it forks from what it's built on" }),
@@ -6899,10 +6548,10 @@ var Tour = strictObject({
   documents: array(document.omit({ path: true, pr: true }).extend({ file: fileKey, url: https.optional(), markdown: string2(), view })),
   lanes: array(lane).min(1),
   seam: seam.optional(),
-  nodes: array(node2.omit({ focus: true }).extend({ pr: number3.optional(), file: fileKey, view })).min(1),
+  nodes: array(node2.omit({ focus: true }).extend({ pr: entry.optional(), file: fileKey, view })).min(1),
   edges: array(edge),
-  stops: array(stop.omit({ focus: true }).extend({ pr: number3.optional(), views: record(id, view) })).min(1),
-  otherFiles: array(otherFile.omit({ focus: true }).extend({ pr: number3.optional(), file: fileKey, view })),
+  stops: array(stop.omit({ focus: true }).extend({ pr: entry.optional(), views: record(id, view) })).min(1),
+  otherFiles: array(otherFile.omit({ focus: true }).extend({ pr: entry.optional(), file: fileKey, view })),
   screens: array(screen.extend({
     hotspots: array(hotspot.extend({ to: id.optional() })).optional(),
     image: string2().regex(/^screens\/[\w.-]+\.(png|jpg)$/).meta({ description: "Beside the tour" }),
@@ -6914,6 +6563,12 @@ var Tour = strictObject({
     description: "Where each name the tour shows is defined, on lines it can show"
   })
 }).meta({ title: "Laneway tour" });
+function stackKey(entry) {
+  return entry.number ?? (typeof entry.head == "string" ? entry.head : entry.head.ref);
+}
+function stackLabel(key) {
+  return typeof key == "number" ? `#${key}` : key;
+}
 function parseSource(input) {
   return parse4(input, TourSource, sourceFormat, sourceVersion, "tour source");
 }
@@ -6934,6 +6589,362 @@ function issuePath(path) {
 }
 function jsonSchema(kind) {
   return toJSONSchema(kind == "source" ? TourSource : Tour, { target: "draft-2020-12" });
+}
+
+// tour/src/patch.ts
+var decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+function decodeText(bytes) {
+  return decoder.decode(bytes);
+}
+function splitLines(text) {
+  let lines = text.split(`
+`);
+  if (lines.at(-1) == "")
+    lines.pop();
+  return lines;
+}
+function parseRows(patch) {
+  let rows = [];
+  let oldNo = 0;
+  let newNo = 0;
+  let inHunk = false;
+  for (let line of splitLines(patch)) {
+    let hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunk) {
+      inHunk = true;
+      oldNo = Number(hunk[1]) - 1;
+      newNo = Number(hunk[2]) - 1;
+      continue;
+    }
+    if (!inHunk || line.startsWith("\\"))
+      continue;
+    let marker = line[0];
+    let text = line.slice(1);
+    if (marker == "+")
+      rows.push({ type: "add", newNo: ++newNo, text });
+    else if (marker == "-")
+      rows.push({ type: "del", oldNo: ++oldNo, text });
+    else if (marker == " ")
+      rows.push({ type: "ctx", oldNo: ++oldNo, newNo: ++newNo, text });
+    else
+      inHunk = false;
+  }
+  return rows;
+}
+function applyPatch(oldText, patch) {
+  let old = withEnds(oldText);
+  let out = [];
+  let at = 0;
+  let lines = patch.split(`
+`);
+  if (lines.at(-1) == "")
+    lines.pop();
+  let index = lines.findIndex((line) => line.startsWith("@@"));
+  if (index < 0)
+    return oldText;
+  while (index < lines.length) {
+    let header = lines[index].match(/^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/);
+    if (!header)
+      return;
+    let oldStart = Number(header[1]);
+    let oldCount = header[2] == undefined ? 1 : Number(header[2]);
+    let newCount = header[4] == undefined ? 1 : Number(header[4]);
+    let from = oldCount ? oldStart - 1 : oldStart;
+    if (from < at || from > old.length)
+      return;
+    out.push(...old.slice(at, from));
+    at = from;
+    index++;
+    let oldSeen = 0;
+    let newSeen = 0;
+    while (index < lines.length && !lines[index].startsWith("@@")) {
+      let line = lines[index];
+      let marker = line[0];
+      let ended = lines[index + 1]?.startsWith("\\") ? "" : `
+`;
+      let text = line.slice(1) + ended;
+      if (marker == " " || marker == "-") {
+        if (old[at] != text)
+          return;
+        at++;
+        oldSeen++;
+        if (marker == " ") {
+          out.push(text);
+          newSeen++;
+        }
+      } else if (marker == "+") {
+        out.push(text);
+        newSeen++;
+      } else if (marker != "\\") {
+        return;
+      }
+      index++;
+    }
+    if (oldSeen != oldCount || newSeen != newCount)
+      return;
+  }
+  out.push(...old.slice(at));
+  return out.join("");
+}
+function withEnds(text) {
+  let lines = text.split(/(?<=\n)/);
+  return lines.at(-1) == "" ? lines.slice(0, -1) : lines;
+}
+function wholeRows(oldLines, patch) {
+  let rows = [];
+  let oldNo = 0;
+  let newNo = 0;
+  let fill = (until) => {
+    while (oldNo < until)
+      rows.push({ type: "ctx", oldNo: ++oldNo, newNo: ++newNo, text: oldLines[oldNo - 1] });
+  };
+  for (let row of parseRows(patch)) {
+    fill((row.oldNo ?? oldNo + 1) - 1);
+    if (row.type == "add" && row.newNo > newNo + 1)
+      fill(oldNo + row.newNo - newNo - 1);
+    rows.push(row);
+    oldNo = row.oldNo ?? oldNo;
+    newNo = row.newNo ?? newNo;
+  }
+  fill(oldLines.length);
+  return rows;
+}
+
+// tour/src/remote.ts
+function webRepository(remote) {
+  let match = remote?.trim().match(/^(?:https:\/\/(?:[^@/]+@)?|ssh:\/\/(?:[^@/]+@)?|git@)github\.com(?::\d+)?[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i);
+  return match ? `https://github.com/${match[1]}/${match[2]}` : undefined;
+}
+function fileUrl(repository, commit, path) {
+  return repository && `${repository}/blob/${commit}/${path.split("/").map(encodeURIComponent).join("/")}`;
+}
+function pullRequestUrl(repository, number) {
+  return repository && `${repository}/pull/${number}`;
+}
+
+// tour/src/symbols.ts
+var definitionPatterns = [
+  /^(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/,
+  /^\s*(?:export\s+)?(?:abstract\s+)?class\s+([A-Za-z_$][\w$]*)/,
+  /^\s*(?:export\s+)?(?:interface|type|enum)\s+([A-Za-z_$][\w$]*)/,
+  /^(?:export\s+)?(?:let|const|var)\s+([A-Za-z_$][\w$]*)\s*[=:]/,
+  /^\s+(?:(?:public|private|protected|static|readonly|async|override)\s+)*([A-Za-z_$][\w$]*)\s*(?:<[^>]*>)?\s*\((?!\s*["'`]).*\{\s*$/
+];
+var notNames = new Set(["if", "for", "while", "switch", "catch", "return", "function", "constructor", "super", "await", "new", "typeof", "else"]);
+function isTestPath(path) {
+  return /(^|\/)(tests?|__tests__)\//.test(path) || /\.(test|spec)\.[cm]?[jt]sx?$/.test(path);
+}
+function definedName(line) {
+  for (let pattern of definitionPatterns) {
+    let name = line.match(pattern)?.[1];
+    if (name && !notNames.has(name))
+      return name;
+  }
+  return;
+}
+
+// tour/src/check.ts
+var problemLimit = 20;
+async function checkTour(tour, commits, options = {}) {
+  let shas = [...new Set([tour.base.sha, ...tour.stack.flatMap((pr) => [pr.base.sha, pr.head.sha])])];
+  let missing = await commits.missing(shas);
+  if (missing.length)
+    return { state: "unchecked", missing };
+  let problems = [];
+  let report = (message) => problems.push(message);
+  let repository = tour.repository.url;
+  let top = tour.stack.at(-1).head.sha;
+  let prs = new Map(tour.stack.map((pr) => [stackKey(pr), pr]));
+  let changes = new Map;
+  await Promise.all(tour.stack.map(async (pr, index) => {
+    let below = index == 0 ? tour.base.sha : tour.stack[index - 1].head.sha;
+    let fork = await commits.mergeBase(below, pr.head.sha);
+    if (fork != pr.base.sha)
+      report(`${stackLabel(stackKey(pr))}: its diff starts at ${short(pr.base.sha)}, but it forks at ${fork ? short(fork) : "no commit"}`);
+    changes.set(stackKey(pr), await commits.changes(pr.base.sha, pr.head.sha));
+    if (pr.url != null && (pr.number == undefined || repository && pr.url != pullRequestUrl(repository, pr.number)))
+      report(`${stackLabel(stackKey(pr))}: its link isn't its pull request's page`);
+  }));
+  if (problems.length)
+    return mismatch(problems);
+  for (let [key, changed] of changes) {
+    let label = stackLabel(key);
+    for (let [path, change] of changed) {
+      let file = tour.files[`${key}:${path}`];
+      if (change.submodule) {
+        if (file)
+          report(`${label} ${path}: a submodule, which a tour can't show`);
+      } else if (!file)
+        report(`${label} changes ${path}, which the tour doesn't show`);
+      else if (file.status != change.status)
+        report(`${label} ${path}: the tour shows it ${file.status}, but it's ${change.status}`);
+    }
+  }
+  let attributes = new Map;
+  let attributesAt = (commit, folder) => {
+    let key = `${commit}:${folder}`;
+    if (!attributes.has(key))
+      attributes.set(key, commits.read(commit, attributesPath(folder)).then((bytes) => bytes && decodeText(bytes)));
+    return attributes.get(key);
+  };
+  let binaryIn = async (commit, path) => {
+    let files = new Map;
+    for (let folder of attributeFolders(path)) {
+      let text = await attributesAt(commit, folder);
+      if (text != null)
+        files.set(folder, text);
+    }
+    return diffUnset(path, files);
+  };
+  let read = new Map;
+  let added = new Map;
+  let removed = new Map;
+  let failed = new Set;
+  let failedPrs = new Set;
+  await pool(Object.entries(tour.files), options.concurrency ?? 8, async ([key, file]) => {
+    let where = file.pr == undefined ? file.path : `${stackLabel(file.pr)} ${file.path}`;
+    let fail = (message) => {
+      failed.add(key);
+      if (file.pr != null)
+        failedPrs.add(file.pr);
+      report(message);
+    };
+    if (file.status == "unchanged") {
+      let loaded = await unchanged(key, file, where, fail);
+      if (loaded)
+        read.set(key, loaded);
+      return;
+    }
+    let pr = file.pr == undefined ? undefined : prs.get(file.pr);
+    let change = pr && changes.get(stackKey(pr))?.get(file.path);
+    if (!pr || key != `${stackKey(pr)}:${file.path}` || !change || change.submodule)
+      return fail(`${where}: not a file its pull request changes`);
+    let sha = file.status == "deleted" ? pr.base.sha : pr.head.sha;
+    if (file.sha != sha)
+      report(`${where}: it names commit ${short(file.sha)}, not ${short(sha)}`);
+    if (file.url != (repository ? fileUrl(repository, sha, file.path) : undefined))
+      report(`${where}: its link isn't its page at ${short(sha)}`);
+    let [oldBytes, newBytes] = await Promise.all([
+      file.status == "added" ? new Uint8Array : commits.read(pr.base.sha, file.path),
+      file.status == "deleted" ? new Uint8Array : commits.read(pr.head.sha, file.path)
+    ]);
+    if (!oldBytes || !newBytes)
+      return fail(`${where}: the commits don't hold it as the tour says`);
+    let binary = await binaryIn(sha, file.path) || looksBinary(oldBytes) || looksBinary(newBytes);
+    if (binary != !!file.binary)
+      return fail(binary ? `${where}: the tour shows it as text, but Git diffs it as binary` : `${where}: the tour calls it binary, but it's text`);
+    if (binary) {
+      if (file.patch != null || file.stat || file.hunkLines.length)
+        report(`${where}: a binary file with a diff`);
+      return;
+    }
+    let oldText = decodeText(oldBytes);
+    let newText = decodeText(newBytes);
+    if (file.patch == undefined || applyPatch(oldText, file.patch) !== newText)
+      return fail(`${where}: its patch doesn't turn ${stackLabel(stackKey(pr))}'s base into its head`);
+    let rows = parseRows(file.patch);
+    let stat = { added: rows.filter((row) => row.type == "add").length, removed: rows.filter((row) => row.type == "del").length };
+    if (!same(file.stat, stat))
+      report(`${where}: its counts aren't its patch's`);
+    if (!same(file.hunkLines, rows.flatMap((row) => row.newNo ? [row.newNo] : [])))
+      report(`${where}: the lines it marks as in its patch aren't`);
+    added.set(stackKey(pr), (added.get(stackKey(pr)) ?? 0) + stat.added);
+    removed.set(stackKey(pr), (removed.get(stackKey(pr)) ?? 0) + stat.removed);
+    let oldLines = splitLines(oldText);
+    read.set(key, {
+      path: file.path,
+      status: file.status,
+      oldLines,
+      newLines: splitLines(newText),
+      rows: wholeRows(oldLines, file.patch),
+      text: file.status == "deleted" ? oldText : newText
+    });
+  });
+  async function unchanged(key, file, where, fail) {
+    if (key != `unchanged:${file.path}` || file.pr != null)
+      return fail(`${where}: shown unchanged under another name`);
+    if (file.sha != top)
+      report(`${where}: shown unchanged at ${short(file.sha)}, not the top of the stack`);
+    if (file.url != (repository ? fileUrl(repository, top, file.path) : undefined))
+      report(`${where}: its link isn't its page at ${short(top)}`);
+    for (let [key, changed] of changes) {
+      if (changed.has(file.path))
+        report(`${where}: shown unchanged, but ${stackLabel(key)} changes it`);
+    }
+    let bytes = await commits.read(top, file.path);
+    let text = bytes && decodeText(bytes);
+    if (text == undefined || file.contents !== text)
+      return fail(`${where}: its text isn't the file's at ${short(top)}`);
+    let lines = splitLines(text);
+    let rows = lines.map((line, index) => ({ type: "ctx", oldNo: index + 1, newNo: index + 1, text: line }));
+    return { path: file.path, status: "unchanged", oldLines: lines, newLines: lines, rows, text };
+  }
+  for (let pr of tour.stack) {
+    let key = stackKey(pr);
+    let changed = changes.get(key);
+    if (failedPrs.has(key))
+      continue;
+    if (pr.stat.files != changed.size || pr.stat.added != (added.get(key) ?? 0) || pr.stat.removed != (removed.get(key) ?? 0))
+      report(`${stackLabel(key)}: its counts aren't its files'`);
+  }
+  let views = [
+    ...tour.nodes.map((node) => [`node ${node.id}`, node.view]),
+    ...tour.stops.flatMap((stop) => Object.entries(stop.views).map(([id, view]) => [`stop ${stop.id} / ${id}`, view])),
+    ...tour.otherFiles.map((other) => [`other file ${other.path}`, other.view]),
+    ...tour.documents.map((document) => [`document ${document.file}`, document.view])
+  ];
+  for (let [where, view] of views) {
+    let file = read.get(view.file);
+    if (!tour.files[view.file])
+      report(`${where}: no such file`);
+    else if (!failed.has(view.file) && view.focus && (!file || !same(excerptOf(file, view.focus), view.focus)))
+      report(`${where}: its focused lines aren't the file's`);
+  }
+  for (let document of tour.documents) {
+    let file = read.get(document.file);
+    if (file && (file.text !== document.markdown || document.url != tour.files[document.file]?.url))
+      report(`document ${document.file}: it isn't the file's text`);
+  }
+  for (let [name, definitions] of Object.entries(tour.symbols)) {
+    for (let definition of definitions) {
+      let file = read.get(definition.file);
+      if (file && definedName(file.newLines[definition.line - 1] ?? "") != name)
+        report(`${name}: ${definition.file} doesn't define it at line ${definition.line}`);
+    }
+  }
+  return problems.length ? mismatch(problems) : { state: "checked" };
+}
+function excerptOf(file, focus) {
+  let selected = new Set(focus.lines);
+  if (!file.newLines.length && focus.deleted.length)
+    selected.add(0);
+  return focusExcerpt(file, selected, () => {});
+}
+function mismatch(problems) {
+  let unique = [...new Set(problems)];
+  let shown = unique.slice(0, problemLimit);
+  if (unique.length > problemLimit)
+    shown.push(`and ${unique.length - problemLimit} more`);
+  return { state: "mismatch", problems: shown };
+}
+function short(sha) {
+  return sha.slice(0, 7);
+}
+async function pool(items, size, work) {
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
+    while (next < items.length)
+      await work(items[next++]);
+  }));
+}
+function same(one, other) {
+  if (one === other)
+    return true;
+  if (!one || !other || typeof one != "object" || typeof other != "object" || Array.isArray(one) != Array.isArray(other))
+    return false;
+  let keys = Object.keys(one).filter((key) => one[key] !== undefined);
+  let otherKeys = Object.keys(other).filter((key) => other[key] !== undefined);
+  return keys.length == otherKeys.length && keys.every((key) => same(one[key], other[key]));
 }
 
 // tour/src/local-commits.ts
@@ -7246,26 +7257,33 @@ function resolveTour(source, options) {
     }
   };
   let baseSha = commit(source.base, "base");
-  let heads = source.stack.map((pr, index) => commit(pr.head, `stack[${index}] #${pr.number}`));
+  let heads = source.stack.map((pr, index) => commit(pr.head, `stack[${index}] ${stackLabel(stackKey(pr))}`));
   if (!baseSha || heads.some((head) => !head))
     return { screenshots, problems };
   let web = options.web === null ? undefined : options.web ?? webRepository(git.remoteUrl(source.remote ?? "origin"));
   let entries = new Map;
   source.stack.forEach((pr, index) => {
+    let key = stackKey(pr);
     let below = index == 0 ? { ref: source.base, sha: baseSha } : { ref: source.stack[index - 1].head, sha: heads[index - 1] };
     let head = { ref: pr.head, sha: heads[index] };
-    if (entries.has(pr.number))
-      report(`stack[${index}]`)(`#${pr.number} is in the stack twice`);
+    if (entries.has(key))
+      report(`stack[${index}]`)(`${stackLabel(key)} is in the stack twice`);
+    if (pr.number == undefined) {
+      if (/^(?:[0-9a-f]{7,64}|\d+|unchanged)$/i.test(pr.head) || /HEAD|[~^@:]/.test(pr.head))
+        report(`stack[${index}]`)(`${pr.head}: a branch without a pull request is named by its head, so its head must be a branch's name`);
+      if (pr.url)
+        report(`stack[${index}]`)(`${pr.head}: a branch without a pull request has no page to link`);
+    }
     try {
       let fork = git.mergeBase(below.sha, head.sha);
-      entries.set(pr.number, {
-        number: pr.number,
+      entries.set(key, {
+        key,
         head,
         base: { ref: below.ref, sha: fork },
         changes: git.changes(fork, head.sha)
       });
     } catch (error) {
-      report(`stack[${index}] #${pr.number}`)(`its changes couldn't be read: ${message(error)}`);
+      report(`stack[${index}] ${stackLabel(key)}`)(`its changes couldn't be read: ${message(error)}`);
     }
   });
   if (problems.length)
@@ -7273,7 +7291,7 @@ function resolveTour(source, options) {
   let top = heads.at(-1);
   let knownPr = (pr, where) => {
     if (pr != null && !entries.has(pr))
-      report(where)(`#${pr} isn't in the stack`);
+      report(where)(`${stackLabel(pr)} isn't in the stack`);
   };
   let files = new Map;
   function loadFile(path, pr, where) {
@@ -7297,7 +7315,7 @@ function resolveTour(source, options) {
     }
     let change = entry.changes.get(path);
     if (!change) {
-      report(where)(`${path} isn't in #${pr}'s diff`);
+      report(where)(`${path} isn't in ${stackLabel(pr)}'s diff`);
       return;
     }
     if (change.submodule) {
@@ -7359,7 +7377,7 @@ function resolveTour(source, options) {
   function unchangedFile(key, path, where) {
     for (let entry of entries.values()) {
       if (entry.changes.has(path))
-        report(where)(`${path} is shown unchanged, but #${entry.number} changes it`);
+        report(where)(`${path} is shown unchanged, but ${stackLabel(entry.key)} changes it`);
     }
     let text = decodeText(git.blob(top, path));
     let lines = splitLines(text);
@@ -7527,8 +7545,9 @@ function resolveTour(source, options) {
   }
   for (let entry of entries.values()) {
     for (let [path, change] of entry.changes) {
-      if (!change.submodule && !files.has(`${entry.number}:${path}`)) {
-        problems.push(`#${entry.number} changes ${path}, which the tour doesn't show as #${entry.number}'s: give it a node, an otherFiles entry, or a document with pr ${entry.number}`);
+      if (!change.submodule && !files.has(`${entry.key}:${path}`)) {
+        let label = stackLabel(entry.key);
+        problems.push(`${label} changes ${path}, which the tour doesn't show as ${label}'s: give it a node, an otherFiles entry, or a document with pr ${JSON.stringify(entry.key)}`);
       }
     }
   }
@@ -7540,17 +7559,18 @@ function resolveTour(source, options) {
     title: source.title,
     repository: optional2("url", web),
     base: { ref: source.base, sha: baseSha },
-    stack: source.stack.map(({ number, title, side, note, url }) => {
-      let entry = entries.get(number);
-      let stats = [...files.values()].flatMap((file) => file?.record.pr == number && file.record.stat ? [file.record.stat] : []);
+    stack: source.stack.map(({ number, title, side, note, url, head }) => {
+      let key = stackKey({ number, head });
+      let entry = entries.get(key);
+      let stats = [...files.values()].flatMap((file) => file?.record.pr == key && file.record.stat ? [file.record.stat] : []);
       return {
-        number,
+        ...optional2("number", number),
         title,
         ...optional2("side", side),
         ...optional2("note", note),
         head: entry.head,
         base: entry.base,
-        ...optional2("url", url ?? pullRequestUrl(web, number)),
+        ...optional2("url", number == undefined ? undefined : url ?? pullRequestUrl(web, number)),
         stat: {
           files: entry.changes.size,
           added: stats.reduce((sum, stat) => sum + stat.added, 0),

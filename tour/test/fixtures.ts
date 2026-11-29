@@ -119,6 +119,21 @@ export function png(width: number, height: number) {
     return bytes
 }
 
+/** A source whose stack entries with these numbers are branches without pull requests, named by their heads. */
+export function asBranches(source: TourSource, numbers = source.stack.flatMap(entry => entry.number == undefined ? [] : [entry.number])): TourSource {
+    let heads = new Map(source.stack.flatMap(entry => entry.number != undefined && numbers.includes(entry.number) ? [[entry.number, entry.head]] : []))
+    let named = <T extends { pr?: number | string | null }>(item: T): T =>
+        typeof item.pr == "number" && heads.has(item.pr) ? { ...item, pr: heads.get(item.pr)! } : item
+    return {
+        ...source,
+        stack: source.stack.map(({ number, ...entry }) => number != undefined && heads.has(number) ? entry : { ...entry, number }),
+        nodes: source.nodes.map(named),
+        stops: source.stops.map(named),
+        otherFiles: source.otherFiles?.map(named),
+        documents: source.documents?.map(named),
+    }
+}
+
 export function recipeSource(overrides: Partial<TourSource> = {}): TourSource {
     return {
         format: "laneway-tour-source",

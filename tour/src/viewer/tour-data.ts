@@ -1,4 +1,4 @@
-import type { Tour, TourFile, TourView } from "../format"
+import { type StackKey, stackKey, type Tour, type TourFile, type TourView } from "../format"
 
 // What a tour's pages show, worked out from the tour alone.
 
@@ -16,10 +16,15 @@ export function pageTitle(page: Page) {
     return page.kind == "overview" ? "the overview" : page.kind == "all" ? "All files" : `step ${page.number}: ${page.stop.title}`
 }
 
-/** A pull request's place in the stack, which picks its colour; none for a file the tour shows unchanged. */
-export function prIndex(tour: Tour, pr: number | undefined) {
-    let index = tour.stack.findIndex(entry => entry.number == pr)
+/** A stack entry's place in the stack, which picks its colour; none for a file the tour shows unchanged. */
+export function prIndex(tour: Tour, pr: StackKey | undefined) {
+    let index = stackIndex(tour, pr)
     return index < 0 ? undefined : index % 6
+}
+
+/** A stack entry's place in the stack, from the base up, or -1 for none. */
+export function stackIndex(tour: Tour, pr: StackKey | undefined) {
+    return pr == undefined ? -1 : tour.stack.findIndex(entry => stackKey(entry) == pr)
 }
 
 /**
@@ -147,14 +152,14 @@ export interface Definition {
 export function definitions(tour: Tour, name: string, file: string, line?: number): Definition[] {
     let from = tour.files[file]
     let found = Object.hasOwn(tour.symbols, name) ? tour.symbols[name]! : []
-    let places = new Map<string, Definition & { pr?: number }>()
+    let places = new Map<string, Definition & { pr?: StackKey }>()
     for (let candidate of found) {
         let defined = tour.files[candidate.file]
         if (!defined || (defined.path == from?.path && candidate.line == line))
             continue
         let place = `${defined.path}:${candidate.line}`
         let known = places.get(place)
-        let better = !known || defined.pr == from?.pr || (known.pr != from?.pr && (defined.pr ?? 0) > (known.pr ?? 0))
+        let better = !known || defined.pr == from?.pr || (known.pr != from?.pr && stackIndex(tour, defined.pr) > stackIndex(tour, known.pr))
         if (better)
             places.set(place, { file: candidate.file, path: defined.path, line: candidate.line, pr: defined.pr })
     }

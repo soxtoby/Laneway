@@ -2,7 +2,7 @@ import { MarkdownDiff, type MarkdownReader } from "@laneway/diff-view/markdown-d
 import type { FileDiffPage } from "@laneway/shared"
 import { Button } from "@laneway/ui/kit/Button"
 import type { ReactNode } from "react"
-import type { Tour } from "../format"
+import { stackKey, stackLabel, type Tour } from "../format"
 import { FileCard, PullRequestChip } from "./file-card"
 import { ScreenArea } from "./screens"
 import { useTour } from "./tour-context"
@@ -66,12 +66,14 @@ function Overview() {
                     <div>
                         <span className="tour-fact-label">Stack</span>
                         {tour.stack.map((pr, index) => (
-                            <span key={pr.number}>
+                            <span key={stackKey(pr)}>
                                 {index > 0 && " → "}
-                                {pr.url ? <WebLink url={pr.url}>#{pr.number}</WebLink> : `#${pr.number}`} {pr.title}
+                                {pr.url ? <WebLink url={pr.url}>{stackLabel(stackKey(pr))}</WebLink> : stackLabel(stackKey(pr))} {pr.title}
                             </span>
                         ))}
-                        {tour.stack.filter(pr => pr.note).map(pr => <span key={pr.number} className="tour-stack-note">{` ⚠ #${pr.number}: ${pr.note}`}</span>)}
+                        {tour.stack.filter(pr => pr.note).map(pr => (
+                            <span key={stackKey(pr)} className="tour-stack-note">{` ⚠ ${stackLabel(stackKey(pr))}: ${pr.note}`}</span>
+                        ))}
                     </div>
                 </div>
             </div>

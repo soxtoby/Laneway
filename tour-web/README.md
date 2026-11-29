@@ -10,7 +10,7 @@ It's one Azure Functions app on the Flex Consumption plan, with a GitHub App of 
 - Who published each tour, which GitHub repository it's of (by ID, so a repository later given the same name can't read it), and when it was last opened.
 - Logs of each request and who made it, never a tour's content, in Application Insights.
 
-A tour is deleted three days after the last of its pull requests closes, 30 days after it's published if they'd closed before, and once no one has opened it for 30 days. Its publisher can delete it sooner with `laneway-tour unpublish <address>`, and so can an administrator named in the `administratorIds` parameter by GitHub user ID (`gh api users/<login> --jq .id` gives it).
+A tour is deleted three days after the last of its pull requests closes, 30 days after it's published if they'd closed before or it has none (a tour of branches without pull requests), and once no one has opened it for 30 days. Its publisher can delete it sooner with `laneway-tour unpublish <address>`, and so can an administrator named in the `administratorIds` parameter by GitHub user ID (`gh api users/<login> --jq .id` gives it).
 
 ## Setting up an instance
 

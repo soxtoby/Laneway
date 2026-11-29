@@ -1,6 +1,6 @@
 import { attributeFolders, attributesPath, diffUnset, looksBinary } from "./attributes"
 import { focusExcerpt, type FocusFile } from "./focus"
-import type { Tour, TourExcerpt, TourFile, TourView } from "./format"
+import { type StackKey, stackKey, stackLabel, type Tour, type TourExcerpt, type TourFile, type TourView } from "./format"
 import { applyPatch, decodeText, parseRows, type Row, splitLines, wholeRows } from "./patch"
 import { fileUrl, pullRequestUrl } from "./remote"
 import { definedName } from "./symbols"
@@ -45,33 +45,35 @@ export async function checkTour(tour: Tour, commits: TourCommits, options: { con
     let report = (message: string) => problems.push(message)
     let repository = tour.repository.url
     let top = tour.stack.at(-1)!.head.sha
-    let prs = new Map(tour.stack.map(pr => [pr.number, pr]))
+    let prs = new Map(tour.stack.map(pr => [stackKey(pr), pr]))
 
     // Each pull request's diff runs from where it forks from the one below it, or from the tour's base.
-    let changes = new Map<number, Map<string, CommitChange>>()
+    let changes = new Map<StackKey, Map<string, CommitChange>>()
     await Promise.all(tour.stack.map(async (pr, index) => {
         let below = index == 0 ? tour.base.sha : tour.stack[index - 1]!.head.sha
         let fork = await commits.mergeBase(below, pr.head.sha)
         if (fork != pr.base.sha)
-            report(`#${pr.number}: its diff starts at ${short(pr.base.sha)}, but it forks at ${fork ? short(fork) : "no commit"}`)
-        changes.set(pr.number, await commits.changes(pr.base.sha, pr.head.sha))
-        if (repository && pr.url != undefined && pr.url != pullRequestUrl(repository, pr.number))
-            report(`#${pr.number}: its link isn't its pull request's page`)
+            report(`${stackLabel(stackKey(pr))}: its diff starts at ${short(pr.base.sha)}, but it forks at ${fork ? short(fork) : "no commit"}`)
+        changes.set(stackKey(pr), await commits.changes(pr.base.sha, pr.head.sha))
+        // A branch without a pull request has no page; one with a pull request links to it, if anywhere.
+        if (pr.url != undefined && (pr.number == undefined || (repository && pr.url != pullRequestUrl(repository, pr.number))))
+            report(`${stackLabel(stackKey(pr))}: its link isn't its pull request's page`)
     }))
     if (problems.length)
         return mismatch(problems)
 
     // Every file a pull request changes is in the tour, as the change it is.
-    for (let [number, changed] of changes) {
+    for (let [key, changed] of changes) {
+        let label = stackLabel(key)
         for (let [path, change] of changed) {
-            let file = tour.files[`${number}:${path}`]
+            let file = tour.files[`${key}:${path}`]
             if (change.submodule) {
                 if (file)
-                    report(`#${number} ${path}: a submodule, which a tour can't show`)
+                    report(`${label} ${path}: a submodule, which a tour can't show`)
             } else if (!file)
-                report(`#${number} changes ${path}, which the tour doesn't show`)
+                report(`${label} changes ${path}, which the tour doesn't show`)
             else if (file.status != change.status)
-                report(`#${number} ${path}: the tour shows it ${file.status}, but it's ${change.status}`)
+                report(`${label} ${path}: the tour shows it ${file.status}, but it's ${change.status}`)
         }
     }
 
@@ -94,13 +96,13 @@ export async function checkTour(tour: Tour, commits: TourCommits, options: { con
 
     // Each file read as its versions, from which everything shown of it is derived again.
     let read = new Map<string, FocusFile & { text: string }>()
-    let added = new Map<number, number>()
-    let removed = new Map<number, number>()
+    let added = new Map<StackKey, number>()
+    let removed = new Map<StackKey, number>()
     // A file that can't be read as the tour says isn't compared further, nor is what's derived from it.
     let failed = new Set<string>()
-    let failedPrs = new Set<number>()
+    let failedPrs = new Set<StackKey>()
     await pool(Object.entries(tour.files), options.concurrency ?? 8, async ([key, file]) => {
-        let where = file.pr == undefined ? file.path : `#${file.pr} ${file.path}`
+        let where = file.pr == undefined ? file.path : `${stackLabel(file.pr)} ${file.path}`
         let fail = (message: string) => {
             failed.add(key)
             if (file.pr != undefined)
@@ -114,8 +116,8 @@ export async function checkTour(tour: Tour, commits: TourCommits, options: { con
             return
         }
         let pr = file.pr == undefined ? undefined : prs.get(file.pr)
-        let change = pr && changes.get(pr.number)?.get(file.path)
-        if (!pr || key != `${pr.number}:${file.path}` || !change || change.submodule)
+        let change = pr && changes.get(stackKey(pr))?.get(file.path)
+        if (!pr || key != `${stackKey(pr)}:${file.path}` || !change || change.submodule)
             return fail(`${where}: not a file its pull request changes`)
         let sha = file.status == "deleted" ? pr.base.sha : pr.head.sha
         if (file.sha != sha)
@@ -139,15 +141,15 @@ export async function checkTour(tour: Tour, commits: TourCommits, options: { con
         let oldText = decodeText(oldBytes)
         let newText = decodeText(newBytes)
         if (file.patch == undefined || applyPatch(oldText, file.patch) !== newText)
-            return fail(`${where}: its patch doesn't turn #${pr.number}'s base into its head`)
+            return fail(`${where}: its patch doesn't turn ${stackLabel(stackKey(pr))}'s base into its head`)
         let rows = parseRows(file.patch)
         let stat = { added: rows.filter(row => row.type == "add").length, removed: rows.filter(row => row.type == "del").length }
         if (!same(file.stat, stat))
             report(`${where}: its counts aren't its patch's`)
         if (!same(file.hunkLines, rows.flatMap(row => row.newNo ? [row.newNo] : [])))
             report(`${where}: the lines it marks as in its patch aren't`)
-        added.set(pr.number, (added.get(pr.number) ?? 0) + stat.added)
-        removed.set(pr.number, (removed.get(pr.number) ?? 0) + stat.removed)
+        added.set(stackKey(pr), (added.get(stackKey(pr)) ?? 0) + stat.added)
+        removed.set(stackKey(pr), (removed.get(stackKey(pr)) ?? 0) + stat.removed)
         let oldLines = splitLines(oldText)
         read.set(key, {
             path: file.path,
@@ -166,9 +168,9 @@ export async function checkTour(tour: Tour, commits: TourCommits, options: { con
             report(`${where}: shown unchanged at ${short(file.sha)}, not the top of the stack`)
         if (file.url != (repository ? fileUrl(repository, top, file.path) : undefined))
             report(`${where}: its link isn't its page at ${short(top)}`)
-        for (let [number, changed] of changes) {
+        for (let [key, changed] of changes) {
             if (changed.has(file.path))
-                report(`${where}: shown unchanged, but #${number} changes it`)
+                report(`${where}: shown unchanged, but ${stackLabel(key)} changes it`)
         }
         let bytes = await commits.read(top, file.path)
         let text = bytes && decodeText(bytes)
@@ -180,11 +182,12 @@ export async function checkTour(tour: Tour, commits: TourCommits, options: { con
     }
 
     for (let pr of tour.stack) {
-        let changed = changes.get(pr.number)!
-        if (failedPrs.has(pr.number))
+        let key = stackKey(pr)
+        let changed = changes.get(key)!
+        if (failedPrs.has(key))
             continue
-        if (pr.stat.files != changed.size || pr.stat.added != (added.get(pr.number) ?? 0) || pr.stat.removed != (removed.get(pr.number) ?? 0))
-            report(`#${pr.number}: its counts aren't its files'`)
+        if (pr.stat.files != changed.size || pr.stat.added != (added.get(key) ?? 0) || pr.stat.removed != (removed.get(key) ?? 0))
+            report(`${stackLabel(key)}: its counts aren't its files'`)
     }
 
     // Focused excerpts, and the gaps they say they leave, come again from the whole file.

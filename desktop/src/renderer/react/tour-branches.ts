@@ -1,5 +1,5 @@
 import type { BranchGraphBranchNode, BranchHistoryRequest, BranchHistoryResult } from "@laneway/shared"
-import type { Tour } from "@laneway/tour/format"
+import { type StackKey, stackKey, type Tour } from "@laneway/tour/format"
 
 // Where a tour's pull requests stand in the repository it's opened in: the branch that holds each one's head, and
 // whether that branch is still there, has moved on, or was rewritten without it.
@@ -7,7 +7,7 @@ import type { Tour } from "@laneway/tour/format"
 type HistoryApi = { readBranchHistory(repositoryId: string, request: BranchHistoryRequest): Promise<BranchHistoryResult> }
 
 export interface TourBranch {
-    pr: number
+    pr: StackKey
     /** The commit the tour shows as the pull request's head. */
     head: string
     branch?: BranchGraphBranchNode
@@ -51,16 +51,16 @@ export async function tourBranches(api: HistoryApi, repositoryId: string, branch
             branch = candidates[0]
         }
         if (!branch)
-            entries.push({ pr: pr.number, head, state: "missing" })
+            entries.push({ pr: stackKey(pr), head, state: "missing" })
         else if (branch.tip == head || branch.upstreamTip == head)
-            entries.push({ pr: pr.number, head, branch, state: "current" })
+            entries.push({ pr: stackKey(pr), head, branch, state: "current" })
         else {
             let outside = await after(head, [branch.tip], 1)
             if (outside?.count == 0) {
                 let since = await after(branch.tip, [head], counted, branch.preferredRef)
-                entries.push({ pr: pr.number, head, branch, state: "moved", since: since?.count, more: since?.more })
+                entries.push({ pr: stackKey(pr), head, branch, state: "moved", since: since?.count, more: since?.more })
             } else {
-                entries.push({ pr: pr.number, head, branch, state: "rewritten", ...outside ? {} : { gone: true } })
+                entries.push({ pr: stackKey(pr), head, branch, state: "rewritten", ...outside ? {} : { gone: true } })
             }
         }
     }

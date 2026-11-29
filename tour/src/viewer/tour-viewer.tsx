@@ -7,6 +7,7 @@ import { TextField } from "@laneway/ui/kit/TextField"
 import { queue } from "@laneway/ui/kit/Toast"
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { Button as AriaButton } from "react-aria-components"
+import { stackKey } from "../format"
 import { CodeMap } from "./code-map"
 import { PullRequestChip, Stat } from "./file-card"
 import { PageContent } from "./pages"
@@ -116,15 +117,15 @@ export function TourViewer({ controller, host, keyScope, standing }: TourViewerP
                     <h1>{tour.title}</h1>
                     <div className="tour-stack">
                         {tour.stack.map((pr, index) => (
-                            <span key={pr.number} className="tour-stack-entry">
+                            <span key={stackKey(pr)} className="tour-stack-entry">
                                 {index > 0 && <span className="tour-stack-arrow" aria-hidden="true">→</span>}
                                 <StackLink url={pr.url}>
-                                    <PullRequestChip pr={pr.number} />
+                                    <PullRequestChip pr={stackKey(pr)} />
                                     {pr.side && <span>{pr.side}</span>}
                                     <span className="tour-stat">{`${pr.stat.files} ${pr.stat.files == 1 ? "file" : "files"},`}</span>
                                     <Stat added={pr.stat.added} removed={pr.stat.removed} />
                                 </StackLink>
-                                {host.stackStatus?.(pr.number)}
+                                {host.stackStatus?.(stackKey(pr))}
                             </span>
                         ))}
                     </div>

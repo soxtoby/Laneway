@@ -1,4 +1,4 @@
-import { parseTour, type Tour, type TourFile } from "@laneway/tour/format"
+import { parseTour, stackKey, stackLabel, type Tour, type TourFile } from "@laneway/tour/format"
 import type { TourStanding } from "@laneway/tour/viewer"
 import { createTourController, type Preferences, type TourController } from "@laneway/tour/viewer-controller"
 import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
@@ -89,7 +89,9 @@ export function createTours({ api, columns, inspection, notify }: {
             if (!top.branch) {
                 let head = top.head.slice(0, 7)
                 return refuse(
-                    `No branch here holds #${top.pr} as this tour shows it, at ${head}. Fetch its branch, or open the tour in the repository it's of.`,
+                    `No branch here holds ${
+                        stackLabel(top.pr)
+                    } as this tour shows it, at ${head}. Fetch its branch, or open the tour in the repository it's of.`,
                 )
             }
             let branchId = top.branch.id
@@ -164,7 +166,7 @@ function createSession(api: TourApi, repositoryId: string, tourId: string, tour:
             return address
         },
         async readContext(file, signal) {
-            let pr = tour.stack.find(entry => entry.number == file.pr)
+            let pr = tour.stack.find(entry => stackKey(entry) == file.pr)
             if (!pr)
                 throw new Error("This file isn't one a pull request changes.")
             let source = { kind: "comparison", fromObjectId: pr.base.sha, toObjectId: pr.head.sha } as const

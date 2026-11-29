@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { resolveTour } from "../../tour/src/resolve"
-import { png, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "../../tour/test/fixtures"
+import { asBranches, png, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "../../tour/test/fixtures"
 import { fakeGitHub, type FakeGitHubOptions, type FakeRepository } from "../scripts/fake-github"
 import { createTourWeb, type Limits } from "../src/server/app"
 import { createSealer } from "../src/server/sessions"
@@ -22,6 +22,9 @@ let day = 24 * 60 * 60 * 1000
 let screenshot = png(800, 465)
 let repository: StackRepository
 let tour: Tour
+/** The recipe tour with #11 a branch without a pull request, and the tour with no pull requests at all. */
+let mixed: Tour
+let branches: Tour
 let www: string
 let running: { stop(): void }[] = []
 
@@ -29,11 +32,15 @@ beforeAll(() => {
     let sourceDirectory = temporaryDirectory("source")
     writeFileSync(join(sourceDirectory, "list.png"), screenshot)
     repository = stackRepository()
-    tour = resolveTour(recipeSource(), { repository: repository.root, sourceDirectory, web: "https://github.com/example/recipe-box" }).tour!
+    let resolve = (source: ReturnType<typeof recipeSource>) =>
+        resolveTour(source, { repository: repository.root, sourceDirectory, web: "https://github.com/example/recipe-box" }).tour!
+    tour = resolve(recipeSource())
+    mixed = resolve(asBranches(recipeSource(), [11]))
+    branches = resolve(asBranches(recipeSource()))
     www = temporaryDirectory("www")
     writeFileSync(join(www, "index.html"), "<!DOCTYPE html><title>Tour</title>")
     writeFileSync(join(www, "chunk-a1.js"), "export {}")
-})
+}, 30000)
 
 afterEach(() => {
     for (let server of running.splice(0))
@@ -356,6 +363,41 @@ describe("tour-web", () => {
 
         expect(removed.status).toBe(204)
         expect(store.names()).toEqual([])
+    }, 30000)
+
+    test("publishes a tour of branches without pull requests, looks none up on GitHub, and keeps it 30 days", async () => {
+        let { call, publish, signIn, store, clock, app, github } = await start()
+
+        let published = await publish(branches)
+        let reader = await signIn("reader")
+        let context = await call(`/api/tours/${published.body.id}/context?file=${encodeURIComponent("recipes:src/menu.ts")}`, { headers: { cookie: reader } })
+        let status = await call(`/api/tours/${published.body.id}/status`, { headers: { cookie: reader } })
+        clock.now += 29 * day
+        await call(`/api/tours/${published.body.id}`, { headers: { cookie: reader } })
+        await app.sweep()
+        let kept = store.names().length
+        clock.now += 2 * day
+        await app.sweep()
+
+        expect([published.status, published.body.standing]).toEqual([201, { state: "checked" }])
+        expect(context.status).toBe(200)
+        expect(await status.json()).toEqual([])
+        expect(github.requests.filter(request => request.includes("/pulls/"))).toEqual([])
+        expect(kept).toBeGreaterThan(0)
+        expect(store.names()).toEqual([])
+    }, 30000)
+
+    test("keeps a tour of a stack with some pull requests until they close, whatever its branches without one do", async () => {
+        let { publish, notify, store, clock, app } = await start()
+        let { body } = await publish(mixed)
+
+        for (let pr of [12, 13])
+            await notify("closed", pr)
+        clock.now += 4 * day
+        await app.sweep()
+
+        expect(body.standing).toEqual({ state: "checked" })
+        expect(store.names().some(name => name.startsWith(`tours/${body.id}/`))).toBe(false)
     }, 30000)
 
     test("follows a tour's repository by its ID, so another repository later given its name can't read it", async () => {

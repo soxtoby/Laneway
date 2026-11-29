@@ -1,5 +1,5 @@
 import { checkTour, type TourCheck } from "@laneway/tour/check"
-import { parseTour, type Tour } from "@laneway/tour/format"
+import { parseTour, stackKey, type Tour } from "@laneway/tour/format"
 import { imageSize } from "@laneway/tour/images"
 import { decodeText } from "@laneway/tour/patch"
 import { readdirSync, readFileSync, statSync } from "node:fs"
@@ -254,7 +254,7 @@ export function createTourWeb(options: TourWebOptions) {
             // Only a file the tour shows, at its own pull request's commits.
             let tour = await storedTour(id)
             let file = tour.files[url.searchParams.get("file") ?? ""]
-            let pr = tour.stack.find(entry => entry.number == file?.pr)
+            let pr = tour.stack.find(entry => stackKey(entry) == file?.pr)
             if (!file || !pr || file.binary)
                 return json(404, { error: "That isn't one of this tour's files." })
             let commits = github(who.token).commits(owner, name)
@@ -284,7 +284,9 @@ export function createTourWeb(options: TourWebOptions) {
     async function stackStatus(who: Identity, meta: Meta, tour: Tour) {
         let hub = github(who.token)
         let { owner, name } = meta.repository
-        return Promise.all(tour.stack.map(async pr => {
+        // A branch without a pull request has nothing on GitHub to stand against.
+        let requests = tour.stack.flatMap(pr => pr.number == undefined ? [] : [{ ...pr, number: pr.number }])
+        return Promise.all(requests.map(async pr => {
             let current = await hub.pullRequest(owner, name, pr.number)
             if (!current)
                 return { pr: pr.number, state: "missing" }
@@ -381,7 +383,7 @@ export function createTourWeb(options: TourWebOptions) {
             repository: { id: installed.id, owner, name },
             publisher: who.user,
             publishedAt: at,
-            prs: tour.stack.map(pr => pr.number),
+            prs: tour.stack.flatMap(pr => pr.number == undefined ? [] : [pr.number]),
             closedWhenPublished: states.every(state => state?.state != "open"),
             standing,
             checkedAt: at,
@@ -407,7 +409,8 @@ export function createTourWeb(options: TourWebOptions) {
      */
     async function vouch(hub: GitHub, owner: string, name: string, tour: Tour) {
         let standing: Standing = await checkTour(tour, hub.commits(owner, name))
-        let states = await Promise.all(tour.stack.map(pr => hub.pullRequest(owner, name, pr.number)))
+        // A branch without a pull request is never looked up: its state stays unknown, beside the others by place.
+        let states = await Promise.all(tour.stack.map(pr => pr.number == undefined ? undefined : hub.pullRequest(owner, name, pr.number)))
         if (standing.state == "checked") {
             let problems: string[] = []
             for (let [index, pr] of tour.stack.entries()) {

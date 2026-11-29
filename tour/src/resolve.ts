@@ -3,7 +3,7 @@ import { isAbsolute, resolve as resolvePath } from "node:path"
 import { attributeFolders, attributesPath, diffUnset, looksBinary } from "./attributes"
 import type { CommitChange } from "./check"
 import { focusExcerpt, type FocusFile, focusLines } from "./focus"
-import { type FocusEntry, parseTour, type Tour, type TourFile, tourFormat, type TourSource, tourVersion, type TourView } from "./format"
+import { type FocusEntry, parseTour, type StackKey, stackKey, stackLabel, type Tour, type TourFile, tourFormat, type TourSource, tourVersion, type TourView } from "./format"
 import { type Git, openGit } from "./git"
 import { imageSize } from "./images"
 import { decodeText, parseRows, type Row, splitLines } from "./patch"
@@ -32,7 +32,7 @@ export interface Resolved {
 }
 
 interface Entry {
-    number: number
+    key: StackKey
     head: { ref: string; sha: string }
     base: { ref: string; sha: string }
     changes: Map<string, CommitChange>
@@ -61,40 +61,48 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
         }
     }
     let baseSha = commit(source.base, "base")
-    let heads = source.stack.map((pr, index) => commit(pr.head, `stack[${index}] #${pr.number}`))
+    let heads = source.stack.map((pr, index) => commit(pr.head, `stack[${index}] ${stackLabel(stackKey(pr))}`))
     if (!baseSha || heads.some(head => !head))
         return { screenshots, problems }
     let web = options.web === null ? undefined : options.web ?? webRepository(git.remoteUrl(source.remote ?? "origin"))
 
-    // Each pull request's changes run from where it forks from the one below it, or from the base, to its head.
-    let entries = new Map<number, Entry>()
+    // Each entry's changes run from where it forks from the one below it, or from the base, to its head.
+    let entries = new Map<StackKey, Entry>()
     source.stack.forEach((pr, index) => {
+        let key = stackKey(pr)
         let below = index == 0 ? { ref: source.base, sha: baseSha } : { ref: source.stack[index - 1]!.head, sha: heads[index - 1]! }
         let head = { ref: pr.head, sha: heads[index]! }
-        if (entries.has(pr.number))
-            report(`stack[${index}]`)(`#${pr.number} is in the stack twice`)
+        if (entries.has(key))
+            report(`stack[${index}]`)(`${stackLabel(key)} is in the stack twice`)
+        // A branch without a pull request is named by its head, so its head names a branch, and no file key or number.
+        if (pr.number == undefined) {
+            if (/^(?:[0-9a-f]{7,64}|\d+|unchanged)$/i.test(pr.head) || /HEAD|[~^@:]/.test(pr.head))
+                report(`stack[${index}]`)(`${pr.head}: a branch without a pull request is named by its head, so its head must be a branch's name`)
+            if (pr.url)
+                report(`stack[${index}]`)(`${pr.head}: a branch without a pull request has no page to link`)
+        }
         try {
             let fork = git.mergeBase(below.sha, head.sha)
-            entries.set(pr.number, {
-                number: pr.number,
+            entries.set(key, {
+                key,
                 head,
                 base: { ref: below.ref, sha: fork },
                 changes: git.changes(fork, head.sha),
             })
         } catch (error) {
-            report(`stack[${index}] #${pr.number}`)(`its changes couldn't be read: ${message(error)}`)
+            report(`stack[${index}] ${stackLabel(key)}`)(`its changes couldn't be read: ${message(error)}`)
         }
     })
     if (problems.length)
         return { screenshots, problems }
     let top = heads.at(-1)!
-    let knownPr = (pr: number | null | undefined, where: string) => {
+    let knownPr = (pr: StackKey | null | undefined, where: string) => {
         if (pr != undefined && !entries.has(pr))
-            report(where)(`#${pr} isn't in the stack`)
+            report(where)(`${stackLabel(pr)} isn't in the stack`)
     }
 
     let files = new Map<string, LoadedFile | undefined>()
-    function loadFile(path: string, pr: number | null | undefined, where: string) {
+    function loadFile(path: string, pr: StackKey | null | undefined, where: string) {
         let key = `${pr ?? "unchanged"}:${path}`
         if (files.has(key))
             return files.get(key)
@@ -108,7 +116,7 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
         return file
     }
 
-    function changedFile(key: string, path: string, pr: number, where: string): LoadedFile | undefined {
+    function changedFile(key: string, path: string, pr: StackKey, where: string): LoadedFile | undefined {
         let entry = entries.get(pr)
         if (!entry) {
             knownPr(pr, where)
@@ -116,7 +124,7 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
         }
         let change = entry.changes.get(path)
         if (!change) {
-            report(where)(`${path} isn't in #${pr}'s diff`)
+            report(where)(`${path} isn't in ${stackLabel(pr)}'s diff`)
             return undefined
         }
         if (change.submodule) {
@@ -183,7 +191,7 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
     function unchangedFile(key: string, path: string, where: string): LoadedFile | undefined {
         for (let entry of entries.values()) {
             if (entry.changes.has(path))
-                report(where)(`${path} is shown unchanged, but #${entry.number} changes it`)
+                report(where)(`${path} is shown unchanged, but ${stackLabel(entry.key)} changes it`)
         }
         let text = decodeText(git.blob(top, path))
         let lines = splitLines(text)
@@ -365,9 +373,12 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
     // The tour shows every file its pull requests change, so it can be checked against them, and All files is all.
     for (let entry of entries.values()) {
         for (let [path, change] of entry.changes) {
-            if (!change.submodule && !files.has(`${entry.number}:${path}`)) {
+            if (!change.submodule && !files.has(`${entry.key}:${path}`)) {
+                let label = stackLabel(entry.key)
                 problems.push(
-                    `#${entry.number} changes ${path}, which the tour doesn't show as #${entry.number}'s: give it a node, an otherFiles entry, or a document with pr ${entry.number}`,
+                    `${label} changes ${path}, which the tour doesn't show as ${label}'s: give it a node, an otherFiles entry, or a document with pr ${
+                        JSON.stringify(entry.key)
+                    }`,
                 )
             }
         }
@@ -382,17 +393,18 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
         title: source.title,
         repository: optional("url", web),
         base: { ref: source.base, sha: baseSha },
-        stack: source.stack.map(({ number, title, side, note, url }) => {
-            let entry = entries.get(number)!
-            let stats = [...files.values()].flatMap(file => file?.record.pr == number && file.record.stat ? [file.record.stat] : [])
+        stack: source.stack.map(({ number, title, side, note, url, head }) => {
+            let key = stackKey({ number, head })
+            let entry = entries.get(key)!
+            let stats = [...files.values()].flatMap(file => file?.record.pr == key && file.record.stat ? [file.record.stat] : [])
             return {
-                number,
+                ...optional("number", number),
                 title,
                 ...optional("side", side),
                 ...optional("note", note),
                 head: entry.head,
                 base: entry.base,
-                ...optional("url", url ?? pullRequestUrl(web, number)),
+                ...optional("url", number == undefined ? undefined : url ?? pullRequestUrl(web, number)),
                 stat: {
                     files: entry.changes.size,
                     added: stats.reduce((sum, stat) => sum + stat.added, 0),

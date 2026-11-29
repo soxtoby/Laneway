@@ -1,11 +1,11 @@
 ---
 name: laneway-tour
-description: Use when writing a Laneway tour of a pull request or stack, at pull request creation or for an existing one.
+description: Use when writing a Laneway tour of a pull request, a branch, or a stack of them, before or after its pull request exists.
 ---
 
 # Laneway tour
 
-A tour walks a reviewer through a pull request or a stack of them. It has an overview, stops grouped in tiers (each with focused diffs and decisions), screenshots of the app, and a map of the code. You write the judgement in a tour source. The tool beside this file resolves everything else from Git (patches, focused excerpts, the names a reviewer can follow) and checks the source against the commits.
+A tour walks a reviewer through a pull request, a branch without one yet, or a stack of them. It has an overview, stops grouped in tiers (each with focused diffs and decisions), screenshots of the app, and a map of the code. You write the judgement in a tour source. The tool beside this file resolves everything else from Git (patches, focused excerpts, the names a reviewer can follow) and checks the source against the commits.
 
 Below, `laneway-tour` means `node <this skill's folder>/laneway-tour.mjs`, which needs Node 20 or later and Git. `laneway-tour --help` lists its commands.
 
@@ -14,9 +14,9 @@ Write the source as `tour-source.json` in `laneway-tours/<repository>/<top branc
 ## Steps
 
 1. **Read the change.**
-    - Find the stack: what it's built on, such as `origin/main`, and each pull request from the bottom up, with its number, title, and head. Name refs that hold each pull request's latest commits: the author's branches at pull request creation, `origin/<branch>` once you've fetched someone else's. For an existing pull request, fetch its branches first; `gh pr view` gives its description and comments.
-    - Read each pull request's description, its issue, any decision record it adds, and its whole diff from where it forks from the one below: `git -c core.quotePath=false diff <below>...<head>`.
-    - Check that each pull request sits on the latest commit of the one below (`git merge-base --is-ancestor <below> <head>`). One that doesn't is behind: say so in its `note`, such as "Behind #11: it forks from #11's first commit", and weigh it in the merge risk.
+    - Find the stack: what it's built on, such as `origin/main`, and each entry from the bottom up, with its title and head, and its number when it's a pull request. A branch without a pull request has no number: the tour names it by its head, which must be the branch's name. Name refs that hold each entry's latest commits: the author's own branches, or `origin/<branch>` once you've fetched someone else's. For an existing pull request, fetch its branches first; `gh pr view` gives its description and comments.
+    - Read each pull request's description, its issue, any decision record each entry adds, and each entry's whole diff from where it forks from the one below: `git -c core.quotePath=false diff <below>...<head>`.
+    - Check that each entry sits on the latest commit of the one below (`git merge-base --is-ancestor <below> <head>`). One that doesn't is behind: say so in its `note`, such as "Behind #11: it forks from #11's first commit", and weigh it in the merge risk.
 
     Done when you can say, for every changed file, what it does differently now.
 
@@ -25,9 +25,9 @@ Write the source as `tour-source.json` in `laneway-tours/<repository>/<top branc
 3. **Map the code.**
     - Lanes run top to bottom in the order a request flows through this codebase, such as Pages, Components, Loaders, API routes, Commands, Rules & data. When nothing in the change calls anything else, lanes are the areas it touches, and the map has no edges.
     - Each node is a file in its lane, numbered by `row` along it from 0, with a summary of what it does now. Edges show what calls what. A seam marks where the client ends and the server begins, when the stack crosses it.
-    - A file belongs to the pull request that changes it. A file two pull requests change is a node for each, and a deleted file is a node summarised by what's gone. Files that need no explaining, such as tests or generated code, are `otherFiles` entries with a note, such as "Tests for rounding".
+    - A file belongs to the stack entry that changes it. A file two entries change is a node for each, and a deleted file is a node summarised by what's gone. Files that need no explaining, such as tests or generated code, are `otherFiles` entries with a note, such as "Tests for rounding".
 
-    Done when every file each pull request changes is a node, an `otherFiles` entry, or a document, with that pull request's number.
+    Done when every file each entry changes is a node, an `otherFiles` entry, or a document, whose `pr` names that entry: its number, or its head for a branch without a pull request.
 
 4. **Choose stops and tiers.** A stop is one part of the change a reviewer reads in one sitting. Its tier says how to read it:
     - **Look closely** (`look`): where a mistake would cost most, or the change is subtle.
@@ -36,7 +36,7 @@ Write the source as `tour-source.json` in `laneway-tours/<repository>/<top branc
 
     Each stop's key files show their diffs, focused on the lines a reviewer must read, with the rest behind "lines hidden". Its other files collapse to a name and a note. Each stop has a why; give it points and decisions where they help, as [Writing a tour](#writing-a-tour) says.
 
-    Done when every node a pull request changes is in a stop.
+    Done when every changed node is in a stop.
 
 5. **Write the title and overview.** The title names the stack's outcome. The overview gives its goal (for a stack of unrelated changes, each one's), its merge risk, and its issue. Decision records the stack adds show whole on the overview, as `documents`.
 

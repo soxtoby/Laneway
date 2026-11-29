@@ -28,6 +28,20 @@ describe("TourViewer", () => {
         await view.unmount()
     })
 
+    test("names a branch without a pull request by its head wherever a pull request shows its number", async () => {
+        let tour = JSON.parse(JSON.stringify(sampleTour()).replace(/"pr":21\b/g, '"pr":"totals"').replace(/"21:/g, '"totals:'))
+        delete tour.stack[0].number
+        delete tour.stack[0].url
+        let host = { screen: async (image: string) => image, openLink: () => {} }
+        let view = await renderReact(<TourViewer controller={createTourController(tour, memoryPreferences(), () => {})} host={host} />)
+
+        let chips = [...view.container.querySelectorAll(".tour-topbar .tour-pr")].map(chip => [chip.textContent, chip.className])
+
+        expect(chips).toEqual([["totals", "tour-pr tour-pr-0"], ["#22", "tour-pr tour-pr-1"]])
+        expect(view.container.querySelector(".tour-facts")?.textContent).toContain("Stacktotals Total orders → #22 Round totals")
+        await view.unmount()
+    })
+
     test("says when its host couldn't check it against its commits, or found it doesn't match them", async () => {
         let host = { screen: async (image: string) => image, openLink: () => {} }
         let notice = async (standing: Parameters<typeof TourViewer>[0]["standing"]) => {

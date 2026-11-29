@@ -1,6 +1,7 @@
 import { Hint } from "@laneway/ui/controls"
 import { Fragment, useEffect, useId, useRef, useState } from "react"
 import { Button as AriaButton } from "react-aria-components"
+import { stackKey, stackLabel } from "../format"
 import { scrollTopOf, useTour, useTourValue } from "./tour-context"
 import { prIndex } from "./tour-data"
 
@@ -144,8 +145,9 @@ export function CodeMap({ inStop, path, here, hovered }: CodeMapProps) {
                     </span>
                 )}
                 {tour.stack.map((pr, index) => (
-                    <span key={pr.number}>
-                        <i className={`tour-lg tour-pr-${index % 6}`} />#{pr.number}
+                    <span key={stackKey(pr)}>
+                        <i className={`tour-lg tour-pr-${index % 6}`} />
+                        {stackLabel(stackKey(pr))}
                     </span>
                 ))}
                 <span>

@@ -1,6 +1,6 @@
 # Laneway Tours
 
-A Tour is a guided, explained review of a pull request or a stack of them ([GLOSSARY.md](../GLOSSARY.md), [ADR 0031](../docs/adr/0031-resolve-tours-from-git-into-versioned-data.md)). This workspace holds its format and `laneway-tour`, the command line tool that resolves a tour source into a tour.
+A Tour is a guided, explained review of a pull request, a branch without one, or a stack of them ([GLOSSARY.md](../GLOSSARY.md), [ADR 0031](../docs/adr/0031-resolve-tours-from-git-into-versioned-data.md)). This workspace holds its format and `laneway-tour`, the command line tool that resolves a tour source into a tour.
 
 `bun run build:tour` bundles the tool into `skills/laneway-tour/laneway-tour.mjs`, one file that runs on Node 20 or later with Git and nothing else, beside the authoring skill that ships it ([ADR 0036](../docs/adr/0036-ship-the-tour-authoring-skill-from-this-repository.md)). The bundle is committed, and a test fails when it isn't what the source builds, so run it and commit the bundle with any change to `src/`.
 

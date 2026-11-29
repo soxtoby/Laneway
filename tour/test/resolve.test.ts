@@ -5,7 +5,7 @@ import { checkTour } from "../src/check"
 import type { TourSource } from "../src/format"
 import { localCommits } from "../src/local-commits"
 import { type Resolved, resolveTour } from "../src/resolve"
-import { hostileConfig, png, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "./fixtures"
+import { asBranches, hostileConfig, png, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "./fixtures"
 
 // Each Git command takes tens of milliseconds to start on Windows, so the tests share one repository and one tour
 // resolved from it, and resolve again only for a source or repository of their own.
@@ -178,6 +178,35 @@ describe("resolveTour", () => {
         expect(sut.problems).toEqual([])
         expect(sut.tour!.files["13:deps.lock"]).toMatchObject({ binary: true, hunkLines: [] })
         expect(await checkTour(sut.tour!, localCommits(marked.root))).toEqual({ state: "checked" })
+    }, 30000)
+
+    test("on a branch without a pull request, names it by its head, links it nowhere, and checks it as any other", async () => {
+        let sut = resolveRecipes(asBranches(recipeSource(), [11]))
+        let [recipes, pantry] = sut.tour!.stack
+
+        expect(sut.problems).toEqual([])
+        expect([recipes!.number, recipes!.url, pantry!.number]).toEqual([undefined, undefined, 12])
+        expect(sut.tour!.files["recipes:src/menu.ts"]).toMatchObject({ pr: "recipes", status: "modified" })
+        expect(sut.tour!.nodes.find(node => node.id == "menu")).toMatchObject({ pr: "recipes", file: "recipes:src/menu.ts" })
+        expect(await checkTour(sut.tour!, localCommits(repository.root))).toEqual({ state: "checked" })
+    }, 30000)
+
+    test("on a branch without a pull request whose head isn't a branch's name, says it must be", () => {
+        let source = asBranches(recipeSource(), [11])
+        source.stack[0] = {
+            ...source.stack[0]!,
+            head: repository.git("rev-parse", "recipes").trim(),
+            url: "https://github.com/example/recipe-box/tree/recipes",
+        }
+
+        let sut = resolveRecipes(source)
+
+        expect(sut.problems).toEqual(
+            expect.arrayContaining([
+                expect.stringMatching(/^stack\[0\]: \w+: a branch without a pull request is named by its head, so its head must be a branch's name$/),
+                expect.stringMatching(/^stack\[0\]: \w+: a branch without a pull request has no page to link$/),
+            ]),
+        )
     }, 30000)
 
     test("on a head the repository doesn't have, reports it and reads nothing else", () => {
