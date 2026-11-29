@@ -2037,7 +2037,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--spacing-1);
-    padding: var(--spacing-2) var(--spacing-1);
+    padding: 0 var(--spacing-1) var(--spacing-2);
     background: var(--gray-50);
     border-inline-end: 0.5px solid var(--border-color);
     transition: width 200ms;
@@ -2060,9 +2060,32 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
+    /* The space above the first repository scrolls with the list, so rows run up to the panel's top edge. */
+    padding-top: var(--spacing-2);
     overflow-y: auto;
     overflow-x: hidden;
     outline: none;
+
+    /* The window's scrollbar would cover the tiles, so a collapsed list scrolls with a thin one that only shows
+       there's more. It sits in the panel's padding and keeps its room when there's nothing to scroll, so the tiles
+       stay in line with the footer's icons. */
+    .collapsed > .repository-list-area > & {
+        margin-inline-end: calc(-1 * var(--spacing-1));
+        overflow-y: scroll;
+
+        &::-webkit-scrollbar {
+            width: var(--spacing-1);
+        }
+
+        &::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        &::-webkit-scrollbar-thumb {
+            border-radius: var(--spacing-1);
+            background: var(--highlight-pressed);
+        }
+    }
 }
 
 /* A dense row with room for a Repository Icon, and the active repository marked instead of selected. */

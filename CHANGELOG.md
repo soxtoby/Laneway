@@ -23,6 +23,7 @@
 - Fetching in the background now brings an open column's Base, such as the Primary Branch, and the column's own branch up to date with their remotes. A checked-out branch moves only when its worktree has no Working Changes, and its files come along. Branches in the middle of an open stack wait for Pull latest, and the branches above a Base aren't restacked onto it until you Pull latest or Restack.
 - Pull latest no longer moves a branch onto a Primary Branch that has moved on, published or not: it brings in the branch's upstream commits, and the Base's heading in the column offers Restack for the rest. Pull latest no longer lights up just because a branch is behind the Primary Branch. `lane pull --restack` still does both.
 - Repository icons stay in the same place when the repository sidebar expands or collapses, and the sidebar no longer has a "Repositories" heading.
+- When the collapsed repository sidebar has more repositories than fit, it shows a thin scroll indicator at its edge instead of a full scrollbar, so the icons stay centred.
 - **Group by file kind** no longer puts everything in `build/` and `out/` folders under Generated, since files committed there are usually build scripts and resources. Minified files, bundles, and source maps in those folders are still Generated.
 - A diff column closes once it has no files left to show, such as when you commit or discard every change it was showing.
 
