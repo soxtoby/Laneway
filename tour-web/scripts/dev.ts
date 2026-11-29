@@ -4,7 +4,7 @@
 // The repository counts as private, with the App installed: "author" can write to it, "reader" can read it, and
 // "stranger" can't. Readers sign in as --sign-in-as (reader by default), and the tour tool as --publish-as (author
 // by default). Publish to it with
-//   node tour/dist/laneway-tour.mjs publish <tour folder> --to http://localhost:47400
+//   node skills/laneway-tour/laneway-tour.mjs publish <tour folder> --to http://localhost:47400
 // Its pull requests are open at the heads of the stack's branches the repository has as `pr/<number>` refs, if any.
 import { execFileSync } from "node:child_process"
 import { mkdtempSync } from "node:fs"

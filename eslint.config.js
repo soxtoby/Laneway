@@ -11,6 +11,7 @@ export default defineConfig(
         "desktop/dist/**",
         "tour/dist/**",
         "tour-web/dist/**",
+        "skills/laneway-tour/laneway-tour.mjs",
         ".tmp/**",
         "tmp/**",
         "prototype/**",

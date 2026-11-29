@@ -158,7 +158,9 @@ describe("resolveTour", () => {
     test("on a changed file the tour leaves out, asks for it, since All files is every file", () => {
         let sut = resolveRecipes(recipeSource({ otherFiles: [] }))
 
-        expect(sut.problems).toEqual(["#11 changes src/crème.ts, which the tour doesn't show: add it to the code map or to otherFiles"])
+        expect(sut.problems).toEqual([
+            "#11 changes src/crème.ts, which the tour doesn't show as #11's: give it a node, an otherFiles entry, or a document with pr 11",
+        ])
     }, 30000)
 
     test("on a file whose .gitattributes turn its diff off, calls it binary wherever it's read", async () => {

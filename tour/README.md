@@ -2,7 +2,9 @@
 
 A Tour is a guided, explained review of a pull request or a stack of them ([GLOSSARY.md](../GLOSSARY.md), [ADR 0031](../docs/adr/0031-resolve-tours-from-git-into-versioned-data.md)). This workspace holds its format and `laneway-tour`, the command line tool that resolves a tour source into a tour.
 
-`bun run build:tour` bundles the tool into `tour/dist/laneway-tour.mjs`, one file that runs on Node 20 or later with Git and nothing else. A release copies that file into the authoring skill.
+`bun run build:tour` bundles the tool into `skills/laneway-tour/laneway-tour.mjs`, one file that runs on Node 20 or later with Git and nothing else, beside the authoring skill that ships it ([ADR 0036](../docs/adr/0036-ship-the-tour-authoring-skill-from-this-repository.md)). The bundle is committed, and a test fails when it isn't what the source builds, so run it and commit the bundle with any change to `src/`.
+
+An author's agent writes tours with the skill. Install it pinned to the release of the Laneway you read tours in, `npx skills add soxtoby/Laneway@v<version> --skill laneway-tour`: a skill installed from master can write a format version that a released Laneway refuses.
 
 ```sh
 node laneway-tour.mjs build tour-source.json --repo <repository>   # writes tour-source.tour/tour.json and its screens/

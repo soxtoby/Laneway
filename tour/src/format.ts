@@ -21,7 +21,8 @@ let tier = z.enum(["look", "core", "supporting"]).meta({ description: "Look clos
 
 let focusEntry = z.union([
     z.string().min(1).meta({
-        description: 'A line containing this text, after the last one found; "changes" is every changed line, "all" the whole file',
+        description:
+            'The first line containing this text after the line the last such text found, or else in the whole file; "changes" is every changed line, "all" the whole file',
     }),
     z.strictObject({ a: z.string().min(1), n: z.int().positive() }).meta({ description: "`n` lines from the line containing `a`" }),
     z.strictObject({ re: z.string().min(1) }).meta({ description: "Every line matching this regular expression" }),
@@ -130,7 +131,9 @@ export let TourSource = z.strictObject({
     version: z.literal(sourceVersion),
     title: text,
     base: ref.meta({ description: "What the stack is built on, such as origin/main" }),
-    remote: z.string().min(1).optional().meta({ description: "The remote whose web pages files and pull requests link to; origin by default" }),
+    remote: z.string().min(1).optional().meta({
+        description: "The remote whose GitHub pages the tour links its files and pull requests to; origin by default",
+    }),
     stack: z.array(pullRequest).min(1).meta({ description: "The pull requests, from the one on the base up" }),
     overview,
     documents: z.array(document).optional().meta({ description: "Documents shown whole on the overview, such as a decision record" }),

@@ -1,0 +1,2 @@
+# The tour tool's bundle is built, and checked byte for byte against its source, so it keeps LF everywhere.
+skills/laneway-tour/laneway-tour.mjs text eol=lf linguist-generated=true

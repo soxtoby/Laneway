@@ -89,6 +89,8 @@ export async function main(args: string[]) {
     })
     if (!resolved.tour)
         return failed(target, resolved.problems)
+    if (!resolved.tour.repository.url && !values["no-web"])
+        console.error(`${target}: links to no web pages, since its remote isn't on GitHub; --web https://github.com/<owner>/<name> links them`)
     if (command == "check") {
         console.log(`${target}: no problems`)
         return 0

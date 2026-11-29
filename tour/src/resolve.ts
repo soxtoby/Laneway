@@ -365,8 +365,11 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
     // The tour shows every file its pull requests change, so it can be checked against them, and All files is all.
     for (let entry of entries.values()) {
         for (let [path, change] of entry.changes) {
-            if (!change.submodule && !files.has(`${entry.number}:${path}`))
-                problems.push(`#${entry.number} changes ${path}, which the tour doesn't show: add it to the code map or to otherFiles`)
+            if (!change.submodule && !files.has(`${entry.number}:${path}`)) {
+                problems.push(
+                    `#${entry.number} changes ${path}, which the tour doesn't show as #${entry.number}'s: give it a node, an otherFiles entry, or a document with pr ${entry.number}`,
+                )
+            }
         }
     }
 
