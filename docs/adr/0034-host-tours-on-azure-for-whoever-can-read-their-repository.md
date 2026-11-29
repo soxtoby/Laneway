@@ -39,6 +39,7 @@ A tour holds the organization's confidential source code: its pull requests' pat
 - A screenshot shows personal or customer data, or a diff carries a secret: it rests on authors capturing screens on test data and keeping secrets out of commits, as their pull requests already do.
 - A tour GitHub can't check yet, such as one of commits not pushed, shows a change other than its commits': it's marked as not checked, and it lets authors share tours of local code.
 - Whoever can deploy to the app can read its secrets and every tour: they administer the instance.
+- The tour tool keeps an author's GitHub token, and the token that renews it for six months, in their own user settings: publishing then needs no sign-in each time, and the tokens can only read, through the App, what the Git credentials on that machine already reach.
 - A publisher copies another repository's code into a tour's prose or an unchecked tour: anyone who can read code can already copy it elsewhere.
 - A reader keeps a repository's tours for minutes after losing it on GitHub: asking GitHub on every request would make every read wait on it.
 - A tour of a pull request open for long goes once no one has opened it for 30 days: the alternative was holding the App's private key.
