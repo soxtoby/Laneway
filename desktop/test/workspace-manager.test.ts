@@ -349,6 +349,25 @@ describe("Workspace manager", () => {
         await restored.load()
         expect(restored.repositoryOpenDefaultPath()).toBe(parentPath)
     })
+
+    test("remembers the folder the last tour was opened from, or the nearest of its parents still there", async () => {
+        let parentPath = await temporaryDirectory("laneway-workspace-tours-")
+        let tourFolder = resolve(parentPath, "reviews", "recipe.tour")
+        await mkdir(tourFolder, { recursive: true })
+        let statePath = resolve(await temporaryDirectory("laneway-workspace-state-"), "workspace.json")
+        let settingsPath = resolve(await temporaryDirectory("laneway-workspace-settings-"), "settings.json")
+        let manager = new WorkspaceManager(new OpenRepositories(settingsPath), statePath)
+        await manager.load()
+
+        await manager.rememberTourFolder(tourFolder)
+        await manager.update(manager.snapshot())
+
+        let restored = new WorkspaceManager(new OpenRepositories(settingsPath), statePath)
+        await restored.load()
+        expect(await restored.tourOpenDefaultPath()).toBe(tourFolder)
+        await rm(resolve(parentPath, "reviews"), { recursive: true })
+        expect(await restored.tourOpenDefaultPath()).toBe(parentPath)
+    })
 })
 
 async function temporaryDirectory(prefix: string) {

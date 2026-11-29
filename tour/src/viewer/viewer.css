@@ -40,6 +40,12 @@
     flex: 1;
 }
 
+/* Without its own title bar, a tour shows a mismatch with its commits above its panes. */
+.tour-standing-bar:has(.tour-standing) {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--border-color);
+}
+
 /* Top bar: the tour's title, its stack, and where VS Code opens files. */
 /* A tour that couldn't be checked against its commits, or doesn't match them, says so under its title. */
 .tour-standing {
@@ -148,13 +154,6 @@
     white-space: nowrap;
     color: var(--pr);
     background: var(--pr-background);
-
-    &.unchanged {
-        color: var(--text-color-placeholder);
-        background: none;
-        border: 1px dashed var(--text-color-disabled);
-        font-weight: 500;
-    }
 }
 
 .tour-tier {
@@ -219,18 +218,163 @@
     }
 }
 
-/* The three columns: the pages, the page being read, and where the reader is. */
+/* The three panes: the pages, the page being read, and where the reader is, with a divider between neighbours. Their
+   widths come from panes.tsx; these are the defaults it starts from. */
 .tour-layout {
     display: grid;
-    grid-template-columns: 230px minmax(0, 1fr) 430px;
+    grid-template-columns: 230px 5px minmax(0, 1fr) 5px 430px;
     min-height: 0;
+}
+
+/* A pane holds its contents, which scroll, and its strip, which shows in their place while it's too narrow to read. Its
+   maximize button stays in its corner as the contents scroll. */
+.tour-pane {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+
+    > .tour-nav,
+    > .tour-main,
+    > .tour-side {
+        flex: 1 1 auto;
+        min-height: 0;
+    }
+
+    &.nav,
+    &.side {
+        background: var(--gray-50);
+    }
+
+    &.stripped {
+        box-shadow: inset 1px 0 var(--border-color), inset -1px 0 var(--border-color);
+
+        > :not(.tour-strip) {
+            display: none;
+        }
+    }
+}
+
+.tour-pane-button {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 5px;
+    background: none;
+    color: var(--text-color-placeholder);
+    cursor: pointer;
+    outline: none;
+
+    > svg {
+        width: 16px;
+        height: 16px;
+    }
+
+    &[data-hovered] {
+        background: var(--highlight-hover);
+        color: var(--text-color);
+    }
+
+    &[data-focus-visible] {
+        outline: 2px solid var(--focus-ring-color);
+        outline-offset: -2px;
+    }
+}
+
+.tour-pane-maximize {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 6;
+
+    .main > & {
+        right: 18px;
+    }
+}
+
+/* A pane too narrow to read: a button that shows it, then the pages' numbers or the pane's name running down. */
+.tour-strip {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 0;
+    overflow-y: auto;
+}
+
+.tour-strip-name {
+    writing-mode: vertical-rl;
+    min-height: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--text-color-placeholder);
+}
+
+.tour-strip-pages {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+}
+
+.tour-strip-page {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: var(--gray-100);
+    color: var(--text-color);
+    font: 650 11px / 1 var(--font-family);
+    cursor: pointer;
+    outline: none;
+
+    &[data-hovered] {
+        background: var(--highlight-hover);
+    }
+
+    &.on {
+        background: var(--tour-core);
+        color: var(--tour-tier-ink);
+    }
+
+    &[data-focus-visible] {
+        outline: 2px solid var(--focus-ring-color);
+        outline-offset: 1px;
+    }
+}
+
+/* Drags, or arrow keys, resize the pane beside it. */
+.tour-divider {
+    background: linear-gradient(var(--border-color), var(--border-color)) center / 1px 100% no-repeat;
+    cursor: col-resize;
+    outline: none;
+    touch-action: none;
+
+    &:hover {
+        background-color: var(--highlight-hover);
+    }
+
+    &:focus-visible {
+        background-color: var(--focus-ring-color);
+    }
 }
 
 .tour-nav {
     overflow-y: auto;
     padding: 14px 12px 40px;
-    border-right: 1px solid var(--border-color);
-    background: var(--gray-50);
 
     h3 {
         margin: 14px 8px 6px;
@@ -278,12 +422,12 @@
 
     &.look b {
         background: var(--tour-look);
-        color: var(--tour-active-ink);
+        color: var(--tour-tier-ink);
     }
 
     &.overview b {
         background: var(--tour-core);
-        color: var(--tour-active-ink);
+        color: var(--tour-tier-ink);
     }
 
     &.supporting b {
@@ -311,8 +455,6 @@
     gap: 12px;
     align-content: start;
     padding: 14px 14px 20px;
-    border-left: 1px solid var(--border-color);
-    background: var(--gray-50);
     min-width: 0;
 
     h4 {
@@ -333,7 +475,8 @@
     align-items: center;
     gap: 12px;
     margin: -22px -26px 16px;
-    padding: 10px 26px;
+    /* Clear of the page's maximize button. */
+    padding: 10px 48px 10px 26px;
     background: var(--tour-core-background);
     border-bottom: 1px solid var(--border-color);
     font-size: 12.5px;
@@ -379,12 +522,12 @@
 
     &.look {
         background: var(--tour-look);
-        color: var(--tour-active-ink);
+        color: var(--tour-tier-ink);
     }
 
     &.overview {
         background: var(--tour-core);
-        color: var(--tour-active-ink);
+        color: var(--tour-tier-ink);
     }
 
     &.supporting {
@@ -585,89 +728,169 @@
     }
 }
 
+/* A file's heading, the same folded or not: its path, tools, and lines-shown switch, which moves under them whole where
+   they leave it no room. */
 .tour-file-head {
     display: flex;
-    align-items: center;
     flex-wrap: wrap;
-    gap: 10px;
-    padding: 8px 12px;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    box-sizing: border-box;
+    padding: 6px 12px 6px 6px;
     border-bottom: 1px solid var(--border-color);
     background: var(--gray-100);
+
+    .segmented-control {
+        flex: none;
+        margin-left: auto;
+        white-space: nowrap;
+    }
+
+    .collapsed & {
+        border-bottom: none;
+    }
 }
 
-.tour-file-row.react-aria-Button {
+.tour-file-toggle {
+    flex: 0 1 auto;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    justify-content: flex-start;
-    gap: 10px;
-    width: 100%;
-    height: auto;
-    padding: 8px 12px 6px;
-    border-radius: 0;
-    background: var(--gray-50);
-    font-weight: 400;
+    gap: 8px;
+    white-space: nowrap;
+
+    > :not(.tour-file-path) {
+        flex: none;
+    }
+    padding: 4px 6px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--text-color);
+    font: inherit;
     text-align: left;
+    outline: none;
+
+    > svg:first-child {
+        flex: none;
+        width: 12px;
+        height: 12px;
+        color: var(--text-color-placeholder);
+    }
+
+    &:is(button) {
+        cursor: pointer;
+    }
 
     &[data-hovered] {
-        background: var(--gray-100);
+        background: var(--highlight-hover);
+    }
+
+    &[data-focus-visible] {
+        outline: 2px solid var(--focus-ring-color);
+        outline-offset: -2px;
     }
 }
 
-.tour-caret {
-    flex: none;
-    width: 12px;
-    color: var(--text-color-placeholder);
-
-    &.react-aria-Button {
-        height: auto;
-        padding: 0;
-    }
+/* A file's heading and the toolbar above its diff are controls, not text to select. */
+.tour-file-head,
+.tour-file-subbar {
+    cursor: default;
+    user-select: none;
 }
 
-.tour-status {
-    display: grid;
+/* Diff-view's controls draw as Laneway's icon buttons do, wherever the tour shows: the desktop app's own rules don't
+   reach a tour's web page. */
+.tour .icon-button {
+    appearance: none;
+    flex: 0 0 auto;
+    display: inline-grid;
     place-items: center;
+    width: var(--spacing-7);
+    height: var(--spacing-7);
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text-color);
+    outline: none;
+
+    &.small {
+        width: var(--spacing-6);
+        height: var(--spacing-6);
+    }
+
+    > svg {
+        width: var(--spacing-4);
+        height: var(--spacing-4);
+    }
+
+    &[data-hovered] {
+        background: var(--highlight-hover);
+    }
+
+    &[data-pressed] {
+        background: var(--highlight-pressed);
+    }
+
+    /* A toggle that is on, such as a diff that shows its whitespace. */
+    &[data-selected] {
+        color: var(--focus-ring-color);
+        background: var(--selection-background);
+    }
+
+    &[data-focus-visible] {
+        outline: 2px solid var(--focus-ring-color);
+        outline-offset: -2px;
+    }
+}
+
+/* How a file changed, as a checkout column marks it. */
+.tour .file-status {
     flex: none;
-    width: 18px;
-    height: 18px;
-    border-radius: 4px;
-    font-size: 11px;
-    font-weight: 700;
+    width: 16px;
+    height: 16px;
 
-    &.added {
-        background: var(--tour-added-background);
-        color: var(--tour-added);
+    &[data-status="modified"] {
+        color: var(--status-modified);
     }
 
-    &.modified {
-        background: var(--tour-core-background);
-        color: var(--tour-core);
+    &[data-status="added"] {
+        color: var(--status-added);
     }
 
-    &.deleted {
-        background: var(--tour-removed-background);
-        color: var(--tour-removed);
+    &[data-status="deleted"] {
+        color: var(--status-deleted);
     }
 
-    &.unchanged {
-        border: 1px dashed var(--text-color-disabled);
+    &[data-status="unchanged"] {
         color: var(--text-color-placeholder);
     }
 }
 
+.tour-file-unchanged {
+    font-size: 12px;
+    color: var(--text-color-placeholder);
+}
+
+/* A path stays on one line, its folder giving way to its name. */
 .tour-file-path {
+    display: flex;
     min-width: 0;
+    overflow: hidden;
     font-family: var(--font-family-mono);
     font-size: 12.5px;
-    overflow-wrap: anywhere;
 
     b {
+        flex: none;
         font-weight: 650;
     }
 }
 
 .tour-dir {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     color: var(--text-color-placeholder);
 }
 
@@ -679,26 +902,32 @@
     line-height: 1.55;
 
     .collapsed & {
-        padding: 0 16px 12px 44px;
+        border-top: 1px solid var(--border-color);
         border-bottom: none;
-        font-size: 14px;
     }
 }
 
 .tour-file-subbar {
     display: flex;
-    justify-content: space-between;
+    justify-content: flex-end;
     align-items: center;
     flex-wrap: wrap;
     gap: 10px;
-    padding: 6px 12px;
+    padding: 4px 12px;
     border-bottom: 1px solid var(--border-color);
     background: var(--gray-100);
 }
 
+/* A file's tools beside its path, and the diff controls at the end of the toolbar under it, as a diff column has them. */
 .tour-file-tools {
+    flex: none;
     display: flex;
-    gap: 6px;
+    align-items: center;
+    gap: 2px;
+
+    > [aria-disabled="true"] {
+        color: var(--text-color-disabled);
+    }
 
     .tour-btn.react-aria-Button {
         height: auto;
@@ -724,7 +953,8 @@
 
 .tour-gap-show.react-aria-Button {
     height: auto;
-    padding: 0;
+    padding: 1px 8px;
+    border-radius: 5px;
     color: var(--tour-core);
     font-size: 12px;
     font-weight: 400;
@@ -875,8 +1105,8 @@
 
     &.on {
         stroke: var(--tour-active);
-        stroke-width: 2;
-        stroke-dasharray: 5 4;
+        stroke-width: 1.6;
+        stroke-dasharray: 4 2;
         animation: tour-flow 0.7s linear infinite;
     }
 }
@@ -887,8 +1117,13 @@
     &.on {
         fill: var(--tour-active);
     }
+
+    &.here {
+        fill: var(--tour-active);
+    }
 }
 
+/* Two of the moving lines' 6px dash cycles, so each loop ends where the next begins. */
 @keyframes tour-flow {
     to {
         stroke-dashoffset: -12;
@@ -1052,9 +1287,21 @@
 
     &.active {
         stroke: var(--tour-active);
-        stroke-width: 2.2;
-        stroke-dasharray: 7 5;
+        stroke-width: 1.6;
+        stroke-dasharray: 4 2;
         animation: tour-flow 0.7s linear infinite;
+    }
+
+    /* The calls to and from the file being read are heavier, and the step's others recede. */
+    &.here {
+        stroke: var(--tour-active);
+        stroke-width: 2.4;
+        stroke-dasharray: 4 2;
+        animation: tour-flow 0.7s linear infinite;
+    }
+
+    .reading &.active:not(.here) {
+        opacity: 0.55;
     }
 }
 
@@ -1066,7 +1313,6 @@
     overflow: hidden;
     padding: 2px 4px;
     border: 1.5px solid var(--border-color);
-    border-left: 4px solid var(--pr, var(--border-color));
     border-radius: 6px;
     background: var(--gray-50);
     color: var(--text-color);
@@ -1076,14 +1322,48 @@
     cursor: pointer;
     transition: opacity 0.15s, background 0.15s, border-color 0.15s;
 
+    /* In a stack of pull requests, a dot in its corner says which one changes it. */
+    .tour-vnode-pr {
+        position: absolute;
+        top: 4px;
+        left: 4px;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--pr);
+    }
+
+    /* A name takes two lines at most, broken between its words, and ends in an ellipsis past them. */
+    .tour-vnode-name {
+        display: -webkit-box;
+        overflow: hidden;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+    }
+
+    /* A lane's files outside the stop or screen, folded into their count. */
+    &.tour-vmore {
+        border-style: dashed;
+        background: var(--gray-50);
+        color: var(--text-color-placeholder);
+        font-family: var(--font-family);
+        font-size: 12px;
+    }
+
+    /* Unchanged, it takes the pane's own background, hiding the calls that pass behind it. */
     &.tour-pr-none {
         border-style: dashed;
-        border-left-width: 1.5px;
-        background: transparent;
+        background: var(--gray-50);
     }
 
     &.dim {
         opacity: 0.3;
+    }
+
+    /* A file the stop's or screen's files call, or are called by. */
+    &.near {
+        opacity: 0.7;
     }
 
     &.onpath {
@@ -1091,12 +1371,8 @@
     }
 
     &.instop {
-        border-top-width: 2px;
-        border-right-width: 2px;
-        border-bottom-width: 2px;
-        border-top-color: var(--tour-active);
-        border-right-color: var(--tour-active);
-        border-bottom-color: var(--tour-active);
+        border-color: var(--tour-active);
+        box-shadow: inset 0 0 0 0.5px var(--tour-active);
     }
 
     &.hover {
@@ -1131,6 +1407,13 @@
     &.stop {
         border: 2px solid var(--tour-active);
         background: none;
+    }
+
+    /* A pull request, as the dot in its files' corners. */
+    &.dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
     }
 
     &.here {
@@ -1190,38 +1473,6 @@
     display: flex;
     justify-content: flex-end;
     gap: 8px;
-}
-
-/* The pages are in a menu only while the viewer is too narrow to list them. */
-.tour-topbar .tour-pages-menu {
-    display: none;
-}
-
-@container tour (max-width: 1350px) {
-    .tour-layout {
-        grid-template-columns: 200px minmax(0, 1fr) 380px;
-    }
-}
-
-@container tour (max-width: 1100px) {
-    .tour-layout {
-        grid-template-columns: 170px minmax(0, 1fr) 300px;
-    }
-}
-
-@container tour (max-width: 900px) {
-    .tour-layout {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
-    .tour-nav,
-    .tour-side {
-        display: none;
-    }
-
-    .tour-topbar .tour-pages-menu {
-        display: inline-flex;
-    }
 }
 
 @media (prefers-reduced-motion: reduce) {

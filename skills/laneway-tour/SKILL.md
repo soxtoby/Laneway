@@ -47,7 +47,7 @@ Write the source as `tour-source.json` in `laneway-tours/<repository folder's na
 
 8. **Build and verify**: `laneway-tour build <tour-source.json> --repo <repository>` writes the tour to `tour-source.tour/`: `tour.json` and its screenshots. A note that it links to no web pages is fine for a repository not on GitHub. `laneway-tour verify <tour folder> --repo <repository>` checks the tour against its commits. Done when it says the tour matches its commits.
 
-9. **Hand it over.** Tell the user where the tour is, and that **Open tour…** in Laneway's Command Lens opens its `tour.json` beside the branch at the top of its stack.
+9. **Hand it over.** Tell the user where the tour is, and that **Open tour…** in Laneway's Command Lens opens its `tour.json` in a column of its own.
 
 10. **Publish when the user asks**, and only then, as [publish.md](publish.md) says: publishing sends the tour's code and screenshots to a server.
 

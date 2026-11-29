@@ -1,110 +1,173 @@
 import { DiffLines, type DiffLinesHandle } from "@laneway/diff-view/diff-lines"
-import type { FileDiffPage } from "@laneway/shared"
-import { Hint } from "@laneway/ui/controls"
+import { DiffControls, type DiffState } from "@laneway/diff-view/diff-panel"
+import { ImageDiff, imageKey } from "@laneway/diff-view/image-diff"
+import { isImagePath, preferredImageMode } from "@laneway/diff-view/image-files"
+import { MarkdownDiff } from "@laneway/diff-view/markdown-diff"
+import { isMarkdownPath, preferredMarkdownView } from "@laneway/diff-view/markdown-files"
+import type { DiffLayout, FileDiffPage } from "@laneway/shared"
+import { Hint, IconButton } from "@laneway/ui/controls"
+import { ChevronDownIcon, CopyIcon, FileStatusIcon, GitHubIcon, VSCodeIcon } from "@laneway/ui/icons"
 import { Button } from "@laneway/ui/kit/Button"
+import { ChevronRight } from "@laneway/ui/kit/icons"
 import { SegmentedControl, SegmentedControlItem } from "@laneway/ui/kit/SegmentedControl"
-import { type RefObject, useEffect, useRef } from "react"
+import { type MouseEvent, type RefObject, useEffect, useMemo, useRef } from "react"
+import { Button as AriaButton } from "react-aria-components"
 import { type StackKey, stackLabel, type TourExcerpt, type TourFile } from "../format"
 import { patchLines } from "../patch"
 import { scrollTopOf, useTour, useTourValue } from "./tour-context"
 import { type Card, definitions, displayPath, prIndex } from "./tour-data"
+import { markdownReader } from "./tour-diffs"
 
 type Mode = "focus" | "full"
 
 /**
- * A file on a page: its path, pull request, and change, what it does now, its tools, and its diff, focused on the
- * lines that matter or whole. A related file collapses to its path and what changed. Its node on the code map is
- * marked while the pointer is over it.
+ * A file on a page, laid out as a diff column lays out a file: its path and change with its tools beside them, what it
+ * does now, a diff column's diff controls, and its diff, focused on the lines that matter or whole, a changed picture's
+ * versions, or a Markdown document rendered. A file on the code map folds to its heading and what changed, and unfolds
+ * again, from anywhere on its heading but its controls, which stays put either way. Its node on the code map is marked
+ * while the pointer is over it.
  */
 export function FileCard({ card }: { card: Card }) {
     let scope = useTour()
     let { controller, hover } = scope
     let changed = useTourValue(snapshot => snapshot.cards[card.id])
     let target = useTourValue(snapshot => snapshot.target)
-    let { mode, collapsed } = changed ?? { mode: card.mode, collapsed: card.collapsed }
+    let { mode, collapsed, showWhitespace = false, imageMode, markdownView } = changed ?? { mode: card.mode, collapsed: card.collapsed }
+    let { layout, wrapLines } = useTourValue(snapshot => snapshot.diffs)
     let section = useRef<HTMLElement>(null)
     let diff = useRef<DiffLinesHandle>(null)
     let aimed = target?.card == card.id ? target : undefined
-    useReveal(section, diff, aimed, scope.notify)
+    // While another pane fills the viewer the page is hidden, so a file opened from the map waits to come into view.
+    let hidden = useTourValue(snapshot => snapshot.panes.maximized != undefined && snapshot.panes.maximized != "main")
+    useReveal(section, diff, hidden ? undefined : aimed, scope.notify)
     let { file, view } = card
     let focus = view.focus
     // A focused card without lines to focus on shows the whole file, or, for a changed one, offers its whole diff.
     let showing: Mode | "offer" = mode == "focus" && !focus ? (file.patch ? "offer" : "full") : mode
     let enter = () => card.node && hover(card.node)
     let leave = () => card.node && hover(undefined)
-    if (collapsed) {
-        return (
-            <section ref={section} id={card.id} className="tour-file collapsed" data-node={card.node} onPointerEnter={enter} onPointerLeave={leave}>
-                <Button variant="quiet" className="tour-file-row" onPress={() => controller.setCard(card.id, { collapsed: false })}>
-                    <span className="tour-caret" aria-hidden="true">▸</span>
-                    <FileHeading file={file} unchanged="not changed" />
-                </Button>
-                {card.summary && <div className="tour-file-desc">{card.summary}</div>}
-            </section>
-        )
-    }
     let whole = file.patch ? "Full diff" : "Whole file"
+    // A picture compares its versions where the host can read them, and a Markdown document shows rendered where its
+    // versions can be read; neither has lines to focus on.
+    let { readImage } = scope.host
+    let image = isImagePath(file.path)
+    let reader = useMemo(() => isMarkdownPath(file.path) ? markdownReader(scope.host, file) : undefined, [scope.host, file])
+    let rendered = !!reader && (markdownView ?? preferredMarkdownView()) == "rendered"
+    let page = filePage(card)
+    let state: DiffState = { path: file.path, page, loading: false, showWhitespace, imageMode, markdownView }
+    let toggle = () => controller.setCard(card.id, { collapsed: !collapsed })
+    // The heading's room around its controls folds the file too.
+    let headingClicked = (event: MouseEvent) => {
+        if (card.node && event.target instanceof Element && (event.target == event.currentTarget || event.target.classList.contains("tour-spacer")))
+            toggle()
+    }
     return (
-        <section ref={section} id={card.id} className="tour-file" data-node={card.node} onPointerEnter={enter} onPointerLeave={leave}>
-            <div className="tour-file-head">
-                {card.node && (
-                    <Button
-                        variant="quiet"
-                        className="tour-caret"
-                        aria-label={`Collapse ${file.path}`}
-                        onPress={() => controller.setCard(card.id, { collapsed: true })}
-                    >
-                        ▾
-                    </Button>
-                )}
-                <FileHeading file={file} unchanged="affected, not changed" />
+        <section
+            ref={section}
+            id={card.id}
+            className={collapsed ? "tour-file collapsed" : "tour-file"}
+            data-node={card.node}
+            onPointerEnter={enter}
+            onPointerLeave={leave}
+        >
+            <div className="tour-file-head" onClick={headingClicked}>
+                {card.node
+                    ? (
+                        <AriaButton
+                            className="tour-file-toggle"
+                            aria-label={`${collapsed ? "Expand" : "Collapse"} ${file.path}`}
+                            aria-expanded={!collapsed}
+                            onPress={toggle}
+                        >
+                            {collapsed ? <ChevronRight /> : <ChevronDownIcon />}
+                            <FileHeading file={file} />
+                        </AriaButton>
+                    )
+                    : (
+                        <div className="tour-file-toggle">
+                            <FileHeading file={file} />
+                        </div>
+                    )}
+                <FileTools file={file} line={focus?.lines[0] ?? file.hunkLines[0] ?? 1} />
                 <span className="tour-spacer" />
-                <SegmentedControl
-                    aria-label="Lines shown"
-                    selectedKeys={showing == "offer" ? [] : [showing]}
-                    onSelectionChange={keys => {
-                        let chosen = [...keys][0]
-                        if (chosen == "focus" || chosen == "full")
-                            controller.setCard(card.id, { mode: chosen })
-                    }}
-                >
-                    <SegmentedControlItem id="focus" isDisabled={!focus}>Focused</SegmentedControlItem>
-                    <SegmentedControlItem id="full">{whole}</SegmentedControlItem>
-                </SegmentedControl>
+                {!collapsed && !(image && readImage) && !rendered && (
+                    <SegmentedControl
+                        aria-label="Lines shown"
+                        selectedKeys={showing == "offer" ? [] : [showing]}
+                        onSelectionChange={keys => {
+                            let chosen = [...keys][0]
+                            if (chosen == "focus" || chosen == "full")
+                                controller.setCard(card.id, { mode: chosen })
+                        }}
+                    >
+                        <SegmentedControlItem id="focus" isDisabled={!focus}>Focused</SegmentedControlItem>
+                        <SegmentedControlItem id="full">{whole}</SegmentedControlItem>
+                    </SegmentedControl>
+                )}
             </div>
             {card.summary && <div className="tour-file-desc">{card.summary}</div>}
-            <FileTools file={file} line={focus?.lines[0] ?? file.hunkLines[0] ?? 1} />
-            {file.binary
-                ? <div className="tour-empty-diff">A binary file, which has no lines to show.</div>
-                : showing == "offer"
-                ? (
-                    <div className="tour-empty-diff">
-                        Generated or not worth reading line by line.{" "}
-                        <Button variant="secondary" onPress={() => controller.setCard(card.id, { mode: "full" })}>Show full diff</Button>
-                    </div>
-                )
-                : <TourDiff diff={diff} card={card} mode={showing} showFull={() => controller.setCard(card.id, { mode: "full" })} />}
+            {!collapsed && (
+                <>
+                    {/* A picture its host can't read has nothing to compare, so no controls. */}
+                    {!(image && !readImage) && (
+                        <div className="tour-file-subbar">
+                            <DiffControls columnId="tour" id={card.id} diff={state} controller={scope.diffs} renders={!!reader} />
+                        </div>
+                    )}
+                    {image && readImage
+                        ? (
+                            <ImageDiff
+                                key={imageKey(page)}
+                                page={page}
+                                mode={imageMode ?? preferredImageMode()}
+                                read={(_page, signal, fetchLfs) => readImage(file, signal, fetchLfs)}
+                            />
+                        )
+                        : rendered && reader
+                        ? <MarkdownDiff page={page} layout={layout} reader={reader} />
+                        : file.binary
+                        ? <div className="tour-empty-diff">A binary file, which has no lines to show.</div>
+                        : showing == "offer"
+                        ? (
+                            <div className="tour-empty-diff">
+                                Generated or not worth reading line by line.{" "}
+                                <Button variant="secondary" onPress={() => controller.setCard(card.id, { mode: "full" })}>Show full diff</Button>
+                            </div>
+                        )
+                        : (
+                            <TourDiff
+                                diff={diff}
+                                card={card}
+                                mode={showing}
+                                display={{ layout, wrapLines, showWhitespace }}
+                                showFull={() => controller.setCard(card.id, { mode: "full" })}
+                            />
+                        )}
+                </>
+            )}
         </section>
     )
 }
 
-/** A file's status, path, pull request, and how many lines it adds and removes. */
-function FileHeading({ file, unchanged }: { file: TourFile; unchanged: string }) {
+/**
+ * A file's status, as a checkout column shows it, its path, and how many lines it adds and removes; in a stack, the
+ * pull request that changes it too.
+ */
+function FileHeading({ file }: { file: TourFile }) {
     let { controller } = useTour()
     let tour = controller.tour
     let path = displayPath(tour, file.path)
     let folder = path.split("/").slice(0, -1).join("/")
-    let letter = { added: "A", modified: "M", deleted: "D", unchanged: "·" }[file.status]
     return (
         <>
-            <Hint text={file.status}>
-                <span className={`tour-status ${file.status}`}>{letter}</span>
-            </Hint>
+            <FileStatusIcon status={file.status} />
             <span className="tour-file-path">
                 {folder && <span className="tour-dir">{folder}/</span>}
                 <b>{path.split("/").at(-1)}</b>
             </span>
-            {file.pr != undefined ? <PullRequestChip pr={file.pr} /> : <span className="tour-pr unchanged">{unchanged}</span>}
+            {file.pr == undefined
+                ? <span className="tour-file-unchanged">not changed</span>
+                : tour.stack.length > 1 && <PullRequestChip pr={file.pr} />}
             {file.stat && <Stat {...file.stat} />}
         </>
     )
@@ -125,52 +188,57 @@ export function Stat({ added, removed }: { added: number; removed: number }) {
     )
 }
 
-/** Opening the file in VS Code from the reader's checkout, copying its path, and its page on GitHub. */
+/**
+ * A file's tools beside its path, as a diff column has its script button there: its host's, or opening it in VS Code
+ * from the reader's checkout and copying its path; then its page on GitHub.
+ */
 function FileTools({ file, line }: { file: TourFile; line: number }) {
     let { host, notify } = useTour()
     let root = useTourValue(snapshot => snapshot.localRoot)
     let vscode = root && `vscode://file/${root.replaceAll("\\", "/").replace(/\/$/, "")}/${file.path}:${line}`
     return (
-        <div className="tour-file-subbar">
-            <span />
-            <span className="tour-file-tools">
-                {host.fileTools ? host.fileTools(file, line) : vscode
-                    ? (
-                        <Hint text={`Open in VS Code from ${root}`}>
-                            <a className="tour-btn" href={vscode}>VS Code</a>
-                        </Hint>
-                    )
-                    : (
-                        <Hint text="Choose your checkout's folder in the top bar to open files in VS Code">
-                            <span className="tour-btn" aria-disabled="true">VS Code</span>
-                        </Hint>
-                    )}
-                {!host.fileTools && (
-                    <Button
-                        variant="secondary"
-                        className="tour-btn"
-                        onPress={() =>
-                            void navigator.clipboard.writeText(file.path).then(() => notify(`Copied ${file.path}`), () => notify("Couldn't copy the path"))}
-                    >
-                        Copy path
-                    </Button>
-                )}
-                {file.url && (
-                    <Hint text={`Open on GitHub at ${file.sha.slice(0, 7)}`}>
-                        <a
-                            className="tour-btn"
-                            href={file.url}
-                            onClick={event => {
-                                event.preventDefault()
-                                host.openLink(file.url!)
-                            }}
-                        >
-                            GitHub ↗
+        <span className="tour-file-tools">
+            {host.fileTools ? host.fileTools(file, line) : vscode
+                ? (
+                    <Hint text={`Open in VS Code from ${root}`}>
+                        <a className="icon-button small" href={vscode} aria-label="Open in VS Code">
+                            <VSCodeIcon />
                         </a>
                     </Hint>
+                )
+                : (
+                    <Hint text="Choose your checkout's folder in the top bar to open files in VS Code">
+                        <span className="icon-button small" aria-disabled="true">
+                            <VSCodeIcon />
+                        </span>
+                    </Hint>
                 )}
-            </span>
-        </div>
+            {!host.fileTools && (
+                <IconButton
+                    small
+                    label="Copy path"
+                    onPress={() =>
+                        void navigator.clipboard.writeText(file.path).then(() => notify(`Copied ${file.path}`), () => notify("Couldn't copy the path"))}
+                >
+                    <CopyIcon />
+                </IconButton>
+            )}
+            {file.url && (
+                <Hint text={`Open on GitHub at ${file.sha.slice(0, 7)}`}>
+                    <a
+                        className="icon-button small"
+                        href={file.url}
+                        aria-label="Open on GitHub"
+                        onClick={event => {
+                            event.preventDefault()
+                            host.openLink(file.url!)
+                        }}
+                    >
+                        <GitHubIcon />
+                    </a>
+                </Hint>
+            )}
+        </span>
     )
 }
 
@@ -216,8 +284,20 @@ function useReveal(
 let noLines: number[] = []
 let selectNothing = () => {}
 
+interface Display {
+    layout: DiffLayout
+    wrapLines: boolean
+    showWhitespace: boolean
+}
+
 /** A card's diff: its focused lines with what each gap hides, or its whole diff with the focused lines marked. */
-function TourDiff({ diff, card, mode, showFull }: { diff: RefObject<DiffLinesHandle | null>; card: Card; mode: Mode; showFull(): void }) {
+function TourDiff({ diff, card, mode, display, showFull }: {
+    diff: RefObject<DiffLinesHandle | null>
+    card: Card
+    mode: Mode
+    display: Display
+    showFull(): void
+}) {
     let scope = useTour()
     let { controller, host } = scope
     let { file, view } = card
@@ -235,9 +315,9 @@ function TourDiff({ diff, card, mode, showFull }: { diff: RefObject<DiffLinesHan
                 <DiffLines
                     ref={diff}
                     page={page}
-                    layout="unified"
-                    wrap
-                    showWhitespace={false}
+                    layout={display.layout}
+                    wrap={display.wrapLines}
+                    showWhitespace={display.showWhitespace}
                     selected={noLines}
                     select={selectNothing}
                     separators="plain"
@@ -252,9 +332,9 @@ function TourDiff({ diff, card, mode, showFull }: { diff: RefObject<DiffLinesHan
             <DiffLines
                 ref={diff}
                 page={page}
-                layout="unified"
-                wrap
-                showWhitespace={false}
+                layout={display.layout}
+                wrap={display.wrapLines}
+                showWhitespace={display.showWhitespace}
                 selected={noLines}
                 select={selectNothing}
                 {
@@ -281,13 +361,19 @@ function GapRow({ gap, file, showFull }: { gap: Pick<TourExcerpt["lead"], "hidde
     )
 }
 
-// A diff draws its lines again for another page object, so each card's pages are made once.
-let pages = new WeakMap<Card, Partial<Record<Mode, FileDiffPage>>>()
+// A diff draws its lines again for another page object, so each card's pages are made once, and its lines only when
+// they show: a picture, a rendered document, and the controls need only the file.
+let pages = new WeakMap<Card, Partial<Record<Mode | "file", FileDiffPage>>>()
 
-function diffPage(card: Card, mode: Mode): FileDiffPage {
+function cardPages(card: Card) {
     let made = pages.get(card) ?? {}
     pages.set(card, made)
-    return made[mode] ??= {
+    return made
+}
+
+/** A card's file as diff-view's controls, pictures, and documents take it, without its lines. */
+function filePage(card: Card): FileDiffPage {
+    return cardPages(card).file ??= {
         source: { kind: "commit", objectId: card.file.sha },
         file: {
             path: card.file.path,
@@ -299,10 +385,18 @@ function diffPage(card: Card, mode: Mode): FileDiffPage {
             conflicted: false,
         },
         view: "combined",
-        version: `${card.view.file}:${mode}`,
-        lines: patchLines(mode == "focus" && card.view.focus ? card.view.focus.patch : card.file.patch ?? wholeFile(card.file.contents ?? "")),
+        version: card.view.file,
+        lines: [],
         summary: [],
         selectable: false,
+    }
+}
+
+function diffPage(card: Card, mode: Mode): FileDiffPage {
+    return cardPages(card)[mode] ??= {
+        ...filePage(card),
+        version: `${card.view.file}:${mode}`,
+        lines: patchLines(mode == "focus" && card.view.focus ? card.view.focus.patch : card.file.patch ?? wholeFile(card.file.contents ?? "")),
     }
 }
 

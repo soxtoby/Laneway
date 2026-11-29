@@ -1,3 +1,6 @@
+import type { ImageDiffMode } from "@laneway/diff-view/image-files"
+import type { MarkdownView } from "@laneway/diff-view/markdown-files"
+import type { DiffLayout } from "@laneway/shared"
 import type { Tour } from "../format"
 import { allFileCards, type Card, type Definition, definitions, type Page, pageShowing, shows, stopCards, tourPages } from "./tour-data"
 
@@ -11,9 +14,37 @@ export interface ScreenState {
     trail: string[]
 }
 
+/** The viewer's three panes: the pages, the page being read, and where the reader is in the app and the code. */
+export type TourPane = "nav" | "main" | "side"
+
+/** The panes beside the page, by the width the reader gave them, 0 when collapsed to their strip. */
+export interface PaneWidths {
+    nav: number
+    side: number
+    /** The pane that fills the viewer, the others showing as their strips. */
+    maximized?: TourPane
+    /** The side pane the reader last sized, which keeps its width while the other gives way to the page. */
+    kept?: "nav" | "side"
+}
+
+export let defaultPaneWidths = { nav: 230, side: 430 } as const
+/** The narrowest each pane shows its contents at; dragged narrower, a side pane collapses to its strip. */
+export let minimumPaneWidths = { nav: 150, main: 420, side: 240 } as const
+
 export interface CardState {
     mode: "focus" | "full"
     collapsed: boolean
+    showWhitespace?: boolean
+    /** How a changed picture compares, once the reader chooses; the session's preferred mode until then. */
+    imageMode?: ImageDiffMode
+    /** Whether a Markdown document shows as its source or rendered, once the reader chooses. */
+    markdownView?: MarkdownView
+}
+
+/** How every diff in the tour shows, as a diff column's do: unified or side by side, and whether lines wrap. */
+export interface DiffDisplay {
+    layout: DiffLayout
+    wrapLines: boolean
 }
 
 export interface TourSnapshot {
@@ -33,6 +64,8 @@ export interface TourSnapshot {
     showHotspots: boolean
     /** The folder of the reader's checkout, where VS Code links open files. */
     localRoot?: string
+    panes: PaneWidths
+    diffs: DiffDisplay
 }
 
 /** Where a reader's preferences are kept between visits, if anywhere. */
@@ -62,6 +95,13 @@ export interface TourController {
     trailTo(index: number): void
     setShowHotspots(shown: boolean): void
     setLocalRoot(root: string): void
+    /** Gives a pane beside the page a width, collapsing it to its strip when that's narrower than it shows contents at. */
+    resizePane(pane: "nav" | "side", width: number): void
+    /** Lets a pane fill the viewer, or, when it does, returns the panes to their widths. */
+    toggleMaximizedPane(pane: TourPane): void
+    restorePanes(): void
+    setDiffLayout(layout: DiffLayout): void
+    toggleWrapLines(): void
 }
 
 export function createTourController(tour: Tour, preferences: Preferences, notify: (message: string) => void): TourController {
@@ -75,6 +115,14 @@ export function createTourController(tour: Tour, preferences: Preferences, notif
         cards: {},
         showHotspots: preferences.get("showHotspots") != "false",
         ...optional("localRoot", preferences.get("localRoot")),
+        panes: { nav: paneWidth("nav"), side: paneWidth("side") },
+        diffs: { layout: preferences.get("diffLayout") == "split" ? "split" : "unified", wrapLines: preferences.get("wrapLines") != "false" },
+    }
+
+    // The reader's widths stay for every tour they read here.
+    function paneWidth(pane: "nav" | "side") {
+        let saved = Number(preferences.get(`${pane}Width`) ?? Number.NaN)
+        return Number.isFinite(saved) && saved >= 0 ? saved : defaultPaneWidths[pane]
     }
 
     function publish(next: Partial<TourSnapshot>) {
@@ -202,6 +250,26 @@ export function createTourController(tour: Tour, preferences: Preferences, notif
         setLocalRoot(root) {
             preferences.set("localRoot", root)
             publish({ localRoot: root })
+        },
+        resizePane(pane, width) {
+            let next = width < minimumPaneWidths[pane] ? 0 : Math.round(width)
+            preferences.set(`${pane}Width`, String(next))
+            publish({ panes: { ...state.panes, [pane]: next, maximized: undefined, kept: pane } })
+        },
+        toggleMaximizedPane(pane) {
+            publish({ panes: { ...state.panes, maximized: state.panes.maximized == pane ? undefined : pane } })
+        },
+        restorePanes() {
+            if (state.panes.maximized)
+                publish({ panes: { ...state.panes, maximized: undefined } })
+        },
+        setDiffLayout(layout) {
+            preferences.set("diffLayout", layout)
+            publish({ diffs: { ...state.diffs, layout } })
+        },
+        toggleWrapLines() {
+            preferences.set("wrapLines", String(!state.diffs.wrapLines))
+            publish({ diffs: { ...state.diffs, wrapLines: !state.diffs.wrapLines } })
         },
     }
 }

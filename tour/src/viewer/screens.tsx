@@ -141,10 +141,19 @@ export function AppFlow({ inStop }: { inStop: string[] }) {
             <div className="tour-mini" style={{ width, height }}>
                 <svg className="tour-edges" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
                     <defs>
-                        <marker id={marker} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                        <marker id={marker} viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="7" markerHeight="7" orient="auto">
                             <path className="tour-arrow" d="M0,0 L10,5 L0,10 z" />
                         </marker>
-                        <marker id={`${marker}-on`} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+                        <marker
+                            id={`${marker}-on`}
+                            viewBox="0 0 10 10"
+                            refX="9"
+                            refY="5"
+                            markerUnits="userSpaceOnUse"
+                            markerWidth="7"
+                            markerHeight="7"
+                            orient="auto"
+                        >
                             <path className="tour-arrow on" d="M0,0 L10,5 L0,10 z" />
                         </marker>
                     </defs>

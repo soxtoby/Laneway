@@ -12,7 +12,6 @@ import { createDiffSession, type FileDiffState } from "./inspection-diff-session
 import { errorMessage, type Notice } from "./notice"
 import { sharedSnapshot } from "./shared-snapshot"
 import { createStore, type RepositoryStore } from "./store"
-import { tourColumnWidth, type TourSession } from "./tours"
 
 type Api = Window["laneway"]
 
@@ -149,18 +148,8 @@ export interface CommitDiffView extends HostedView {
     loading: boolean
 }
 
-/** A tour of a stack, beside the Workspace Column of the branch its top pull request proposes. */
-export interface TourColumnView {
-    kind: "tour"
-    /** The auxiliary column's ID. */
-    id: string
-    sourceId: string
-    width: number
-    session: TourSession
-}
-
 /** A column opened beside a Workspace Column; it closes with that column and isn't kept across restarts. */
-export type AuxiliaryView = DiffColumnView | FileHistoryView | CommitDiffView | TourColumnView
+export type AuxiliaryView = DiffColumnView | FileHistoryView | CommitDiffView
 
 /** The File History or Commit Diff column among `views` whose files and diffs live in the column state `hostId`. */
 export function hostedView(views: AuxiliaryView[], hostId: string) {
@@ -245,8 +234,6 @@ export interface Inspection extends RepositoryStore<InspectionSnapshot> {
      * column, or a diff column. A history already open there for the same file takes focus instead.
      */
     openHistory(fromId: string, source: FileHistorySource, path: string): void
-    /** Opens a tour beside a Workspace Column on screen; closing the Tour Column ends the tour's session. */
-    openTour(columnId: string, session: TourSession): void
     /** Unfolds a history entry to its file's diff, or its worktree's Working Changes without `objectId`, or folds it. */
     toggleHistoryEntry(id: string, objectId?: string): void
     /** Reads a history again after it failed, or its next page. */
@@ -378,12 +365,7 @@ interface CommitColumnState {
     host: ColumnState
 }
 
-interface TourColumnState {
-    kind: "tour"
-    session: TourSession
-}
-
-type AuxiliaryValue = DiffColumnState | HistoryColumnState | CommitColumnState | TourColumnState
+type AuxiliaryValue = DiffColumnState | HistoryColumnState | CommitColumnState
 
 interface InspectionOptions {
     api: Api
@@ -500,8 +482,6 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
                 entireFiles: value.entireFiles,
             }
         }
-        if (value.kind == "tour")
-            return { kind: "tour", ...placed, session: value.session }
         let { host } = value
         let composable = value.kind == "history"
             ? value.history.error ? [] : value.history.page?.entries.filter(entry => entry.composable).map(entry => entry.objectId) ?? []
@@ -559,20 +539,6 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
         let primary = graph?.branches.find(branch => branch.primary)
         let branch = graph?.branches.find(candidate => candidate.id == root?.branchId)
         return branch && !branch.remoteOnly && primary ? { tip: branch.tip, primaryTip: primary.tip } : undefined
-    }
-
-    // The same tour opened again beside the same column shows the one already open.
-    function attachTour(state: ColumnState, session: TourSession) {
-        let { tour } = session
-        let identity = JSON.stringify(["tour", tour.title, tour.base.sha, tour.stack.map(pr => pr.head.sha)])
-        let created = false
-        let node = auxiliaryFor(state.repositoryId).open(state.id, identity, () => {
-            created = true
-            return { value: { kind: "tour", session }, dispose: () => session.dispose() }
-        }, tourColumnWidth)
-        if (!created)
-            session.dispose()
-        focusAuxiliary(node.id)
     }
 
     // Each repository keeps its own auxiliary columns, rooted at its Workspace Columns.
@@ -1288,14 +1254,6 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
             column.entireFiles = !column.entireFiles
             for (let diff of Object.values(column.owner.diffs))
                 rereadDiff(column.owner, diff)
-            publish()
-        },
-
-        openTour(columnId, session) {
-            let state = activeId == session.repositoryId ? columnState(columnId) : undefined
-            if (!state)
-                return session.dispose()
-            attachTour(state, session)
             publish()
         },
 

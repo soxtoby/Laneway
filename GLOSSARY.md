@@ -254,7 +254,7 @@ One part of a Tour's change, grouped as Look closely, Core, or Supporting: why i
 _Avoid_: Step, section, chapter
 
 **Tour Column**:
-A transient auxiliary column showing a Tour beside the Workspace Column of the branch that holds its top pull request, opening that column if needed. It opens only from **Open tour…** in the Command Lens, maximizes as a diff column does, and closes when Laneway restarts. Each pull request whose branch has moved on or been rewritten since the Tour says so, with a comparison from the Tour's head to the branch; a Tour no branch here holds the top of doesn't open.
+A transient column showing a Tour, tied to no Workspace Column: it opens after the column of its branch, when one is open, else after every column, with a tab among the columns'. It opens only from **Open tour…** in the Command Lens, which starts where the last Tour was chosen, maximizes to fill the row's view, and closes when Laneway restarts or its repository closes. Its header carries the Tour's title and stack. Its pages, the page being read, and where the reader is each resize and narrow to a strip; the page and where the reader is can fill the Tour, and the pages collapse. Its diffs take a diff column's controls, pictures and rendered Markdown included. Each pull request says whether its branch here has moved on, been rewritten, or isn't here since the Tour, with a comparison from the Tour's head to a branch that holds it.
 _Avoid_: Tour panel, Tour Workspace Column
 
 **Ticket Link**:

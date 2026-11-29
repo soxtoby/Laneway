@@ -1,4 +1,4 @@
-import { createReactComponent, IconAdjustmentsHorizontal, IconAlertOctagon, IconAlertTriangle, IconArchive, IconArrowBackUp, IconArrowBarToDown, IconArrowBarToUp, IconArrowBarToUpDashed, IconArrowForwardUp, IconArrowRight, IconArrowsDiagonal, IconArrowsDiagonalMinimize2, IconArrowsExchange, IconArrowUp, IconBulb, IconCheck, IconChevronDown, IconChevronsLeft, IconChevronsRight, IconCircleArrowUp, IconCopy, IconDots, IconExternalLink, IconFileDiff, IconFlame, IconFolder, IconFolderOpen, IconGitBranch, IconGitCompare, IconGitMerge, IconInfoCircle, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconLetterT, IconListTree, IconMarkdown, IconMessageReport, IconMinus, IconMoodSmile, IconMoon, IconPencil, IconPencilPlus, IconPhoto, IconPhotoOff, IconPhotoPlus, IconPlus, IconRefresh, IconRefreshAlert, IconSearch, IconSelector, IconSettings, IconSun, IconTag, IconTextWrap, IconX } from "@tabler/icons-react"
+import { createReactComponent, IconAdjustmentsHorizontal, IconAlertOctagon, IconAlertTriangle, IconArchive, IconArrowBackUp, IconArrowBarToDown, IconArrowBarToUp, IconArrowBarToUpDashed, IconArrowForwardUp, IconArrowRight, IconArrowsDiagonal, IconArrowsDiagonalMinimize2, IconArrowsExchange, IconArrowUp, IconBrandGithub, IconBrandVscode, IconBulb, IconCheck, IconChevronDown, IconChevronsLeft, IconChevronsRight, IconCircleArrowUp, IconCopy, IconDots, IconExternalLink, IconFile, IconFileDiff, IconFlame, IconFolder, IconFolderOpen, IconGitBranch, IconGitCompare, IconGitMerge, IconInfoCircle, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconLetterT, IconListTree, IconMarkdown, IconMessageReport, IconMinus, IconMoodSmile, IconMoon, IconPencil, IconPencilPlus, IconPhoto, IconPhotoOff, IconPhotoPlus, IconPlus, IconRefresh, IconRefreshAlert, IconRoute, IconSearch, IconSelector, IconSettings, IconSun, IconTag, IconTextWrap, IconX } from "@tabler/icons-react"
 import { createElement, type ReactNode } from "react"
 import { type CatalogNode, collapseAllNode, customIconPaths, forcePublishNode } from "./icon-nodes"
 import { tablerIcon } from "./kit/icons"
@@ -17,6 +17,9 @@ export let FolderIcon = tablerIcon(IconFolder)
 export let OpenFolderIcon = tablerIcon(IconFolderOpen)
 export let BranchIcon = tablerIcon(IconGitBranch)
 export let TreeIcon = tablerIcon(IconListTree)
+export let TourIcon = tablerIcon(IconRoute)
+export let GitHubIcon = tablerIcon(IconBrandGithub)
+export let VSCodeIcon = tablerIcon(IconBrandVscode)
 export let MaximizeIcon = tablerIcon(IconArrowsDiagonal)
 export let DeletedIcon = tablerIcon(IconMinus)
 export let MoonIcon = tablerIcon(IconMoon)
@@ -88,6 +91,7 @@ let statusIcons: Record<string, typeof AddIcon> = {
     renamed: tablerIcon(IconArrowRight),
     copied: CopyIcon,
     conflicted: WarningIcon,
+    unchanged: tablerIcon(IconFile),
 }
 
 /** How a file changed, as an icon named for its Git status. */

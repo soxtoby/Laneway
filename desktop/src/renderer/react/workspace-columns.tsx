@@ -1,12 +1,12 @@
 import type { BranchGraph, FileListView, WorktreeRecovery, WorktreeRequest } from "@laneway/shared"
 import { Hint, IconButton } from "@laneway/ui/controls"
-import { BranchIcon, ChevronDownIcon, CloseIcon, CollapseColumnIcon, CompareIcon, ExpandColumnIcon, FolderIcon, MaximizeIcon, OpenColumnIcon, RestoreIcon, SearchIcon, SwapIcon, WarningIcon } from "@laneway/ui/icons"
+import { BranchIcon, ChevronDownIcon, CloseIcon, CollapseColumnIcon, CompareIcon, ExpandColumnIcon, FolderIcon, MaximizeIcon, OpenColumnIcon, RestoreIcon, SearchIcon, SwapIcon, TourIcon, WarningIcon } from "@laneway/ui/icons"
 import { Button } from "@laneway/ui/kit/Button"
 import { Menu, MenuItem, MenuTrigger, Text } from "@laneway/ui/kit/Menu"
 import { Tab, TabList, Tabs } from "@laneway/ui/kit/Tabs"
 import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import clsx from "clsx"
-import { type DragEvent, type KeyboardEvent, memo, type MouseEvent, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react"
+import { type DragEvent, type KeyboardEvent, memo, type MouseEvent, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { Button as AriaButton, ToggleButton, useDrop } from "react-aria-components"
 import type { AppController } from "./app-controller"
 import { defaultAuxiliaryColumnWidth } from "./auxiliary-columns"
@@ -24,7 +24,7 @@ import { type AuxiliaryView, type CommitDiffView, type FileHistoryView, hostedVi
 import { type Publish, publishBranches } from "./publish"
 import { ScriptButton } from "./script-button"
 import { TourColumn } from "./tour-column"
-import { minimumTourColumnWidth, tourColumnWidth } from "./tours"
+import { minimumTourColumnWidth, rowOrder, type TourColumnView, tourColumnWidth, tourRoot, type Tours, type ToursSnapshot } from "./tours"
 import { useRepositorySnapshot, useSnapshot } from "./use-snapshot"
 import { FileListViewMenu } from "./working-changes"
 import { workspaceGraph } from "./worktree-columns"
@@ -38,14 +38,17 @@ let pollInterval = 5_000
  * controllers, so the app's snapshot, which changes with each Workspace State update such as a repository's new icon,
  * doesn't re-render every row. `snapshot` is the repository's own, which stays put while another repository shows.
  */
-export const WorkspaceColumns = memo(function WorkspaceColumns({ controller, repositoryId, snapshot, fileListView }: {
+export const WorkspaceColumns = memo(function WorkspaceColumns({ controller, repositoryId, mainWorktree, snapshot, fileListView }: {
     controller: AppController
     repositoryId: string
+    /** Where a tour's File Scripts run when none of its branches is checked out. */
+    mainWorktree: string
     snapshot: ColumnsSnapshot
     fileListView: FileListView
 }) {
-    let { columns, inspection } = controller
+    let { columns, inspection, tours } = controller
     let current = useRepositorySnapshot(inspection, repositoryId)
+    let opened = useSyncExternalStore(tours.subscribe, () => tours.snapshotFor(repositoryId))
     let dragging = useRef<{ id: string; dropped: boolean }>(undefined)
     let graph = useMemo(() => snapshot.graph && workspaceGraph(snapshot.graph), [snapshot.graph])
     useRefreshes(columns)
@@ -54,6 +57,7 @@ export const WorkspaceColumns = memo(function WorkspaceColumns({ controller, rep
     useMaximized(repositoryId, snapshot.maximizedId)
     useAuxiliaryFocus(repositoryId, current?.focused)
     useAuxiliaryFocus(repositoryId, current?.revealed, false)
+    useTourFocus(repositoryId, opened)
     usePublishReviews(controller.publish, snapshot, graph, current)
 
     // Escape restores a maximized column's width.
@@ -78,7 +82,7 @@ export const WorkspaceColumns = memo(function WorkspaceColumns({ controller, rep
             </section>
         )
     }
-    if (snapshot.columns.length == 0) {
+    if (snapshot.columns.length == 0 && opened.columns.length == 0) {
         return (
             <section className="columns-message">
                 <strong>Open a branch</strong>
@@ -121,13 +125,26 @@ export const WorkspaceColumns = memo(function WorkspaceColumns({ controller, rep
     }
     return (
         <section className="column-row" data-repository-id={repositoryId} onDragEnterCapture={rowDrag} onDragOverCapture={rowDrag} onDropCapture={rowDrop}>
-            {snapshot.columns.map(column => {
+            {rowOrder(snapshot.columns, opened.columns).map(item => {
+                if (item.kind == "tour") {
+                    let { view } = item
+                    return (
+                        <TourGroup
+                            key={view.id}
+                            view={view}
+                            root={tourRoot(view.session, snapshot.graph, mainWorktree)}
+                            controller={controller}
+                            maximized={opened.maximizedId == view.id}
+                        />
+                    )
+                }
+                let { column } = item
                 // A collapsed column hides its auxiliary columns, and a column without its files has none to show.
                 let auxiliary = column.collapsed || column.kind == "recovery" || column.worktree?.missing ? [] : current?.auxiliary[column.id] ?? []
                 let attached = auxiliary.length > 0
-                // Only a column showing a diff or Tour Column maximizes, sharing the row's view with its auxiliary
-                // columns at its own width.
-                let maximizable = auxiliary.some(view => view.kind == "diff" || view.kind == "tour")
+                // Only a column showing a diff column maximizes, sharing the row's view with its auxiliary columns at
+                // its own width.
+                let maximizable = auxiliary.some(view => view.kind == "diff")
                 let maximized = maximizable && snapshot.maximizedId == column.id
                 // Every column has its group, so maximizing one changes only its class and nothing in it mounts again.
                 return (
@@ -174,12 +191,8 @@ export const WorkspaceColumns = memo(function WorkspaceColumns({ controller, rep
                                         key={`${view.id}:divider`}
                                         label="Resize auxiliary column"
                                         width={view.width}
-                                        minimum={view.kind == "diff"
-                                            ? minimumDiffColumnWidth
-                                            : view.kind == "tour"
-                                            ? minimumTourColumnWidth
-                                            : minimumColumnWidth}
-                                        defaultWidth={view.kind == "tour" ? tourColumnWidth : defaultAuxiliaryColumnWidth}
+                                        minimum={view.kind == "diff" ? minimumDiffColumnWidth : minimumColumnWidth}
+                                        defaultWidth={defaultAuxiliaryColumnWidth}
                                         attached={!last}
                                         onResize={width => controller.inspection.resizeAuxiliary(view.id, width)}
                                     />
@@ -192,6 +205,24 @@ export const WorkspaceColumns = memo(function WorkspaceColumns({ controller, rep
         </section>
     )
 })
+
+/** A Tour Column with the divider that resizes it; maximized, it fills the row's view. */
+function TourGroup({ view, root, controller, maximized }: { view: TourColumnView; root: string; controller: AppController; maximized: boolean }) {
+    return (
+        <div className={clsx("column-group tour-group", maximized && "maximized")}>
+            <TourColumn view={view} root={root} controller={controller} maximized={maximized} />
+            {!maximized && (
+                <ColumnDivider
+                    label="Resize tour column"
+                    width={view.width}
+                    minimum={minimumTourColumnWidth}
+                    defaultWidth={tourColumnWidth}
+                    onResize={width => controller.tours.resize(view.id, width)}
+                />
+            )}
+        </div>
+    )
+}
 
 interface HeaderDrag {
     start(column: ColumnView, event: DragEvent): void
@@ -301,7 +332,10 @@ function ColumnFrame({ column, snapshot, inspected, graph, controller, fileListV
             aria-label={column.name}
             tabIndex={-1}
             style={column.collapsed ? undefined : { width: column.width }}
-            onFocus={() => columns.focus(column.id)}
+            onFocus={() => {
+                columns.focus(column.id)
+                controller.tours.deselect(snapshot.repositoryId!)
+            }}
             onKeyDown={keyDown}
             onKeyDownCapture={event => filterable && navigationKeyDown(event, files?.diffColumn != undefined)}
         >
@@ -481,16 +515,24 @@ export function ColumnKind({ column, plain }: { column: ColumnView; plain?: bool
 }
 
 /**
- * The header's tabs: one per open column, the focused one selected; choosing one brings its column into view. Tabs
- * that don't fit scroll, with the wheel or to the focused one, and a menu beside them lists every column.
+ * The header's tabs: one per open column, Tour Columns among them in the row's order, the focused one selected;
+ * choosing one brings its column into view. Tabs that don't fit scroll, with the wheel or to the focused one, and a
+ * menu beside them lists every column.
  */
-export function ColumnTabs({ columns }: { columns: BranchWorkspace }) {
+export function ColumnTabs({ columns, tours }: { columns: BranchWorkspace; tours: Tours }) {
     let snapshot = useSnapshot(columns)
+    let repositoryId = snapshot.repositoryId
+    let opened = useSyncExternalStore(tours.subscribe, () => repositoryId ? tours.snapshotFor(repositoryId) : undefined)
+    let items = useMemo(() => rowOrder(snapshot.columns, opened?.columns ?? []), [snapshot.columns, opened])
+    let selected = opened?.selectedId ?? snapshot.focusedId ?? (items[0]?.kind == "tour" ? items[0].view.id : items[0]?.column.id)
     let list = useRef<HTMLDivElement>(null)
-    let overflowing = useTabScrolling(list, snapshot.columns, snapshot.focusedId)
-    if (snapshot.columns.length == 0 || !snapshot.focusedId)
+    let overflowing = useTabScrolling(list, items, selected)
+    if (items.length == 0 || !selected || !repositoryId)
         return null
     let show = (id: string, focus: boolean) => {
+        if (opened?.columns.some(view => view.id == id))
+            return tours.select(id, true, focus)
+        tours.deselect(repositoryId)
         columns.focus(id)
         let element = columnElement(snapshot.repositoryId!, id)
         if (id == snapshot.maximizedId)
@@ -505,19 +547,33 @@ export function ColumnTabs({ columns }: { columns: BranchWorkspace }) {
     // moved during the press, as programmatic, re-rendering every list that shows focus, twice per click.
     return (
         <>
-            <Tabs aria-label="Open columns" keyboardActivation="manual" selectedKey={snapshot.focusedId}>
+            <Tabs aria-label="Open columns" keyboardActivation="manual" selectedKey={selected}>
                 <TabList ref={list} aria-label="Open columns" className="react-aria-TabList column-tabs">
-                    {snapshot.columns.map(column => (
-                        <Tab
-                            key={column.id}
-                            id={column.id}
-                            className={clsx("react-aria-Tab column-tab", column.collapsed && "collapsed")}
-                            onPressStart={event => show(column.id, event.pointerType == "keyboard" || event.pointerType == "virtual")}
-                        >
-                            <ColumnKind column={column} />
-                            <span className="column-tab-name">{column.name}</span>
-                        </Tab>
-                    ))}
+                    {items.map(item =>
+                        item.kind == "tour"
+                            ? (
+                                <Tab
+                                    key={item.view.id}
+                                    id={item.view.id}
+                                    className="react-aria-Tab column-tab"
+                                    onPressStart={event => show(item.view.id, event.pointerType == "keyboard" || event.pointerType == "virtual")}
+                                >
+                                    <TourKind />
+                                    <span className="column-tab-name">{item.view.session.tour.title}</span>
+                                </Tab>
+                            )
+                            : (
+                                <Tab
+                                    key={item.column.id}
+                                    id={item.column.id}
+                                    className={clsx("react-aria-Tab column-tab", item.column.collapsed && "collapsed")}
+                                    onPressStart={event => show(item.column.id, event.pointerType == "keyboard" || event.pointerType == "virtual")}
+                                >
+                                    <ColumnKind column={item.column} />
+                                    <span className="column-tab-name">{item.column.name}</span>
+                                </Tab>
+                            )
+                    )}
                 </TabList>
             </Tabs>
             {overflowing && (
@@ -528,13 +584,22 @@ export function ColumnTabs({ columns }: { columns: BranchWorkspace }) {
                         </Button>
                         <Tooltip>All open columns</Tooltip>
                     </TooltipTrigger>
-                    <Menu aria-label="All open columns" selectionMode="single" selectedKeys={[snapshot.focusedId]} onAction={id => show(String(id), false)}>
-                        {snapshot.columns.map(column => (
-                            <MenuItem key={column.id} id={column.id} textValue={column.name}>
-                                <ColumnKind column={column} plain />
-                                <Text slot="label">{column.name}</Text>
-                            </MenuItem>
-                        ))}
+                    <Menu aria-label="All open columns" selectionMode="single" selectedKeys={[selected]} onAction={id => show(String(id), false)}>
+                        {items.map(item =>
+                            item.kind == "tour"
+                                ? (
+                                    <MenuItem key={item.view.id} id={item.view.id} textValue={item.view.session.tour.title}>
+                                        <TourKind plain />
+                                        <Text slot="label">{item.view.session.tour.title}</Text>
+                                    </MenuItem>
+                                )
+                                : (
+                                    <MenuItem key={item.column.id} id={item.column.id} textValue={item.column.name}>
+                                        <ColumnKind column={item.column} plain />
+                                        <Text slot="label">{item.column.name}</Text>
+                                    </MenuItem>
+                                )
+                        )}
                     </Menu>
                 </MenuTrigger>
             )}
@@ -542,11 +607,21 @@ export function ColumnTabs({ columns }: { columns: BranchWorkspace }) {
     )
 }
 
+/** A Tour Column's tab icon. */
+function TourKind({ plain }: { plain?: boolean }) {
+    let icon = (
+        <span className="column-kind" data-identity="tour">
+            <TourIcon />
+        </span>
+    )
+    return plain ? icon : <Hint text="Tour">{icon}</Hint>
+}
+
 /**
  * Scrolls the header's tabs when they don't all fit: the wheel moves along them, and the focused column's tab comes
  * into view. Returns whether they overflow, which is when the menu of every column shows.
  */
-function useTabScrolling(list: RefObject<HTMLDivElement | null>, columns: readonly ColumnView[], focusedId?: string) {
+function useTabScrolling(list: RefObject<HTMLDivElement | null>, columns: readonly unknown[], focusedId?: string) {
     let [overflowing, setOverflowing] = useState(false)
     useEffect(() => {
         let element = list.current
@@ -630,19 +705,6 @@ function AuxiliaryFrame({ repositoryId, view, column, inspected, graph, controll
                         />
                     </MaybeHostedDiffScope>
                 )
-                : view.kind == "tour"
-                ? (
-                    <TourColumn
-                        view={view}
-                        sourceName={column.name}
-                        root={root}
-                        stacked={stacked}
-                        controller={controller}
-                        maximized={maximized}
-                        onMaximize={() => controller.columns.toggleMaximized(column.id)}
-                        onClose={returnFocus}
-                    />
-                )
                 : view.kind == "history"
                 ? (
                     <FileHistoryColumn
@@ -720,6 +782,35 @@ function useMaximized(repositoryId: string, id?: string) {
 /** Scrolls a maximized column into view with its auxiliary columns, which together fill the row's view. */
 function showMaximized(repositoryId: string, id: string) {
     columnElement(repositoryId, id)?.closest(".column-group")?.scrollIntoView({ behavior: "smooth", inline: "start", block: "nearest" })
+}
+
+// A Tour Column that opens, or is asked for again, comes into view with focus once it shows; maximized, it fills the
+// row's view from its start.
+function useTourFocus(repositoryId: string, opened: ToursSnapshot) {
+    let { focused, maximizedId } = opened
+    useEffect(() => {
+        if (!focused)
+            return
+        let frame = requestAnimationFrame(() => {
+            let element = tourElement(repositoryId, focused.id)
+            if (focused.focus)
+                element?.focus({ preventScroll: true })
+            element?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" })
+        })
+        return () => cancelAnimationFrame(frame)
+    }, [repositoryId, focused])
+    useEffect(() => {
+        if (!maximizedId)
+            return
+        let frame = requestAnimationFrame(() =>
+            tourElement(repositoryId, maximizedId)?.closest(".column-group")?.scrollIntoView({ behavior: "smooth", inline: "start", block: "nearest" })
+        )
+        return () => cancelAnimationFrame(frame)
+    }, [repositoryId, maximizedId])
+}
+
+function tourElement(repositoryId: string, id: string) {
+    return repositoryRow(repositoryId)?.querySelector<HTMLElement>(`[data-tour-column-id="${id}"]`) ?? undefined
 }
 
 // An auxiliary column that opens, or is asked for again, comes into view once it shows, and takes focus when it is to,

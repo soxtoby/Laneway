@@ -114,8 +114,8 @@
     /* A line a diff marks at its number, such as one a tour's focused diff showed. */
     --diff-mark: oklch(64% 0.19 41);
 
-    /* Laneway Tours: each tier of stop, the stack's pull requests in turn, and the paths a tour draws through the app
-       and the code, with white ink on them. */
+    /* Laneway Tours: each tier of stop, with white ink on its fill, the stack's pull requests in turn, and where the
+       reader is in the app and the code, marked in Laneway's amber with dark ink, as its other accents are. */
     --tour-look: oklch(from var(--orange) var(--lightness-1000) c h);
     --tour-look-background: oklch(from var(--orange) var(--lightness-100) calc(c * 0.4) h);
     --tour-core: oklch(from var(--blue) var(--lightness-1000) c h);
@@ -135,8 +135,9 @@
     --tour-pr-5: oklch(from var(--indigo) var(--lightness-1000) c h);
     --tour-pr-5-background: oklch(from var(--indigo) var(--lightness-100) calc(c * 0.4) h);
     --tour-edge: var(--gray-400);
-    --tour-active: var(--diff-mark);
-    --tour-active-ink: #fff;
+    --tour-tier-ink: #fff;
+    --tour-active: var(--highlight-background);
+    --tour-active-ink: var(--highlight-foreground);
     --tour-active-wash: oklch(from var(--tour-active) l c h / 12%);
     --tour-active-glow: oklch(from var(--tour-active) l c h / 35%);
     --tour-added: oklch(from var(--green) var(--lightness-1000) c h);

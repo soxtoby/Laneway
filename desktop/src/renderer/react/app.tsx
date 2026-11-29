@@ -70,7 +70,7 @@ function Shell({ api, controller, snapshot }: { api: IconImageApi; controller: A
             <Header
                 onOpenLens={controller.lens.open}
                 graph={active?.status == "available" ? { shown: graphView.shown, toggle: columns.toggleGraph } : undefined}
-                tabs={active?.status == "available" && <ColumnTabs columns={columns} />}
+                tabs={active?.status == "available" && <ColumnTabs columns={columns} tours={controller.tours} />}
                 actions={active?.status == "available"
                     ? {
                         busy: operating,
@@ -188,7 +188,13 @@ function RepositoryWork({ controller, repository, graphWidth, fileListView, show
             )}
             <main className="columns">
                 <CommitAgesShown value={showCommitAges}>
-                    <WorkspaceColumns controller={controller} repositoryId={repository.id} snapshot={snapshot} fileListView={fileListView} />
+                    <WorkspaceColumns
+                        controller={controller}
+                        repositoryId={repository.id}
+                        mainWorktree={repository.info.mainWorktree}
+                        snapshot={snapshot}
+                        fileListView={fileListView}
+                    />
                 </CommitAgesShown>
             </main>
         </RepositoryScope>

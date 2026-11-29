@@ -1,5 +1,7 @@
 # Open tours in a Tour Column beside their branch
 
+Where the Tour Column opens, and finding the branch it opens beside, are superseded by [ADR 0038](0038-open-a-tour-in-a-column-of-its-own.md). The rest stands.
+
 The desktop app opens a [Tour](../../GLOSSARY.md) the reader chooses with **Open tour…** in the Command Lens, in a [Tour Column](../../GLOSSARY.md) beside the Workspace Column of the branch that holds the tour's top pull request. It hosts the [tour viewer](0032-read-tours-in-one-viewer-on-diff-view.md) as an auxiliary column, so it maximizes, closes, and ends with Laneway as a diff column does.
 
 - The branch is the one at the head the tour shows, else one with the head's name, else one that holds the head; a tour no branch here holds the top of is refused.

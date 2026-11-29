@@ -25,7 +25,7 @@ import { createRepositoryScripts, type RepositoryScriptsController } from "./rep
 import { createReword, type Reword } from "./reword"
 import { createStashes, type Stashes } from "./stashes"
 import { createStore, type Store } from "./store"
-import { createTours } from "./tours"
+import { createTours, type Tours } from "./tours"
 import { createWorktreeActions, type WorktreeActions } from "./worktree-actions"
 import { workspaceGraph } from "./worktree-columns"
 
@@ -77,6 +77,8 @@ export interface AppController extends Store<AppSnapshot> {
     readonly rebase: BranchRebase
     readonly comparisonPicker: ComparisonPicker
     readonly lens: CommandLens
+    /** Each repository's Tour Columns. */
+    readonly tours: Tours
     /** Resolving conflicts that rewrites deferred. */
     readonly conflicts: Conflicts
     readonly pull: PullLatest
@@ -365,7 +367,7 @@ export function createAppController(api: Api): AppController {
     })
 
     let comparisonPicker = createComparisonPicker(api, columns, inspection)
-    let tours = createTours({ api, columns, inspection, notify })
+    let tours = createTours({ api, columns, notify })
     let lens = createCommandLens({ api, workspace: () => ready()?.workspace })
 
     // The active repository's open columns' local branches; a column showing a remote branch has no stack to update.
@@ -474,6 +476,7 @@ export function createAppController(api: Api): AppController {
         rebase,
         lens,
         comparisonPicker,
+        tours,
         conflicts,
         pull,
         fetching,
@@ -619,6 +622,7 @@ export function createAppController(api: Api): AppController {
         async closeRepository(id) {
             try {
                 showWorkspace(await api.closeRepository(id))
+                tours.closeRepository(id)
             } catch (error) {
                 notify({ code: "repository.close.failed", message: errorMessage(error) })
             }
@@ -696,6 +700,7 @@ export function createAppController(api: Api): AppController {
             fetching.dispose()
             changes.dispose()
             publish.dispose()
+            tours.dispose()
             for (let stop of unsubscribe)
                 stop()
             store.clear()

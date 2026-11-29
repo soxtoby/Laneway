@@ -71,12 +71,18 @@ interface DiffProps {
     controller: DiffController
 }
 
-interface DiffControlsProps extends DiffProps {
+/** What a diff's controls change: how it shows, which a view of diffs that reads nothing itself can keep too. */
+export type DiffDisplay = Pick<DiffController, "subscribe" | "snapshot" | "setImageMode" | "setMarkdownView" | "toggleWrapLines" | "toggleWhitespace">
+
+interface DiffControlsProps extends Omit<DiffProps, "controller"> {
+    controller: DiffDisplay
     /** Whether the diff column shows files whole, which only its toolbars switch. */
     entireFiles?: { shown: boolean; toggle(): void }
+    /** Whether a Markdown file's documents can be read to render; they can unless said otherwise. */
+    renders?: boolean
 }
 
-function useWrapLines(controller: DiffController) {
+function useWrapLines(controller: DiffDisplay) {
     return useSyncExternalStore(controller.subscribe, () => controller.snapshot().wrapLines)
 }
 
@@ -84,7 +90,7 @@ function useWrapLines(controller: DiffController) {
  * A diff's controls in its file's row: unified or side by side, wrapping every diff's lines, and showing whitespace.
  * A Markdown file's diff can show the rendered documents instead, where wrapping and whitespace don't apply.
  */
-export function DiffControls({ columnId, id, diff, controller, entireFiles }: DiffControlsProps) {
+export function DiffControls({ columnId, id, diff, controller, entireFiles, renders = true }: DiffControlsProps) {
     let { layout, setLayout } = useContext(DiffScopeContext)
     let wrapLines = useWrapLines(controller)
     let holdRow = useContext(HeldRowContext)
@@ -103,7 +109,7 @@ export function DiffControls({ columnId, id, diff, controller, entireFiles }: Di
             </div>
         )
     }
-    let markdown = isMarkdownPath(diff.path)
+    let markdown = renders && isMarkdownPath(diff.path)
     let rendered = markdown && isRendered(diff)
     return (
         <div className="diff-controls">

@@ -1,11 +1,12 @@
-import { parseTour, stackKey, stackLabel, type Tour, type TourFile } from "@laneway/tour/format"
+import type { BranchGraph, DiffSource, FileDiffPage, FileImagePage, FileVersion, RemoteImageResult } from "@laneway/shared"
+import { parseTour, stackKey, type Tour, type TourFile } from "@laneway/tour/format"
 import type { TourStanding } from "@laneway/tour/viewer"
 import { createTourController, type Preferences, type TourController } from "@laneway/tour/viewer-controller"
 import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
-import type { BranchWorkspace } from "./branch-workspace"
-import { readFileVersion } from "./diff-readers"
-import type { Inspection } from "./inspection"
+import type { BranchWorkspace, ColumnView } from "./branch-workspace"
+import { readDiffImage, readFileVersion } from "./diff-readers"
 import { errorMessage, type Notice } from "./notice"
+import { createStore } from "./store"
 import { type TourBranch, tourBranches } from "./tour-branches"
 import { workspaceGraph } from "./worktree-columns"
 
@@ -21,6 +22,11 @@ export interface TourSession {
     screen(image: string): Promise<string>
     /** A pull request's file as it was where the pull request forks and at its head, read from those commits here. */
     readContext(file: TourFile, signal: AbortSignal): Promise<FileDiffLoadedChangedFiles>
+    /** A changed picture's two versions, read from those commits here. */
+    readImage(file: TourFile, signal: AbortSignal, fetchLfs?: boolean): Promise<FileImagePage>
+    /** A picture a Markdown document shows, from either side of its pull request here. */
+    readMarkdownPicture(file: TourFile, side: "old" | "new", path: string): Promise<FileVersion>
+    readRemoteImage(url: string): Promise<RemoteImageResult>
     openLink(url: string): void
     /** How the tour stands against its commits here, once main has checked it. */
     standing(): TourStanding | undefined
@@ -33,25 +39,131 @@ export let minimumTourColumnWidth = 480
 
 type TourApi = Pick<
     Window["laneway"],
-    "openTour" | "readTourImage" | "checkTour" | "closeTour" | "readBranchGraph" | "readBranchHistory" | "readFileVersion" | "cancelInspection" | "openLink"
+    | "openTour"
+    | "readTourImage"
+    | "checkTour"
+    | "closeTour"
+    | "readBranchGraph"
+    | "readBranchHistory"
+    | "readFileVersion"
+    | "readFileImage"
+    | "readRemoteImage"
+    | "cancelInspection"
+    | "openLink"
 >
 
-export interface Tours {
-    /**
-     * Asks for a tour and opens it in a repository, beside the column of the branch its top pull request proposes,
-     * opening that column if it isn't. A tour no branch here holds the top of is refused.
-     */
-    open(repositoryId: string): Promise<void>
+/**
+ * A Tour Column: a tour in a column of its own in its repository's row, after the column of the branch it's for, when
+ * that was open as it opened, or after every column.
+ */
+export interface TourColumnView {
+    id: string
+    session: TourSession
+    width: number
+    /** The Workspace Column it follows while that column is open. */
+    afterId?: string
 }
 
-export function createTours({ api, columns, inspection, notify }: {
+/** A repository's Tour Columns. */
+export interface ToursSnapshot {
+    columns: TourColumnView[]
+    /** The Tour Column filling the row's view. A Workspace Column maximized after it takes its place. */
+    maximizedId?: string
+    /**
+     * The Tour Column that comes into view once it shows, taking focus when `focus` says; `serial` rises each time one
+     * is to.
+     */
+    focused?: { id: string; serial: number; focus: boolean }
+    /** The Tour Column whose tab is selected, until a Workspace Column takes focus. */
+    selectedId?: string
+}
+
+export interface Tours {
+    subscribe(listener: () => void): () => void
+    /** A repository's Tour Columns: the same object until they change. */
+    snapshotFor(repositoryId: string): ToursSnapshot
+    /**
+     * Asks for a tour and opens it in a Tour Column of the repository, or brings the one already showing it into view.
+     * Each pull request says where its branch here stands since the tour.
+     */
+    open(repositoryId: string): Promise<void>
+    /** Closes a Tour Column, ending its tour's session. */
+    close(id: string): void
+    resize(id: string, width: number): void
+    /** Lets a Tour Column fill the row's view, restoring any maximized Workspace Column; or restores it when it does. */
+    toggleMaximized(id: string): void
+    /** Selects a Tour Column's tab, and with `reveal`, brings the column into view, giving it focus with `focus`. */
+    select(id: string, reveal?: boolean, focus?: boolean): void
+    /** Leaves a repository's tabs to its Workspace Columns. */
+    deselect(repositoryId: string): void
+    /** Ends every tour open in a repository, as when it closes. */
+    closeRepository(repositoryId: string): void
+    dispose(): void
+}
+
+let none: ToursSnapshot = { columns: [] }
+
+export function createTours({ api, columns, notify }: {
     api: TourApi
     columns: BranchWorkspace
-    inspection: Inspection
     notify(notice: Notice): void
 }): Tours {
-    return {
+    let store = createStore(0)
+    let repositories = new Map<string, ToursSnapshot>()
+    let serial = 0
+    // Rises each time a repository's tours end, so a tour still opening there when they did doesn't open after them.
+    let closings = new Map<string, number>()
+    let disposed = false
+
+    function change(repositoryId: string, next: ToursSnapshot) {
+        if (next.columns.length == 0)
+            repositories.delete(repositoryId)
+        else
+            repositories.set(repositoryId, next)
+        store.publish(store.snapshot() + 1)
+    }
+
+    function find(id: string) {
+        for (let [repositoryId, snapshot] of repositories) {
+            let view = snapshot.columns.find(candidate => candidate.id == id)
+            if (view)
+                return { repositoryId, snapshot, view }
+        }
+        return undefined
+    }
+
+    // The column already showing a tour, which opening it again shows instead.
+    function showing(repositoryId: string, tour: Tour) {
+        return repositories.get(repositoryId)?.columns.find(view => tourIdentity(view.session.tour) == tourIdentity(tour))
+    }
+
+    function focus(snapshot: ToursSnapshot, id: string, takeFocus = true): ToursSnapshot {
+        return { ...snapshot, focused: { id, serial: ++serial, focus: takeFocus }, selectedId: id }
+    }
+
+    // A Workspace Column maximized while a Tour Column is takes its place, and one taking focus takes the tabs'
+    // selection.
+    let focusedId = columns.snapshot().focusedId
+    let unsubscribe = columns.subscribe(() => {
+        let { repositoryId, maximizedId, focusedId: now } = columns.snapshot()
+        let moved = now != focusedId
+        focusedId = now
+        let snapshot = repositoryId ? repositories.get(repositoryId) : undefined
+        if (!repositoryId || !snapshot)
+            return
+        if (maximizedId && snapshot.maximizedId)
+            snapshot = { ...snapshot, maximizedId: undefined }
+        if (moved && snapshot.selectedId)
+            snapshot = { ...snapshot, selectedId: undefined }
+        if (snapshot != repositories.get(repositoryId))
+            change(repositoryId, snapshot)
+    })
+
+    let tours: Tours = {
+        subscribe: store.subscribe,
+        snapshotFor: repositoryId => repositories.get(repositoryId) ?? none,
         async open(repositoryId) {
+            let closing = closings.get(repositoryId) ?? 0
             let opened
             try {
                 opened = await api.openTour()
@@ -72,6 +184,12 @@ export function createTours({ api, columns, inspection, notify }: {
             if (!parsed.ok)
                 return refuse("This tour can't be shown.", parsed.problems.join("\n"))
             let tour = parsed.value
+            // The same tour opened again shows the one already open.
+            let open = showing(repositoryId, tour)
+            if (open) {
+                void api.closeTour(tourId)
+                return change(repositoryId, focus(repositories.get(repositoryId)!, open.id))
+            }
             let branches: TourBranch[]
             try {
                 // Every branch, as the tour's may be one the Branch Graph leaves out. Another read of the repository's
@@ -85,42 +203,154 @@ export function createTours({ api, columns, inspection, notify }: {
             } catch (error) {
                 return refuse(`The tour's branches couldn't be read: ${errorMessage(error)}`)
             }
-            let top = branches.at(-1)!
-            if (!top.branch) {
-                let head = top.head.slice(0, 7)
-                return refuse(
-                    `No branch here holds ${
-                        stackLabel(top.pr)
-                    } as this tour shows it, at ${head}. Fetch its branch, or open the tour in the repository it's of.`,
-                )
-            }
-            let branchId = top.branch.id
-            let showing = () => {
-                let { repositoryId: shownId, graph } = columns.snapshot()
-                return shownId == repositoryId && !!graph && workspaceGraph(graph).branches.some(branch => branch.id == branchId)
-            }
-            // A branch the Branch Graph leaves out, such as someone else's remote branch, has a column only once the
-            // graph shows every branch, so it opens after that read.
-            if (columns.snapshot().repositoryId == repositoryId && !showing()) {
-                if (!columns.snapshot().graphView.showAll)
-                    columns.toggleAll()
-                await columns.refresh(false)
-            }
-            // The reader moved to another repository while it was read.
-            if (columns.snapshot().repositoryId != repositoryId) {
+            // Its repository closed while its branches were read, or the same tour opened meanwhile, which then shows.
+            if (disposed || (closings.get(repositoryId) ?? 0) != closing)
+                return void api.closeTour(tourId)
+            let already = showing(repositoryId, tour)
+            if (already) {
                 void api.closeTour(tourId)
-                return
+                return change(repositoryId, focus(repositories.get(repositoryId)!, already.id))
             }
-            if (!showing())
-                return refuse(`${top.branch.name} isn't in the Branch Graph any more.`)
             let session = createSession(api, repositoryId, tourId, tour, branches, message => notify({ code: "tour.notice", message, transient: true }))
-            columns.open(branchId)
-            inspection.openTour(branchId, session)
+            let id = `tour:${tourId}`
+            let shown = columns.snapshot()
+            let afterId = shown.repositoryId == repositoryId ? besideColumn(shown.columns, branches) : undefined
+            let current = repositories.get(repositoryId) ?? none
+            change(
+                repositoryId,
+                focus({ ...current, columns: [...current.columns, { id, session, width: tourColumnWidth, ...afterId ? { afterId } : {} }] }, id),
+            )
+        },
+        close(id) {
+            let found = find(id)
+            if (!found)
+                return
+            found.view.session.dispose()
+            let { snapshot } = found
+            change(found.repositoryId, {
+                ...snapshot,
+                columns: snapshot.columns.filter(view => view.id != id),
+                maximizedId: snapshot.maximizedId == id ? undefined : snapshot.maximizedId,
+                focused: snapshot.focused?.id == id ? undefined : snapshot.focused,
+                selectedId: snapshot.selectedId == id ? undefined : snapshot.selectedId,
+            })
+        },
+        resize(id, width) {
+            let found = find(id)
+            if (!found)
+                return
+            let { snapshot } = found
+            change(found.repositoryId, {
+                ...snapshot,
+                columns: snapshot.columns.map(view => view.id == id ? { ...view, width: Math.max(minimumTourColumnWidth, Math.round(width)) } : view),
+            })
+        },
+        toggleMaximized(id) {
+            let found = find(id)
+            if (!found)
+                return
+            let maximized = found.snapshot.maximizedId != id
+            if (maximized && columns.snapshot().repositoryId == found.repositoryId)
+                columns.restore()
+            change(found.repositoryId, { ...repositories.get(found.repositoryId)!, maximizedId: maximized ? id : undefined })
+        },
+        select(id, reveal, takeFocus = false) {
+            let found = find(id)
+            if (found && (reveal || found.snapshot.selectedId != id))
+                change(found.repositoryId, reveal ? focus(found.snapshot, id, takeFocus) : { ...found.snapshot, selectedId: id })
+        },
+        deselect(repositoryId) {
+            let snapshot = repositories.get(repositoryId)
+            if (snapshot?.selectedId)
+                change(repositoryId, { ...snapshot, selectedId: undefined })
+        },
+        closeRepository(repositoryId) {
+            closings.set(repositoryId, (closings.get(repositoryId) ?? 0) + 1)
+            let snapshot = repositories.get(repositoryId)
+            if (!snapshot)
+                return
+            for (let view of snapshot.columns)
+                view.session.dispose()
+            change(repositoryId, none)
+        },
+        dispose() {
+            disposed = true
+            unsubscribe()
+            for (let repositoryId of [...repositories.keys()])
+                tours.closeRepository(repositoryId)
+            store.clear()
         },
     }
+    return tours
+}
+
+/** The open column of the highest of a tour's branches, which its Tour Column opens beside. */
+function besideColumn(open: ColumnView[], branches: TourBranch[]) {
+    for (let entry of [...branches].reverse()) {
+        let column = entry.branch && open.find(candidate => candidate.kind == "branch" && candidate.branch.preferredRef == entry.branch!.preferredRef)
+        if (column)
+            return column.id
+    }
+    return undefined
+}
+
+/**
+ * A repository's row in order: each Workspace Column, then the Tour Columns opened beside it, then the Tour Columns of
+ * branches with no column open, as they opened.
+ */
+export function rowOrder<Column extends { id: string }>(open: Column[], tours: TourColumnView[]) {
+    let placed = new Set(open.map(column => column.id))
+    return [
+        ...open.flatMap(column => [
+            { kind: "column" as const, column },
+            ...tours.filter(view => view.afterId == column.id).map(view => ({ kind: "tour" as const, view })),
+        ]),
+        ...tours.filter(view => !view.afterId || !placed.has(view.afterId)).map(view => ({ kind: "tour" as const, view })),
+    ]
+}
+
+function tourIdentity(tour: Tour) {
+    return JSON.stringify([tour.title, tour.base.sha, tour.stack.map(pr => pr.head.sha)])
+}
+
+/**
+ * Where a tour's File Scripts run: the worktree that has the highest of its branches checked out, else the Main
+ * Worktree, whose files may differ from the tour's.
+ */
+export function tourRoot(session: TourSession, graph: BranchGraph | undefined, mainWorktree: string) {
+    let branches = graph ? workspaceGraph(graph).branches : []
+    for (let entry of [...session.branches].reverse()) {
+        let branch = entry.branch && branches.find(candidate => candidate.id == entry.branch!.id)
+        let worktree = branch?.checkedOut.find(candidate => !candidate.missing)
+        if (worktree)
+            return worktree.path
+    }
+    return mainWorktree
 }
 
 function createSession(api: TourApi, repositoryId: string, tourId: string, tour: Tour, branches: TourBranch[], notify: (message: string) => void): TourSession {
+    // A file's change as its pull request makes it: from where it forks to its head, or, unchanged, its own commit.
+    let sourceOf = (file: TourFile): DiffSource => {
+        let pr = tour.stack.find(entry => stackKey(entry) == file.pr)
+        return { kind: "comparison", fromObjectId: pr?.base.sha ?? file.sha, toObjectId: pr?.head.sha ?? file.sha }
+    }
+    let pageOf = (file: TourFile): FileDiffPage => ({
+        source: sourceOf(file),
+        file: {
+            path: file.path,
+            status: file.status == "unchanged" ? "modified" : file.status,
+            staged: false,
+            unstaged: false,
+            untracked: false,
+            ignored: false,
+            conflicted: false,
+        },
+        view: "combined",
+        version: file.sha,
+        lines: [],
+        summary: [],
+        selectable: false,
+    })
     let screens = new Map<string, Promise<string>>()
     let disposed = false
     let standing: TourStanding | undefined
@@ -166,10 +396,9 @@ function createSession(api: TourApi, repositoryId: string, tourId: string, tour:
             return address
         },
         async readContext(file, signal) {
-            let pr = tour.stack.find(entry => stackKey(entry) == file.pr)
-            if (!pr)
+            if (file.pr == undefined)
                 throw new Error("This file isn't one a pull request changes.")
-            let source = { kind: "comparison", fromObjectId: pr.base.sha, toObjectId: pr.head.sha } as const
+            let source = sourceOf(file)
             let text = async (side: "old" | "new") => {
                 let content = await readFileVersion(api, repositoryId, { source, path: file.path, side }, signal)
                 if (content.state == "missing")
@@ -181,6 +410,9 @@ function createSession(api: TourApi, repositoryId: string, tourId: string, tour:
             let [old, current] = await Promise.all([text("old"), text("new")])
             return { oldFile: { name: file.path, contents: old }, newFile: { name: file.path, contents: current } }
         },
+        readImage: (file, signal, fetchLfs) => readDiffImage(api, repositoryId, pageOf(file), signal, fetchLfs),
+        readMarkdownPicture: (file, side, path) => readFileVersion(api, repositoryId, { source: sourceOf(file), view: "combined", side, path, fetchLfs: true }),
+        readRemoteImage: url => api.readRemoteImage(url),
         openLink: url => void api.openLink(url),
         standing: () => standing,
         subscribe(listener) {

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test"
+import { layoutPanes } from "../src/viewer/panes"
 import { createTourController } from "../src/viewer/tour-controller"
 import { definitions, displayPath, pageShowing } from "../src/viewer/tour-data"
+import { markdownReader } from "../src/viewer/tour-diffs"
 import { memoryPreferences, sampleTour } from "./sample-tour"
 
 function controller(preferences = memoryPreferences()) {
@@ -127,5 +129,83 @@ describe("TourController", () => {
 
         expect(sut.snapshot().showHotspots).toBe(false)
         expect(preferences.values.get("localRoot")).toBe("C:/checkouts/bakery")
+    })
+
+    test("on a pane resized narrower than it reads at, collapses it to its strip, keeping widths for the next tour", () => {
+        let { sut, preferences } = controller()
+
+        sut.resizePane("nav", 120)
+        sut.resizePane("side", 300)
+
+        expect(sut.snapshot().panes).toEqual({ nav: 0, side: 300, kept: "side" })
+        expect(controller(preferences).sut.snapshot().panes).toEqual({ nav: 0, side: 300 })
+    })
+
+    test("on a pane maximized, fills the viewer with it until it's restored or another pane is resized", () => {
+        let { sut } = controller()
+
+        sut.toggleMaximizedPane("side")
+        expect(sut.snapshot().panes.maximized).toBe("side")
+        sut.toggleMaximizedPane("side")
+        expect(sut.snapshot().panes.maximized).toBeUndefined()
+        sut.toggleMaximizedPane("main")
+        sut.resizePane("nav", 200)
+        expect(sut.snapshot().panes.maximized).toBeUndefined()
+    })
+})
+
+describe("layoutPanes", () => {
+    let panes = { nav: 230, side: 430 }
+
+    test("on a wide or unmeasured viewer, gives the side panes their widths and the page the rest", () => {
+        expect(layoutPanes(0, panes)).toEqual({ nav: 230, main: "fill", side: 430, strips: [] })
+        expect(layoutPanes(1400, panes)).toEqual({ nav: 230, main: "fill", side: 430, strips: [] })
+    })
+
+    test("on a viewer too narrow for the page, narrows the side panes together, or the one not last sized first", () => {
+        expect(layoutPanes(960, panes)).toEqual({ nav: 184, main: "fill", side: 345, strips: [] })
+        expect(layoutPanes(960, { ...panes, kept: "nav" })).toEqual({ nav: 230, main: "fill", side: 300, strips: [] })
+        expect(layoutPanes(960, { ...panes, kept: "side" })).toEqual({ nav: 150, main: "fill", side: 380, strips: [] })
+    })
+
+    test("on a viewer too narrow for both side panes, collapses the pages first, unless the reader last sized them", () => {
+        expect(layoutPanes(800, panes)).toEqual({ nav: 44, main: "fill", side: 326, strips: ["nav"] })
+        expect(layoutPanes(800, { ...panes, kept: "nav" })).toEqual({ nav: 230, main: "fill", side: 44, strips: ["side"] })
+        // The pages shown again from their strip keep their width, the other pane giving way to them.
+        expect(layoutPanes(800, { nav: 230, side: 326, kept: "nav" })).toEqual({ nav: 230, main: "fill", side: 44, strips: ["side"] })
+        expect(layoutPanes(600, panes)).toEqual({ nav: 44, main: "fill", side: 44, strips: ["nav", "side"] })
+    })
+
+    test("on a pane maximized or collapsed, shows the others' strips or its own", () => {
+        expect(layoutPanes(1400, { ...panes, maximized: "side" })).toEqual({ nav: 44, main: 44, side: "fill", strips: ["nav", "main"] })
+        expect(layoutPanes(1400, { ...panes, nav: 0 })).toEqual({ nav: 44, main: "fill", side: 430, strips: ["nav"] })
+    })
+})
+
+describe("markdownReader", () => {
+    let host = { screen: async (image: string) => image, openLink: () => {} }
+    let file = (changes: object) => ({ ...sampleTour().files["21:src/orders.ts"]!, path: "README.md", ...changes })
+    let page = {} as Parameters<NonNullable<ReturnType<typeof markdownReader>>["readMarkdown"]>[0]
+    let signal = new AbortController().signal
+
+    test("on a changed document, reads its versions from its host, leaving out the side an added one hasn't", async () => {
+        let read: string[] = []
+        let reader = markdownReader({
+            ...host,
+            readContext: async shown => {
+                read.push(shown.path)
+                return { oldFile: { name: shown.path, contents: "" }, newFile: { name: shown.path, contents: "# Recipes" } }
+            },
+        }, file({ status: "added" }))
+
+        expect(await reader!.readMarkdown(page, signal)).toEqual({ new: "# Recipes" })
+        expect(read).toEqual(["README.md"])
+    })
+
+    test("on an unchanged document, renders the text the tour holds, and on a changed one no host can read, nothing", async () => {
+        let unchanged = markdownReader(host, file({ status: "unchanged", pr: undefined, contents: "# Recipes" }))
+
+        expect(await unchanged!.readMarkdown(page, signal)).toEqual({ old: "# Recipes", new: "# Recipes" })
+        expect(markdownReader(host, file({ status: "modified" }))).toBeUndefined()
     })
 })

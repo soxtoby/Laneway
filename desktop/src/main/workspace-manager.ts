@@ -90,6 +90,23 @@ export class WorkspaceManager {
         return this.stored.lastRepositoryParentPath
     }
 
+    /** Where choosing a tour starts: the folder the last one was opened from, or the nearest of its parents still there. */
+    async tourOpenDefaultPath() {
+        let folder = this.stored.lastTourFolder
+        while (folder && !await pathExists(folder)) {
+            let parent = dirname(folder)
+            folder = parent == folder ? undefined : parent
+        }
+        return folder
+    }
+
+    async rememberTourFolder(folder: string) {
+        if (this.stored.lastTourFolder == folder)
+            return
+        this.stored.lastTourFolder = folder
+        await this.save()
+    }
+
     async refreshAvailability() {
         for (let [id, info] of this.available) {
             if (!await pathExists(info.mainWorktree)) {
