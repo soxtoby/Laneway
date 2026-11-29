@@ -136,8 +136,9 @@ function namedInstance(git: Git, tour: Tour) {
     return origin(named.publishTo)
 }
 
+// Named in full, since a short name such as origin/HEAD finds a tag or a branch of that name first.
 function readNamed(git: Git, remote: string): unknown {
-    let defaultBranch = `${remote}/HEAD`
+    let defaultBranch = `refs/remotes/${remote}/HEAD`
     try {
         git.commit(defaultBranch)
     } catch {
@@ -147,7 +148,7 @@ function readNamed(git: Git, remote: string): unknown {
     try {
         text = new TextDecoder().decode(git.blob(defaultBranch, instanceFile))
     } catch {
-        throw new PublishError(`${defaultBranch}, as last fetched, has no ${instanceFile} naming where to publish: commit one there, or pass --to <instance>.`)
+        throw new PublishError(`${remote}/HEAD, as last fetched, has no ${instanceFile} naming where to publish: commit one there, or pass --to <instance>.`)
     }
     try {
         return JSON.parse(text)

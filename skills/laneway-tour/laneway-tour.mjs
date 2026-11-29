@@ -7163,7 +7163,7 @@ function namedInstance(git, tour) {
   return origin(named.publishTo);
 }
 function readNamed(git, remote) {
-  let defaultBranch = `${remote}/HEAD`;
+  let defaultBranch = `refs/remotes/${remote}/HEAD`;
   try {
     git.commit(defaultBranch);
   } catch {
@@ -7173,7 +7173,7 @@ function readNamed(git, remote) {
   try {
     text = new TextDecoder().decode(git.blob(defaultBranch, instanceFile));
   } catch {
-    throw new PublishError(`${defaultBranch}, as last fetched, has no ${instanceFile} naming where to publish: commit one there, or pass --to <instance>.`);
+    throw new PublishError(`${remote}/HEAD, as last fetched, has no ${instanceFile} naming where to publish: commit one there, or pass --to <instance>.`);
   }
   try {
     return JSON.parse(text);
@@ -7846,7 +7846,7 @@ async function reported(act) {
 }
 var publishing = {
   say: (line) => console.error(line),
-  command: `node ${/\s/.test(process.argv[1] ?? "") ? `"${process.argv[1]}"` : process.argv[1]}`
+  command: `node "${process.argv[1]}"`
 };
 
 // tour/src/main.ts

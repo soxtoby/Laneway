@@ -53,7 +53,7 @@ A repository names the instance its tours are published to in `.laneway/tours.js
 
 A team commits it beside the authoring skill, installed in the repository pinned to the release the instance was built from: `npx skills add soxtoby/Laneway@<tag> --skill laneway-tour --copy`. `--copy` copies the skill rather than linking it, since Git on Windows usually checks symbolic links out as text.
 
-Each author signs in to the instance once, themselves, in a terminal. An agent can't do it for them: signing in is how an author agrees to send tours there.
+Each author signs in to the instance once, themselves, in a terminal, rather than leaving it to an agent: signing in is how an author agrees to send tours there.
 
 ```sh
 node <skill folder>/laneway-tour.mjs sign-in https://<instance>

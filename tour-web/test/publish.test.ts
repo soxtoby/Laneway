@@ -60,7 +60,7 @@ test("publish to an instance not signed in to sends nothing and says how to sign
 
     expect([result.code, result.stderr]).toEqual([
         1,
-        `You haven't signed in to ${instance.url}. To publish tours there, run this yourself, in a terminal: ${command()} sign-in ${instance.url}\n`,
+        `You haven't signed in to ${instance.url}. To publish tours there, run this yourself, in a terminal: node "${bundle}" sign-in ${instance.url}\n`,
     ])
     expect(instance.requests).toEqual([])
     expect(instance.github.requests).toEqual([])
@@ -109,11 +109,11 @@ test("publish to an instance signed in to by hand renews its token, records each
     expect(instance.store.names().filter(name => name.includes(address.split("/").at(-1)!))).toEqual([])
 }, 60000)
 
-test("publish without --to publishes to the instance the repository's default branch names, not its working tree", async () => {
+test("publish without --to publishes to the instance the repository's default branch names, not a tag or its working tree", async () => {
     let instance = await startInstance()
     await run("sign-in", instance.url, "--github", instance.github.url)
     let clone = cloneNaming("https://github.com/example/recipe-box.git", instance.url)
-    writeFileSync(join(clone, ".laneway", "tours.json"), JSON.stringify({ publishTo: "https://elsewhere.example" }))
+    shadowDefaultBranch(clone, "https://elsewhere.example")
 
     let result = await run("publish", folder, "--repo", clone)
 
@@ -223,11 +223,6 @@ function run(...args: string[]) {
     })
 }
 
-/** How the tool names itself in a command for someone to run. */
-function command() {
-    return `node ${/\s/.test(bundle) ? `"${bundle}"` : bundle}`
-}
-
 /**
  * A clone of the repository at `remoteUrl` whose default branch, as last fetched, names an instance for its tours, with
  * nothing else in it.
@@ -244,4 +239,15 @@ function cloneNaming(remoteUrl: string, instance: string) {
     git("update-ref", "refs/remotes/origin/main", "HEAD")
     git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
     return root
+}
+
+/**
+ * Names another instance where a clone could mistake it for the default branch's: in its working tree, and in a
+ * commit tagged `origin/HEAD`, as a tag anyone who can push one would arrive by fetching.
+ */
+function shadowDefaultBranch(root: string, instance: string) {
+    let git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { stdio: ["ignore", "pipe", "pipe"] })
+    writeFileSync(join(root, ".laneway", "tours.json"), JSON.stringify({ publishTo: instance }))
+    git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qam", "Publish somewhere else")
+    git("tag", "origin/HEAD")
 }

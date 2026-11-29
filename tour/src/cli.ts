@@ -183,8 +183,9 @@ async function reported(act: () => Promise<string>) {
     }
 }
 
-// What to tell someone to run: Node with this file, wherever it's installed.
+// What to tell someone to run: Node with this file, wherever it's installed, quoted so that a Windows path pastes
+// into a POSIX shell, which reads its backslashes as escapes otherwise.
 let publishing: Publishing = {
     say: line => console.error(line),
-    command: `node ${/\s/.test(process.argv[1] ?? "") ? `"${process.argv[1]}"` : process.argv[1]}`,
+    command: `node "${process.argv[1]}"`,
 }
