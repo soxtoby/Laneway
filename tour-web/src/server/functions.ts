@@ -20,6 +20,8 @@ let web = (async () => {
         publicUrl: setting("TOUR_WEB_PUBLIC_URL"),
         githubUrl: setting("GITHUB_URL", "https://github.com"),
         githubApiUrl: setting("GITHUB_API_URL", "https://api.github.com"),
+        // Only for running against a stand-in for GitHub.
+        ...process.env.GITHUB_SIGN_IN_URL ? { githubSignInUrl: process.env.GITHUB_SIGN_IN_URL } : {},
         clientId: setting("GITHUB_CLIENT_ID"),
         clientSecret: setting("GITHUB_CLIENT_SECRET"),
         webhookSecret: setting("GITHUB_WEBHOOK_SECRET"),
@@ -32,6 +34,7 @@ let web = (async () => {
         www: process.env.TOUR_WEB_WWW ?? join(process.env.AzureWebJobsScriptRoot ?? process.cwd(), "www"),
         // Each record is a line of JSON, which Functions sends to Application Insights.
         log: (event, fields) => console.log(JSON.stringify({ event, ...fields })),
+        administrators: (process.env.TOUR_WEB_ADMIN_IDS ?? "").split(",").filter(Boolean).map(Number),
         limits: {
             ...process.env.TOUR_WEB_MAX_TOUR_MB ? { tourBytes: Number(process.env.TOUR_WEB_MAX_TOUR_MB) * 1024 * 1024 } : {},
             ...process.env.TOUR_WEB_TOURS_PER_PUBLISHER ? { toursPerPublisher: Number(process.env.TOUR_WEB_TOURS_PER_PUBLISHER) } : {},

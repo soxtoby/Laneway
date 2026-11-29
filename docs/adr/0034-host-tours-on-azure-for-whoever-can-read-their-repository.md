@@ -26,7 +26,7 @@ A tour holds the organization's confidential source code: its pull requests' pat
 - A storage account only the app's managed identity reaches, with no shared keys or anonymous access: tours read from storage around the access check.
 - Checking a tour against its format, the screenshot rules, and size limits before storing it, sanitizing its documents as GitHub does, and a CSP allowing no inline or outside script: a published tour running script in its readers' sessions.
 - Reading hidden lines with the reader's token only from the tour's own files at its own commits, in sessions that end after eight hours: a stolen session or injected script reading the rest of the reader's repositories.
-- Checking a tour at publish against the files at its commits on GitHub, refusing one whose patches don't match or that leaves a changed file out, and showing when a pull request has moved since: reviewers shown a change other than the one they approve.
+- Checking a tour at publish against the files at its commits on GitHub, refusing one whose patches don't match, that leaves a changed file out, or whose open pull request GitHub diffs from elsewhere, and showing when a pull request has moved since: reviewers shown a change other than the one they approve.
 - The desktop app checking a tour against local commits as it opens one: a tour shared as a folder showing a change other than its commits'.
 - Publishing only by someone who can write to the repository, and only where its owner has installed the App: a tour published under a repository its publisher doesn't control, and an organization's code reaching an instance it didn't choose.
 - Deleting a tour three days after the last of its pull requests closes, 30 days after publishing if they'd closed before, and once no one has opened it for 30 days, or at once by its publisher or an administrator: tours, and whatever they captured by accident, outliving their use.
@@ -41,6 +41,7 @@ A tour holds the organization's confidential source code: its pull requests' pat
 - Whoever can deploy to the app can read its secrets and every tour: they administer the instance.
 - The tour tool keeps an author's GitHub token, and the token that renews it for six months, in their own user settings: publishing then needs no sign-in each time, and the tokens can only read, through the App, what the Git credentials on that machine already reach.
 - A publisher copies another repository's code into a tour's prose or an unchecked tour: anyone who can read code can already copy it elsewhere.
+- A tour of pull requests that had closed when it was published starts its diffs wherever its author says, since GitHub's base for a closed pull request no longer shows where it forked: such a tour is a record, read after the review.
 - A reader keeps a repository's tours for minutes after losing it on GitHub: asking GitHub on every request would make every read wait on it.
 - A tour of a pull request open for long goes once no one has opened it for 30 days: the alternative was holding the App's private key.
 - A lost tour can't be restored, since tours aren't backed up: its author publishes it again from its source.

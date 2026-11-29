@@ -89,13 +89,23 @@ test("publishes a tour, signing in to GitHub once, and deletes it again", async 
     try {
         let first = await run("publish", folder, "--to", instance)
         let second = await run("publish", folder, "--to", instance)
+        // Once its token lapses, the tool renews it without signing in again.
+        let kept = JSON.parse(readFileSync(tokens, "utf8"))
+        kept[instance].expires = 0
+        writeFileSync(tokens, JSON.stringify(kept))
+        let renewed = await run("publish", folder, "--to", instance)
         let address = first.stdout.trim()
         let removed = await run("unpublish", address)
 
         expect([first.code, first.stderr]).toEqual([0, `To publish, sign in to GitHub: open ${github.url}/login/device and enter WDJB-MJHT\n`])
         expect(address).toMatch(/^http:\/\/localhost:\d+\/t\/[\w-]{22}$/)
         expect([second.code, second.stderr]).toEqual([0, ""])
+        expect([renewed.code, renewed.stderr]).toEqual([0, ""])
         expect(github.requests.filter(request => request == "POST /login/device/code")).toHaveLength(1)
+        expect(github.requests.filter(request => request.startsWith("grant "))).toEqual([
+            "grant urn:ietf:params:oauth:grant-type:device_code",
+            "grant refresh_token",
+        ])
         expect([removed.code, removed.stdout.trim()]).toEqual([0, `Deleted ${address}`])
         expect(store.names().filter(name => name.includes(address.split("/").at(-1)!))).toEqual([])
         expect(existsSync(tokens) && Object.keys(JSON.parse(readFileSync(tokens, "utf8")))).toEqual([instance])

@@ -1,6 +1,6 @@
 # tour-web
 
-Hosts [Laneway Tours](../GLOSSARY.md) on the web, so a reviewer can read a tour from a link in its pull request. Readers sign in with GitHub and read a tour only while GitHub says they can read its repository ([ADR 0034](../docs/adr/0034-host-tours-on-azure-for-whoever-can-read-their-repository.md)). Each tour is checked against its commits on GitHub when it's published ([ADR 0035](../docs/adr/0035-check-a-tour-against-its-commits-wherever-its-read.md)).
+Hosts [Laneway Tours](../GLOSSARY.md) on the web, so a reviewer can read a tour from a link in its pull request. Readers sign in with GitHub and read a tour only while GitHub says they can read its repository ([ADR 0034](../docs/adr/0034-host-tours-on-azure-for-whoever-can-read-their-repository.md)). Each tour is checked against its commits on GitHub when it's published, and each open pull request's diff there against the tour's ([ADR 0035](../docs/adr/0035-check-a-tour-against-its-commits-wherever-its-read.md)).
 
 It's one Azure Functions app on the Flex Consumption plan, with a GitHub App of its own, which an organization deploys into its own Azure subscription. Running a shared instance for other organizations needs its own risk assessment first.
 
@@ -10,7 +10,7 @@ It's one Azure Functions app on the Flex Consumption plan, with a GitHub App of 
 - Who published each tour, which GitHub repository it's of (by ID, so a repository later given the same name can't read it), and when it was last opened.
 - Logs of each request and who made it, never a tour's content, in Application Insights.
 
-A tour is deleted three days after the last of its pull requests closes, 30 days after it's published if they'd closed before, and once no one has opened it for 30 days. Its publisher can delete it sooner with `laneway-tour unpublish <address>`.
+A tour is deleted three days after the last of its pull requests closes, 30 days after it's published if they'd closed before, and once no one has opened it for 30 days. Its publisher can delete it sooner with `laneway-tour unpublish <address>`, and so can an administrator named in the `administratorIds` parameter by GitHub user ID (`gh api users/<login> --jq .id` gives it).
 
 ## Setting up an instance
 

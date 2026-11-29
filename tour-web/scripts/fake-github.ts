@@ -24,6 +24,8 @@ export interface FakePullRequest {
     merged?: boolean
     closedAt?: string
     head: string
+    /** Its base branch's commit. */
+    base?: string
 }
 
 export interface FakeRepository {
@@ -38,6 +40,8 @@ export interface FakeRepository {
     pulls: Record<number, FakePullRequest>
     /** Commits GitHub doesn't have yet, such as ones not pushed. */
     unpushed?: Set<string>
+    /** Lists trees as cut off, as GitHub does for very large ones. */
+    truncatedTrees?: boolean
 }
 
 export interface FakeGitHubOptions {
@@ -54,6 +58,7 @@ export interface FakeGitHubOptions {
 export function fakeGitHub(options: FakeGitHubOptions) {
     let codes = new Map<string, { login: string; challenge?: string }>()
     let devices = new Map<string, string>()
+    let renewals = new Map<string, string>()
     let requests: string[] = []
     /** Paths that fail with 500, such as to stand for GitHub being down. */
     let failing = new Set<string>()
@@ -82,6 +87,22 @@ export function fakeGitHub(options: FakeGitHubOptions) {
             let url = new URL(request.url)
             let path = url.pathname
             requests.push(`${request.method} ${path}`)
+            // A device flow's token renews without the client secret; one renewal token renews once.
+            let tokenFor = (login: string | undefined, renewable: boolean) => {
+                let user = options.users.find(candidate => candidate.login == login)
+                if (!user)
+                    return json({ error: "bad_verification_code" })
+                let renewal = `renew-${++serial}`
+                if (renewable)
+                    renewals.set(renewal, user.login)
+                return json({
+                    access_token: user.token,
+                    token_type: "bearer",
+                    expires_in: 28800,
+                    scope: "",
+                    ...renewable ? { refresh_token: renewal, refresh_token_expires_in: 15897600 } : {},
+                })
+            }
             if ([...failing].some(prefix => path.startsWith(prefix)))
                 return json({ message: "Server Error" }, 500)
 
@@ -108,18 +129,18 @@ export function fakeGitHub(options: FakeGitHubOptions) {
                     : Object.fromEntries(new URLSearchParams(text))
                 if (body.client_id != options.clientId)
                     return json({ error: "incorrect_client_credentials" })
-                let login: string | undefined
+                requests.push(`grant ${body.grant_type ?? "code"}`)
                 if (body.grant_type == "urn:ietf:params:oauth:grant-type:device_code")
-                    login = devices.get(body.device_code ?? "")
-                else {
-                    let granted = codes.get(body.code ?? "")
-                    codes.delete(body.code ?? "")
-                    let verified = !granted?.challenge || await challengeOf(body.code_verifier ?? "") == granted.challenge
-                    if (granted && verified && body.client_secret == options.clientSecret)
-                        login = granted.login
+                    return tokenFor(devices.get(body.device_code ?? ""), true)
+                if (body.grant_type == "refresh_token") {
+                    let login = renewals.get(body.refresh_token ?? "")
+                    renewals.delete(body.refresh_token ?? "")
+                    return tokenFor(login, true)
                 }
-                let user = options.users.find(candidate => candidate.login == login)
-                return json(user ? { access_token: user.token, token_type: "bearer", expires_in: 28800, scope: "" } : { error: "bad_verification_code" })
+                let granted = codes.get(body.code ?? "")
+                codes.delete(body.code ?? "")
+                let verified = !granted?.challenge || await challengeOf(body.code_verifier ?? "") == granted.challenge
+                return tokenFor(granted && verified && body.client_secret == options.clientSecret ? granted.login : undefined, false)
             }
 
             let user = userOf(request)
@@ -173,6 +194,7 @@ export function fakeGitHub(options: FakeGitHubOptions) {
                         merged_at: found.merged ? found.closedAt : null,
                         closed_at: found.closedAt ?? null,
                         head: { sha: found.head },
+                        ...found.base ? { base: { sha: found.base } } : {},
                     })
                     : missing()
             }
@@ -203,7 +225,7 @@ export function fakeGitHub(options: FakeGitHubOptions) {
                     let [mode, type, sha] = meta.split(" ")
                     return { path: name, mode, type, sha }
                 })
-                return json({ sha: tree[1], tree: entries, truncated: false })
+                return json({ sha: tree[1], tree: entries, truncated: !!repository.truncatedTrees })
             }
             let blob = rest.match(/^\/git\/blobs\/([0-9a-f]+)$/)
             if (blob) {

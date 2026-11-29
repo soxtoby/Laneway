@@ -28,6 +28,9 @@ param githubWebhookSecret string
 @description('32 random bytes as base64, such as from `openssl rand -base64 32`, which seal readers\' sessions.')
 param sessionKey string
 
+@description('The GitHub user IDs, comma-separated, of the administrators who can delete any tour they can read.')
+param administratorIds string = ''
+
 param githubUrl string = 'https://github.com'
 param githubApiUrl string = 'https://api.github.com'
 
@@ -150,6 +153,7 @@ resource settings 'Microsoft.Web/sites/config@2024-04-01' = {
     TOUR_WEB_SESSION_KEY: sessionKey
     TOURS_STORAGE_URL: storage.properties.primaryEndpoints.blob
     TOURS_CONTAINER: tours.name
+    TOUR_WEB_ADMIN_IDS: administratorIds
   }
 }
 

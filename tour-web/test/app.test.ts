@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { resolveTour } from "../../tour/src/resolve"
 import { png, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "../../tour/test/fixtures"
 import { fakeGitHub, type FakeGitHubOptions, type FakeRepository } from "../scripts/fake-github"
-import { createTourWeb } from "../src/server/app"
+import { createTourWeb, type Limits } from "../src/server/app"
 import { createSealer } from "../src/server/sessions"
 import { memoryStore } from "../src/server/store"
 
@@ -42,7 +42,9 @@ afterEach(() => {
 
 afterAll(removeDirectories)
 
-async function start(change: (repository: FakeRepository) => void = () => {}) {
+async function start(change: (repository: FakeRepository) => void = () => {}, instanceOptions: { limits?: Partial<Limits>; administrators?: number[] } = {}) {
+    // Each pull request's base branch is the one below it, as GitHub would diff it.
+    let bases = ["main", "recipes", "pantry"].map(branch => repository.git("rev-parse", branch).trim())
     let recipes: FakeRepository = {
         id: 41,
         owner: "example",
@@ -51,7 +53,7 @@ async function start(change: (repository: FakeRepository) => void = () => {}) {
         private: true,
         installed: true,
         access: { author: "write", reader: "read" },
-        pulls: Object.fromEntries(tour.stack.map(pr => [pr.number, { state: "open", head: pr.head.sha }])),
+        pulls: Object.fromEntries(tour.stack.map((pr, index) => [pr.number, { state: "open", head: pr.head.sha, base: bases[index] }])),
     }
     change(recipes)
     let options: FakeGitHubOptions = {
@@ -79,6 +81,7 @@ async function start(change: (repository: FakeRepository) => void = () => {}) {
         www,
         now: () => clock.now,
         log: (event, fields) => void events.push([event, fields]),
+        ...instanceOptions,
     })
     let call = (path: string, init: RequestInit = {}) => app.handle(new Request(`${instance}${path}`, init))
     let publish = async (
@@ -296,6 +299,62 @@ describe("tour-web", () => {
         let byAuthor = await remove({ authorization: `Bearer ${users.author.token}` })
 
         expect([byReader.status, fromElsewhere.status, byAuthor.status]).toEqual([403, 403, 204])
+        expect(store.names()).toEqual([])
+    }, 30000)
+
+    test("refuses a tour whose pull request GitHub diffs from somewhere else, or whose trees GitHub lists only in part", async () => {
+        let elsewhere = await start(recipes => recipes.pulls[11]!.base = repository.git("rev-parse", "pantry").trim())
+        let refused = await elsewhere.publish()
+        let truncated = await start(recipes => recipes.truncatedTrees = true)
+        let unavailable = await truncated.publish()
+
+        expect([refused.status, refused.body.problems]).toEqual([422, [
+            expect.stringMatching(/^#11: on GitHub its diff starts at \w{7}, not at \w{7} as the tour's does$/),
+        ]])
+        expect(unavailable.status).toBe(502)
+        expect([elsewhere.store.names(), truncated.store.names()]).toEqual([[], []])
+    }, 30000)
+
+    test("ends a session after eight hours, and a reader's access minutes after GitHub withdraws it", async () => {
+        let { call, publish, signIn, clock, recipes, github } = await start()
+        let { body } = await publish()
+        let reader = await signIn("reader")
+        let read = () => call(`/api/tours/${body.id}`, { headers: { cookie: reader } })
+
+        let first = await read()
+        recipes.access = { author: "write" }
+        let remembered = await read()
+        clock.now += 6 * 60 * 1000
+        let withdrawn = await read()
+        recipes.access = { author: "write", reader: "read" }
+        github.failing.add("/repos/example/recipe-box")
+        let unavailable = await read()
+        github.failing.clear()
+        clock.now += 8 * 60 * 60 * 1000
+        let expired = await read()
+
+        expect([first.status, remembered.status, withdrawn.status, unavailable.status, expired.status]).toEqual([200, 200, 404, 502, 401])
+    }, 30000)
+
+    test("caps the tours one person keeps, and the size of each", async () => {
+        let counted = await start(() => {}, { limits: { toursPerPublisher: 1 } })
+        let sized = await start(() => {}, { limits: { tourBytes: 2000 } })
+
+        let first = await counted.publish()
+        let second = await counted.publish()
+        let big = await sized.publish()
+
+        expect([first.status, second.status]).toEqual([201, 429])
+        expect([big.status, big.body.problems]).toEqual([422, [expect.stringMatching(/^It's \d+ MB; tours here hold 0 MB at most\.$/)]])
+    }, 30000)
+
+    test("lets an administrator delete any tour they can read", async () => {
+        let { call, publish, store } = await start(() => {}, { administrators: [users.reader.id] })
+        let { body } = await publish()
+
+        let removed = await call(`/api/tours/${body.id}`, { method: "DELETE", headers: { authorization: `Bearer ${users.reader.token}` } })
+
+        expect(removed.status).toBe(204)
         expect(store.names()).toEqual([])
     }, 30000)
 

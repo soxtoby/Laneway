@@ -28,6 +28,8 @@ export interface PullRequestState {
     merged: boolean
     closedAt?: string
     head: string
+    /** Its base branch's commit, from which GitHub diffs it where the two fork. */
+    base?: string
 }
 
 let name = /^[A-Za-z0-9_.-]+$/
@@ -103,10 +105,16 @@ export function gitHub(apiUrl: string, token: string, fetcher: typeof fetch = fe
             return undefined
         },
         async pullRequest(owner: string, repo: string, number: number): Promise<PullRequestState | undefined> {
-            let pull = await json<{ state: "open" | "closed"; merged_at: string | null; closed_at: string | null; head: { sha: string } }>(
-                `/repos/${repositoryName(owner, repo)}/pulls/${number}`,
-            )
-            return pull && { state: pull.state, merged: !!pull.merged_at, ...pull.closed_at ? { closedAt: pull.closed_at } : {}, head: pull.head.sha }
+            let pull = await json<
+                { state: "open" | "closed"; merged_at: string | null; closed_at: string | null; head: { sha: string }; base?: { sha?: string } }
+            >(`/repos/${repositoryName(owner, repo)}/pulls/${number}`)
+            return pull && {
+                state: pull.state,
+                merged: !!pull.merged_at,
+                ...pull.closed_at ? { closedAt: pull.closed_at } : {},
+                head: pull.head.sha,
+                ...pull.base?.sha ? { base: pull.base.sha } : {},
+            }
         },
         /** How `head` stands against `base`: GitHub's own comparison, without its capped list of files. */
         async compare(owner: string, repo: string, base: string, head: string) {
@@ -154,9 +162,10 @@ function githubCommits(
         if (!trees.has(sha)) {
             trees.set(
                 sha,
-                json<{ tree: TreeEntry[] }>(`/repos/${repository}/git/trees/${commit(sha)}`).then(found => {
-                    if (!found)
-                        throw new GitHubUnavailable(`A tree of ${repository} is missing`)
+                json<{ tree: TreeEntry[]; truncated?: boolean }>(`/repos/${repository}/git/trees/${commit(sha)}`).then(found => {
+                    // A folder GitHub lists only in part could hide a file the check must see.
+                    if (!found || found.truncated)
+                        throw new GitHubUnavailable(`A tree of ${repository} is missing or too big to list`)
                     return new Map(found.tree.map(entry => [entry.path, entry]))
                 }),
             )

@@ -4,7 +4,7 @@ import { imageSize } from "@laneway/tour/images"
 import { decodeText } from "@laneway/tour/patch"
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { extname, join } from "node:path"
-import { gitHub, GitHubSignedOut, GitHubUnavailable, type GitHubUser } from "./github"
+import { type GitHub, gitHub, GitHubSignedOut, GitHubUnavailable, type GitHubUser } from "./github"
 import { expired, type Kept } from "./retention"
 import { base64url, cookie, type Sealer, setCookie } from "./sessions"
 import { getJson, getText, putJson, putText, type Store } from "./store"
@@ -31,6 +31,8 @@ export interface TourWebOptions {
     /** The folder of the built viewer page. */
     www: string
     fetch?: typeof fetch
+    /** The GitHub user IDs of the instance's administrators, who can delete any tour they can read. */
+    administrators?: number[]
     /** Records what happened, by tour and person, never with a tour's content. */
     log?: (event: string, fields: Record<string, unknown>) => void
     now?: () => number
@@ -269,8 +271,8 @@ export function createTourWeb(options: TourWebOptions) {
         if (method == "POST" && part == "check")
             return json(200, await recheck(who, meta, await storedTour(id)))
         if (method == "DELETE" && part == undefined) {
-            if (meta.publisher.id != who.user.id)
-                return json(403, { error: "Only whoever published a tour can delete it." })
+            if (meta.publisher.id != who.user.id && !options.administrators?.includes(who.user.id))
+                return json(403, { error: "Only whoever published a tour, or an administrator, can delete it." })
             await remove(meta)
             log("deleted", { tour: id, user: who.user.login })
             return answer(204)
@@ -301,7 +303,7 @@ export function createTourWeb(options: TourWebOptions) {
     async function recheck(who: Identity, meta: Meta, tour: Tour) {
         if (meta.standing.state != "unchecked" || now() - Date.parse(meta.checkedAt) < 10 * 60 * 1000)
             return meta.standing
-        let standing = await checkTour(tour, github(who.token).commits(meta.repository.owner, meta.repository.name))
+        let { standing } = await vouch(github(who.token), meta.repository.owner, meta.repository.name, tour)
         await putJson(store, `tours/${meta.id}/meta.json`, { ...meta, standing, checkedAt: new Date(now()).toISOString() } satisfies Meta)
         log("checked", { tour: meta.id, user: who.user.login, standing: standing.state })
         return standing
@@ -368,10 +370,9 @@ export function createTourWeb(options: TourWebOptions) {
         if (published.length >= limits.toursPerPublisher)
             return json(429, { error: `You have ${published.length} tours here, the most anyone can. Delete one to publish another.` })
 
-        let standing = await checkTour(tour, hub.commits(owner, name))
+        let { standing, states } = await vouch(hub, owner, name, tour)
         if (standing.state == "mismatch")
             return json(422, { error: "This tour doesn't match its commits on GitHub.", problems: standing.problems })
-        let states = await Promise.all(tour.stack.map(pr => hub.pullRequest(owner, name, pr.number)))
 
         let id = base64url(crypto.getRandomValues(new Uint8Array(16)))
         let at = new Date(now()).toISOString()
@@ -398,6 +399,32 @@ export function createTourWeb(options: TourWebOptions) {
         await putText(store, `index/publishers/${who.user.id}/${id}`, "")
         log("published", { tour: id, user: who.user.login, repository: `${owner}/${name}`, standing: standing.state })
         return json(201, { id, url: `${origin}/t/${id}`, standing })
+    }
+
+    /**
+     * A tour checked against its commits on GitHub, and each open pull request's diff there against the tour's: GitHub
+     * diffs a pull request from where its base branch and its head fork, which is where the tour's diff must start.
+     */
+    async function vouch(hub: GitHub, owner: string, name: string, tour: Tour) {
+        let standing: Standing = await checkTour(tour, hub.commits(owner, name))
+        let states = await Promise.all(tour.stack.map(pr => hub.pullRequest(owner, name, pr.number)))
+        if (standing.state == "checked") {
+            let problems: string[] = []
+            for (let [index, pr] of tour.stack.entries()) {
+                let state = states[index]
+                if (state?.state != "open" || !state.base)
+                    continue
+                let compared = await hub.compare(owner, name, state.base, pr.head.sha)
+                if (compared && compared.mergeBase != pr.base.sha) {
+                    problems.push(
+                        `#${pr.number}: on GitHub its diff starts at ${compared.mergeBase.slice(0, 7)}, not at ${pr.base.sha.slice(0, 7)} as the tour's does`,
+                    )
+                }
+            }
+            if (problems.length)
+                standing = { state: "mismatch", problems }
+        }
+        return { standing, states }
     }
 
     async function remove(meta: Meta) {
