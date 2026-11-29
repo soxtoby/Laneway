@@ -84,4 +84,4 @@ let web = createTourWeb({
 let server = Bun.serve({ port, fetch: web.handle })
 console.log(`tour-web at ${server.url}, with GitHub stood in for at ${github.url}`)
 console.log(`Sign in to publish to it: node skills/laneway-tour/laneway-tour.mjs sign-in ${server.url.origin} --github ${github.url}`)
-console.log(`Then publish: node skills/laneway-tour/laneway-tour.mjs publish <tour folder> --to ${server.url.origin}`)
+console.log("Then publish: node skills/laneway-tour/laneway-tour.mjs publish <tour folder>")

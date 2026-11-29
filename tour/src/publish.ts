@@ -1,15 +1,14 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
-import { parseTour, type Tour } from "./format"
-import { type Git, openGit } from "./git"
-import { webRepository } from "./remote"
+import { parseTour } from "./format"
 
-// Publishing a tour to a tour-web instance (ADR 0034). The tool sends a tour or a token only to an instance its author
-// signed in to by hand with `sign-in`, and publishing never signs in, so neither a repository's file nor an agent can
-// send a tour somewhere new. Signing in is GitHub's device flow through the instance's own GitHub App, which needs no
-// secret of the App's. The token, the token that renews it, and the App and GitHub that granted them are kept for the
-// instance in the user's own settings, and renewing asks that GitHub, never the instance.
+// Publishing a tour to a tour-web instance (ADR 0034, ADR 0039). The tool sends a tour or a token only to an instance
+// its author signed in to by hand with `sign-in`, and publishing never signs in, so an agent can't send a tour somewhere
+// new. Tours go to the instance signed in to last unless told another. Signing in is GitHub's device flow through the
+// instance's own GitHub App, which needs no secret of the App's. The token, the token that renews it, and the App and
+// GitHub that granted them are kept for the instance in the user's own settings, and renewing asks that GitHub, never
+// the instance.
 
 export interface Publishing {
     /** Says something to whoever runs the tool, such as where to sign in. */
@@ -33,8 +32,13 @@ interface Tokens {
 
 type SignIn = App & Tokens
 
-/** Where a repository names, on its default branch, the instance its tours are published to. */
-export let instanceFile = ".laneway/tours.json"
+interface SignIns {
+    /** The instance signed in to last, where tours are published unless told another. */
+    default?: string
+    /** Each instance signed in to, by its origin. */
+    instances: Record<string, SignIn>
+}
+
 let github = "https://github.com"
 
 export class PublishError extends Error {
@@ -53,8 +57,9 @@ export function tokensPath() {
 }
 
 /**
- * Signs in to GitHub for an instance, which is what lets the tool publish there: run by hand, it's its author agreeing
- * to send tours there. The instance must sign in at GitHub itself unless `githubUrl` names another GitHub.
+ * Signs in to GitHub for an instance, which is what lets the tool publish there, and makes it where tours are published
+ * unless told another: run by hand, it's its author agreeing to send tours there. The instance must sign in at GitHub
+ * itself unless `githubUrl` names another GitHub.
  */
 export async function signIn(address: string, githubUrl: string | undefined, publishing: Publishing) {
     let instance = origin(address)
@@ -69,21 +74,22 @@ export async function signIn(address: string, githubUrl: string | undefined, pub
     let app = { clientId: config.clientId, githubUrl: expected }
     let tokens = await deviceFlow(instance, app, publishing)
     let signIns = readSignIns()
-    signIns[instance] = { ...app, ...tokens }
+    signIns.instances[instance] = { ...app, ...tokens }
+    signIns.default = instance
     writeSignIns(signIns)
     return instance
 }
 
 /**
- * Publishes the tour in a folder to the instance `to` names, or else the one its repository names, returning its
- * address on the instance and how it stands against its commits.
+ * Publishes the tour in a folder to the instance `to` names, or else the one signed in to last, returning its address on
+ * the instance and how it stands against its commits.
  */
-export async function publishTour(folder: string, destination: { to?: string; repository: string }, publishing: Publishing) {
+export async function publishTour(folder: string, to: string | undefined, publishing: Publishing) {
     let tour = parseTour(JSON.parse(readFileSync(join(folder, "tour.json"), "utf8")))
     if (!tour.ok)
         throw new PublishError("This isn't a tour to publish.", tour.problems)
 
-    let instance = destination.to == undefined ? namedInstance(openGit(destination.repository), tour.value) : origin(destination.to)
+    let instance = to == undefined ? defaultInstance(publishing) : origin(to)
     let screens = Object.fromEntries(tour.value.screens.map(screen => [screen.image, readFileSync(join(folder, screen.image)).toString("base64")]))
     let body = JSON.stringify({ tour: tour.value, screens })
     let response = await authorized(instance, publishing, token =>
@@ -118,43 +124,14 @@ export async function unpublishTour(address: string, publishing: Publishing) {
     }
 }
 
-/**
- * The instance the repository's default branch names for its tours, as last fetched from the remote the tour links to,
- * so that a branch can't choose where its tour goes.
- */
-function namedInstance(git: Git, tour: Tour) {
-    let repositoryUrl = tour.repository.url?.toLowerCase()
-    if (!repositoryUrl)
-        throw new PublishError("The tour doesn't link to its repository on GitHub: build it again with --web https://github.com/<owner>/<name>.")
-    let remote = git.remotes().find(name => webRepository(git.remoteUrl(name))?.toLowerCase() == repositoryUrl)
-    if (!remote)
-        throw new PublishError(`The repository has no remote for ${tour.repository.url}: publish from a clone of it, or pass --to <instance>.`)
-
-    let named = readNamed(git, remote) as { publishTo?: unknown } | null | undefined
-    if (typeof named?.publishTo != "string")
-        throw new PublishError(`${instanceFile} on ${remote}/HEAD isn't { "publishTo": "<instance address>" }.`)
-    return origin(named.publishTo)
-}
-
-// Named in full, since a short name such as origin/HEAD finds a tag or a branch of that name first.
-function readNamed(git: Git, remote: string): unknown {
-    let defaultBranch = `refs/remotes/${remote}/HEAD`
-    try {
-        git.commit(defaultBranch)
-    } catch {
-        throw new PublishError(`The repository doesn't know ${remote}'s default branch: \`git remote set-head ${remote} --auto\` asks ${remote} for it.`)
+function defaultInstance(publishing: Publishing) {
+    let instance = readSignIns().default
+    if (!instance) {
+        throw new PublishError(
+            `You haven't signed in to an instance to publish to. Run this yourself, in a terminal, with its address: ${publishing.command} sign-in <instance>`,
+        )
     }
-    let text: string
-    try {
-        text = new TextDecoder().decode(git.blob(defaultBranch, instanceFile))
-    } catch {
-        throw new PublishError(`${remote}/HEAD, as last fetched, has no ${instanceFile} naming where to publish: commit one there, or pass --to <instance>.`)
-    }
-    try {
-        return JSON.parse(text)
-    } catch {
-        return undefined
-    }
+    return instance
 }
 
 /** An address's origin, such as https://tours.example.com, however it was written. */
@@ -189,7 +166,7 @@ async function authorized(instance: string, publishing: Publishing, send: (token
 
 async function token(instance: string, publishing: Publishing, renew: boolean) {
     let signIns = readSignIns()
-    let kept = signIns[instance]
+    let kept = signIns.instances[instance]
     if (!kept?.clientId || !kept.githubUrl) {
         throw new PublishError(
             `You haven't signed in to ${instance}. To publish tours there, run this yourself, in a terminal: ${publishing.command} sign-in ${instance}`,
@@ -204,7 +181,7 @@ async function token(instance: string, publishing: Publishing, renew: boolean) {
         : undefined
     if (!renewed)
         throw signInAgain(instance, publishing)
-    signIns[instance] = { ...kept, ...renewed }
+    signIns.instances[instance] = { ...kept, ...renewed }
     writeSignIns(signIns)
     return renewed.access
 }
@@ -271,13 +248,14 @@ async function postForm<T>(url: string, fields: Record<string, string>) {
     return await response.json() as T
 }
 
-/** Each instance signed in to, by its origin. One kept before sign-ins named their App and GitHub has neither. */
-function readSignIns() {
-    return readJson<Record<string, SignIn>>(tokensPath()) ?? {}
+/** The instances signed in to. A file kept before sign-ins named their App and GitHub holds none. */
+function readSignIns(): SignIns {
+    let kept = readJson<Partial<SignIns>>(tokensPath())
+    return { default: kept?.default, instances: kept?.instances ?? {} }
 }
 
 // Only its owner can read the file, where the system allows it.
-function writeSignIns(signIns: Record<string, SignIn>) {
+function writeSignIns(signIns: SignIns) {
     let path = tokensPath()
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, JSON.stringify(signIns), { mode: 0o600 })

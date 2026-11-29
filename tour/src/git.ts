@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process"
 import type { CommitChange } from "./check"
 
 // Git, read-only: a tour reads commits the repository already has with `show`, `diff`, and `merge-base`, and may read
-// its remotes' names and URLs. Every output a tour keeps is pinned against the user's configuration, so the same
-// commits give the same tour anywhere.
+// a remote's URL. Every output a tour keeps is pinned against the user's configuration, so the same commits give the
+// same tour anywhere.
 
 export let pinned = [
     "-c",
@@ -48,8 +48,6 @@ export interface Git {
     diff(from: string, to: string, path: string, context: number): string
     /** A remote's URL, if the repository has that remote. */
     remoteUrl(name: string): string | undefined
-    /** The names of the repository's remotes. */
-    remotes(): string[]
 }
 
 export function openGit(repository: string): Git {
@@ -90,7 +88,6 @@ export function openGit(repository: string): Git {
                 return undefined
             }
         },
-        remotes: () => run(["remote"]).split("\n").map(remote => remote.trim()).filter(Boolean),
     }
 }
 

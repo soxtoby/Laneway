@@ -7015,9 +7015,7 @@ function openGit(repository) {
       } catch {
         return;
       }
-    },
-    remotes: () => run(["remote"]).split(`
-`).map((remote) => remote.trim()).filter(Boolean)
+    }
   };
 }
 function parseRawChanges(output) {
@@ -7091,7 +7089,6 @@ function localCommits(repository, executable = "git") {
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-var instanceFile = ".laneway/tours.json";
 var github = "https://github.com";
 
 class PublishError extends Error {
@@ -7117,15 +7114,16 @@ async function signIn(address, githubUrl, publishing) {
   let app = { clientId: config.clientId, githubUrl: expected };
   let tokens = await deviceFlow(instance, app, publishing);
   let signIns = readSignIns();
-  signIns[instance] = { ...app, ...tokens };
+  signIns.instances[instance] = { ...app, ...tokens };
+  signIns.default = instance;
   writeSignIns(signIns);
   return instance;
 }
-async function publishTour(folder, destination, publishing) {
+async function publishTour(folder, to, publishing) {
   let tour = parseTour(JSON.parse(readFileSync(join(folder, "tour.json"), "utf8")));
   if (!tour.ok)
     throw new PublishError("This isn't a tour to publish.", tour.problems);
-  let instance = destination.to == undefined ? namedInstance(openGit(destination.repository), tour.value) : origin(destination.to);
+  let instance = to == undefined ? defaultInstance(publishing) : origin(to);
   let screens = Object.fromEntries(tour.value.screens.map((screen) => [screen.image, readFileSync(join(folder, screen.image)).toString("base64")]));
   let body = JSON.stringify({ tour: tour.value, screens });
   let response = await authorized(instance, publishing, (token) => fetch(`${instance}/api/tours`, {
@@ -7150,36 +7148,12 @@ async function unpublishTour(address, publishing) {
     throw new PublishError(answer.error ?? `The instance answered ${response.status}.`);
   }
 }
-function namedInstance(git, tour) {
-  let repositoryUrl = tour.repository.url?.toLowerCase();
-  if (!repositoryUrl)
-    throw new PublishError("The tour doesn't link to its repository on GitHub: build it again with --web https://github.com/<owner>/<name>.");
-  let remote = git.remotes().find((name) => webRepository(git.remoteUrl(name))?.toLowerCase() == repositoryUrl);
-  if (!remote)
-    throw new PublishError(`The repository has no remote for ${tour.repository.url}: publish from a clone of it, or pass --to <instance>.`);
-  let named = readNamed(git, remote);
-  if (typeof named?.publishTo != "string")
-    throw new PublishError(`${instanceFile} on ${remote}/HEAD isn't { "publishTo": "<instance address>" }.`);
-  return origin(named.publishTo);
-}
-function readNamed(git, remote) {
-  let defaultBranch = `refs/remotes/${remote}/HEAD`;
-  try {
-    git.commit(defaultBranch);
-  } catch {
-    throw new PublishError(`The repository doesn't know ${remote}'s default branch: \`git remote set-head ${remote} --auto\` asks ${remote} for it.`);
+function defaultInstance(publishing) {
+  let instance = readSignIns().default;
+  if (!instance) {
+    throw new PublishError(`You haven't signed in to an instance to publish to. Run this yourself, in a terminal, with its address: ${publishing.command} sign-in <instance>`);
   }
-  let text;
-  try {
-    text = new TextDecoder().decode(git.blob(defaultBranch, instanceFile));
-  } catch {
-    throw new PublishError(`${remote}/HEAD, as last fetched, has no ${instanceFile} naming where to publish: commit one there, or pass --to <instance>.`);
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    return;
-  }
+  return instance;
 }
 function origin(address) {
   let url = URL.canParse(address) ? new URL(address) : undefined;
@@ -7208,7 +7182,7 @@ async function authorized(instance, publishing, send) {
 }
 async function token(instance, publishing, renew) {
   let signIns = readSignIns();
-  let kept = signIns[instance];
+  let kept = signIns.instances[instance];
   if (!kept?.clientId || !kept.githubUrl) {
     throw new PublishError(`You haven't signed in to ${instance}. To publish tours there, run this yourself, in a terminal: ${publishing.command} sign-in ${instance}`);
   }
@@ -7220,7 +7194,7 @@ async function token(instance, publishing, renew) {
   }) : undefined;
   if (!renewed)
     throw signInAgain(instance, publishing);
-  signIns[instance] = { ...kept, ...renewed };
+  signIns.instances[instance] = { ...kept, ...renewed };
   writeSignIns(signIns);
   return renewed.access;
 }
@@ -7273,7 +7247,8 @@ async function postForm(url, fields) {
   return await response.json();
 }
 function readSignIns() {
-  return readJson(tokensPath()) ?? {};
+  let kept = readJson(tokensPath());
+  return { default: kept?.default, instances: kept?.instances ?? {} };
 }
 function writeSignIns(signIns) {
   let path = tokensPath();
@@ -7684,7 +7659,7 @@ var usage = `Usage:
   laneway-tour check <source.json> [--repo <dir>] [--web <url> | --no-web]
   laneway-tour verify <tour dir> [--repo <dir>]
   laneway-tour sign-in <url> [--github <url>]
-  laneway-tour publish <tour dir> [--to <url>] [--repo <dir>]
+  laneway-tour publish <tour dir> [--to <url>]
   laneway-tour unpublish <tour url>
   laneway-tour schema [source | tour]
 
@@ -7693,11 +7668,10 @@ build      Writes the tour to <dir>/tour.json, with its screenshots in <dir>/scr
 check      Reports what's wrong with the source, writing nothing.
 verify     Checks a built tour against its commits in the repository.
 sign-in    Signs in to GitHub for a tour-web instance, such as https://tours.example.com, so
-           you can publish to it. Run it yourself, in a terminal: it's how you agree to send
-           tours there.
-publish    Publishes a built tour to a tour-web instance you've signed in to, prints its
-           address, and adds it to published.json in the tour's folder. The instance is --to,
-           or the one ${instanceFile} names on the repository's default branch.
+           you can publish to it, and publishes there from then on unless --to names another.
+           Run it yourself, in a terminal: it's how you agree to send tours there.
+publish    Publishes a built tour to the tour-web instance you signed in to last, or --to,
+           prints its address, and adds it to published.json in the tour's folder.
 unpublish  Deletes a tour you published, by its address.
 schema     Prints the JSON Schema of a tour source, or of a resolved tour.
 
@@ -7735,10 +7709,10 @@ ${usage}`);
   if (command == "verify" && target && positionals.length == 2)
     return verify(target, values.repo);
   if (command == "sign-in" && target && positionals.length == 2)
-    return reported(async () => `Signed in: you can publish tours to ${await signIn(target, values.github, publishing)}`);
+    return reported(async () => `Signed in: tours publish to ${await signIn(target, values.github, publishing)} from now on`);
   if (command == "publish" && target && positionals.length == 2) {
     return reported(async () => {
-      let { url, standing } = await publishTour(resolve(target), { to: values.to, repository: resolve(values.repo ?? ".") }, publishing);
+      let { url, standing } = await publishTour(resolve(target), values.to, publishing);
       return standing == "unchecked" ? `${url}
 (Not checked against its commits yet: GitHub doesn't have them all.)` : url;
     });

@@ -4,7 +4,7 @@ import { parseArgs } from "node:util"
 import { checkTour } from "./check"
 import { jsonSchema, parseSource, parseTour, sourceVersion, tourVersion } from "./format"
 import { localCommits } from "./local-commits"
-import { instanceFile, PublishError, type Publishing, publishTour, signIn, unpublishTour } from "./publish"
+import { PublishError, type Publishing, publishTour, signIn, unpublishTour } from "./publish"
 import { resolveTour } from "./resolve"
 
 // laneway-tour: resolves a tour source an agent wrote into a tour, against the repository it describes. It runs on
@@ -15,7 +15,7 @@ let usage = `Usage:
   laneway-tour check <source.json> [--repo <dir>] [--web <url> | --no-web]
   laneway-tour verify <tour dir> [--repo <dir>]
   laneway-tour sign-in <url> [--github <url>]
-  laneway-tour publish <tour dir> [--to <url>] [--repo <dir>]
+  laneway-tour publish <tour dir> [--to <url>]
   laneway-tour unpublish <tour url>
   laneway-tour schema [source | tour]
 
@@ -24,11 +24,10 @@ build      Writes the tour to <dir>/tour.json, with its screenshots in <dir>/scr
 check      Reports what's wrong with the source, writing nothing.
 verify     Checks a built tour against its commits in the repository.
 sign-in    Signs in to GitHub for a tour-web instance, such as https://tours.example.com, so
-           you can publish to it. Run it yourself, in a terminal: it's how you agree to send
-           tours there.
-publish    Publishes a built tour to a tour-web instance you've signed in to, prints its
-           address, and adds it to published.json in the tour's folder. The instance is --to,
-           or the one ${instanceFile} names on the repository's default branch.
+           you can publish to it, and publishes there from then on unless --to names another.
+           Run it yourself, in a terminal: it's how you agree to send tours there.
+publish    Publishes a built tour to the tour-web instance you signed in to last, or --to,
+           prints its address, and adds it to published.json in the tour's folder.
 unpublish  Deletes a tour you published, by its address.
 schema     Prints the JSON Schema of a tour source, or of a resolved tour.
 
@@ -65,10 +64,10 @@ export async function main(args: string[]) {
     if (command == "verify" && target && positionals.length == 2)
         return verify(target, values.repo)
     if (command == "sign-in" && target && positionals.length == 2)
-        return reported(async () => `Signed in: you can publish tours to ${await signIn(target, values.github, publishing)}`)
+        return reported(async () => `Signed in: tours publish to ${await signIn(target, values.github, publishing)} from now on`)
     if (command == "publish" && target && positionals.length == 2) {
         return reported(async () => {
-            let { url, standing } = await publishTour(resolve(target), { to: values.to, repository: resolve(values.repo ?? ".") }, publishing)
+            let { url, standing } = await publishTour(resolve(target), values.to, publishing)
             return standing == "unchecked" ? `${url}\n(Not checked against its commits yet: GitHub doesn't have them all.)` : url
         })
     }

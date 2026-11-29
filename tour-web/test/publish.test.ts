@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test"
-import { execFileSync, spawn } from "node:child_process"
+import { spawn } from "node:child_process"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import type { Tour } from "../../tour/src/format"
@@ -84,7 +84,7 @@ test("publish to an instance signed in to by hand renews its token, records each
     let signedIn = await run("sign-in", instance.url, "--github", instance.github.url)
     let first = await run("publish", folder, "--to", `${instance.url}/`)
     let kept = JSON.parse(readFileSync(tokens, "utf8"))
-    kept[instance.url].expires = 0
+    kept.instances[instance.url].expires = 0
     writeFileSync(tokens, JSON.stringify(kept))
     let renewed = await run("publish", folder, "--to", instance.url)
     let address = first.stdout.trim()
@@ -92,7 +92,7 @@ test("publish to an instance signed in to by hand renews its token, records each
 
     expect([signedIn.code, signedIn.stdout, signedIn.stderr]).toEqual([
         0,
-        `Signed in: you can publish tours to ${instance.url}\n`,
+        `Signed in: tours publish to ${instance.url} from now on\n`,
         `To publish tours to ${instance.url}, sign in to GitHub: open ${instance.github.url}/login/device and enter WDJB-MJHT\n`,
     ])
     expect([first.code, first.stderr, renewed.code, renewed.stderr]).toEqual([0, "", 0, ""])
@@ -109,31 +109,26 @@ test("publish to an instance signed in to by hand renews its token, records each
     expect(instance.store.names().filter(name => name.includes(address.split("/").at(-1)!))).toEqual([])
 }, 60000)
 
-test("publish without --to publishes to the instance the repository's default branch names, not a tag or its working tree", async () => {
-    let instance = await startInstance()
-    await run("sign-in", instance.url, "--github", instance.github.url)
-    let clone = cloneNaming("https://github.com/example/recipe-box.git", instance.url)
-    shadowDefaultBranch(clone, "https://elsewhere.example")
+test("publish without --to publishes to the instance signed in to last", async () => {
+    let first = await startInstance()
+    let last = await startInstance()
+    await run("sign-in", first.url, "--github", first.github.url)
+    await run("sign-in", last.url, "--github", last.github.url)
 
-    let result = await run("publish", folder, "--repo", clone)
+    let result = await run("publish", folder)
 
     expect([result.code, result.stderr]).toEqual([0, ""])
-    expect(result.stdout.startsWith(`${instance.url}/t/`)).toBe(true)
+    expect(result.stdout.startsWith(`${last.url}/t/`)).toBe(true)
+    expect(first.requests.filter(request => request.startsWith("POST"))).toEqual([])
 }, 60000)
 
-test("publish without --to from a clone of another repository sends nothing", async () => {
-    let instance = await startInstance()
-    await run("sign-in", instance.url, "--github", instance.github.url)
-    let requested = instance.requests.length
-    let clone = cloneNaming("https://github.com/example/elsewhere.git", instance.url)
-
-    let result = await run("publish", folder, "--repo", clone)
+test("publish without --to before any sign-in says how to sign in", async () => {
+    let result = await run("publish", folder)
 
     expect([result.code, result.stderr]).toEqual([
         1,
-        "The repository has no remote for https://github.com/example/recipe-box: publish from a clone of it, or pass --to <instance>.\n",
+        `You haven't signed in to an instance to publish to. Run this yourself, in a terminal, with its address: node "${bundle}" sign-in <instance>\n`,
     ])
-    expect(instance.requests.length).toBe(requested)
 }, 60000)
 
 test("verifies a built tour against the repository it's of", async () => {
@@ -221,33 +216,4 @@ function run(...args: string[]) {
         child.stderr.on("data", chunk => stderr += chunk)
         child.on("close", code => done({ code, stdout, stderr }))
     })
-}
-
-/**
- * A clone of the repository at `remoteUrl` whose default branch, as last fetched, names an instance for its tours, with
- * nothing else in it.
- */
-function cloneNaming(remoteUrl: string, instance: string) {
-    let root = temporaryDirectory("clone")
-    let git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { stdio: ["ignore", "pipe", "pipe"] })
-    git("init", "-q", "-b", "main")
-    mkdirSync(join(root, ".laneway"))
-    writeFileSync(join(root, ".laneway", "tours.json"), JSON.stringify({ publishTo: instance }))
-    git("add", "-A")
-    git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "Name where tours are published")
-    git("remote", "add", "origin", remoteUrl)
-    git("update-ref", "refs/remotes/origin/main", "HEAD")
-    git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
-    return root
-}
-
-/**
- * Names another instance where a clone could mistake it for the default branch's: in its working tree, and in a
- * commit tagged `origin/HEAD`, as a tag anyone who can push one would arrive by fetching.
- */
-function shadowDefaultBranch(root: string, instance: string) {
-    let git = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { stdio: ["ignore", "pipe", "pipe"] })
-    writeFileSync(join(root, ".laneway", "tours.json"), JSON.stringify({ publishTo: instance }))
-    git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qam", "Publish somewhere else")
-    git("tag", "origin/HEAD")
 }

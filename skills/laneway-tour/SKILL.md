@@ -14,6 +14,7 @@ Write the source as `tour-source.json` in `laneway-tours/<repository folder's na
 ## Steps
 
 1. **Read the change.**
+    - When the user asked you to open the pull request too, push its branch and open it first, so the tour has its number.
     - Find the stack: what it's built on, such as `origin/main`, and each entry from the bottom up, with its title and head, and its number when it's a pull request. A branch without a pull request has no number: the tour names it by its head, so its head is the branch, such as `pantry` or `origin/pantry`, and its title says what it does, as its latest commit's subject may. Name refs that hold each entry's latest commits: the author's own branches, or `origin/<branch>` once you've fetched someone else's. For an existing pull request, fetch its branches first; `gh pr view` gives its description and comments, and without `gh`, ask the user for them.
     - Read each pull request's description, its issue, any decision record each entry adds, and each entry's whole diff from where it forks from the one below, as the tour shows it: `git -c core.quotePath=false diff <below>...<head>`. The three dots matter: the diff starts where the entry forks, so it shows only that entry's changes.
     - Check that each entry sits on the latest commit of the one below (`git merge-base --is-ancestor <below> <head>`). One that doesn't is behind, forking at `git merge-base <below> <head>`: say so in its `note`, such as "Behind #11: it forks from #11's first commit", and weigh it in the merge risk.
