@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { checkTour } from "../src/check"
 import type { TourSource } from "../src/format"
+import { localCommits } from "../src/local-commits"
 import { type Resolved, resolveTour } from "../src/resolve"
 import { hostileConfig, png, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "./fixtures"
 
@@ -151,6 +153,29 @@ describe("resolveTour", () => {
             "edge menu→nowhere: unknown node",
             'screen list: the hotspot "Add" runs past the 800×465 screenshot',
         ])
+    }, 30000)
+
+    test("on a changed file the tour leaves out, asks for it, since All files is every file", () => {
+        let sut = resolveRecipes(recipeSource({ otherFiles: [] }))
+
+        expect(sut.problems).toEqual(["#11 changes src/crème.ts, which the tour doesn't show: add it to the code map or to otherFiles"])
+    }, 30000)
+
+    test("on a file whose .gitattributes turn its diff off, calls it binary wherever it's read", async () => {
+        let marked = stackRepository()
+        marked.git("checkout", "-q", "windows")
+        writeFileSync(join(marked.root, ".gitattributes"), "*.lock -diff\n")
+        writeFileSync(join(marked.root, "deps.lock"), "flour 1\n")
+        marked.git("add", "-A")
+        marked.git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "Lock the pantry")
+        let source = recipeSource()
+        source.otherFiles!.push({ path: ".gitattributes", pr: 13, note: "Locks aren't diffed." }, { path: "deps.lock", pr: 13, note: "Locks flour." })
+
+        let sut = resolveRecipes(source, marked.root)
+
+        expect(sut.problems).toEqual([])
+        expect(sut.tour!.files["13:deps.lock"]).toMatchObject({ binary: true, hunkLines: [] })
+        expect(await checkTour(sut.tour!, localCommits(marked.root))).toEqual({ state: "checked" })
     }, 30000)
 
     test("on a head the repository doesn't have, reports it and reads nothing else", () => {

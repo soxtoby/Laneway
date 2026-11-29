@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process"
+import type { CommitChange } from "./check"
 
 // Git, read-only: a tour reads commits the repository already has with `show`, `diff`, and `merge-base`, and may read
 // a remote's URL. Every output a tour keeps is pinned against the user's configuration, so the same commits give the
 // same tour anywhere.
 
-let pinned = [
+export let pinned = [
     "-c",
     "core.quotePath=false",
     "-c",
@@ -22,7 +23,7 @@ let pinned = [
     "-c",
     "color.ui=never",
 ]
-let diffOptions = [
+export let diffOptions = [
     "--no-ext-diff",
     "--no-textconv",
     "--no-color",
@@ -39,23 +40,23 @@ export interface Git {
     /** The commit a ref names. */
     commit(ref: string): string
     mergeBase(one: string, other: string): string
-    /** A file's text in a commit. */
-    show(commit: string, path: string): string
-    /** Each changed path's status, A, D, M, or T, between two commits. */
-    changes(from: string, to: string): Map<string, string>
-    /** Each changed path's added and removed lines; a binary file has none. */
-    numstat(from: string, to: string): Map<string, { added: number; removed: number } | undefined>
-    /** One file's patch between two commits, with `context` lines around each change. */
+    /** A file's bytes in a commit. */
+    blob(commit: string, path: string): Uint8Array
+    /** Each path that differs between two commits, and whether it's a submodule's. */
+    changes(from: string, to: string): Map<string, CommitChange>
+    /** One file's patch between two commits as text, with `context` lines around each change. */
     diff(from: string, to: string, path: string, context: number): string
     /** A remote's URL, if the repository has that remote. */
     remoteUrl(name: string): string | undefined
 }
 
 export function openGit(repository: string): Git {
-    let run = (args: string[]) => {
+    function run(args: string[]): string
+    function run(args: string[], encoding: "buffer"): Uint8Array
+    function run(args: string[], encoding: "utf8" | "buffer" = "utf8"): string | Uint8Array {
         try {
             return execFileSync("git", ["-C", repository, ...pinned, ...args], {
-                encoding: "utf8",
+                encoding,
                 maxBuffer: 512 * 1024 * 1024,
                 stdio: ["ignore", "pipe", "pipe"],
                 // Paths are paths, never pathspec magic such as `:(glob)`.
@@ -63,7 +64,7 @@ export function openGit(repository: string): Git {
                 windowsHide: true,
             })
         } catch (error) {
-            let stderr = (error as { stderr?: string }).stderr?.trim()
+            let stderr = String((error as { stderr?: unknown }).stderr ?? "").trim()
             throw new GitError(stderr || (error instanceof Error ? error.message : String(error)))
         }
     }
@@ -75,24 +76,10 @@ export function openGit(repository: string): Git {
     return {
         commit: ref => run(["show", "-s", "--no-patch", "--format=%H", `${revision(ref)}^{commit}`]).trim(),
         mergeBase: (one, other) => run(["merge-base", revision(one), revision(other)]).trim(),
-        show: (commit, path) => run(["show", "--no-textconv", `${revision(commit)}:${path}`]),
-        changes(from, to) {
-            let fields = run(["diff", ...diffOptions, "--name-status", "-z", revision(from), revision(to)]).split("\0")
-            let changes = new Map<string, string>()
-            for (let index = 0; index + 1 < fields.length; index += 2)
-                changes.set(fields[index + 1]!, fields[index]!)
-            return changes
-        },
-        numstat(from, to) {
-            let stats = new Map<string, { added: number; removed: number } | undefined>()
-            for (let entry of run(["diff", ...diffOptions, "--numstat", "-z", revision(from), revision(to)]).split("\0")) {
-                let [added, removed, path] = entry.split("\t")
-                if (path != undefined)
-                    stats.set(path, added == "-" ? undefined : { added: Number(added), removed: Number(removed) })
-            }
-            return stats
-        },
-        diff: (from, to, path, context) => run(["diff", ...diffOptions, `-U${context}`, revision(from), revision(to), "--", path]),
+        blob: (commit, path) => run(["cat-file", "blob", `${revision(commit)}:${path}`], "buffer"),
+        changes: (from, to) => parseRawChanges(run(["diff", ...diffOptions, "--raw", "--no-abbrev", "-z", revision(from), revision(to)])),
+        // As text: whether a file is binary is the tour's to decide, from its commits alone.
+        diff: (from, to, path, context) => run(["diff", ...diffOptions, "--text", `-U${context}`, revision(from), revision(to), "--", path]),
         remoteUrl(name) {
             try {
                 return run(["remote", "get-url", revision(name)]).trim() || undefined
@@ -101,4 +88,19 @@ export function openGit(repository: string): Git {
             }
         },
     }
+}
+
+/** `git diff --raw -z` as each path's change: a mode of 160000 on either side is a submodule's. */
+export function parseRawChanges(output: string) {
+    let fields = output.split("\u0000")
+    let changes = new Map<string, CommitChange>()
+    for (let index = 0; index + 1 < fields.length; index += 2) {
+        let [oldMode, newMode, , , status] = fields[index]!.replace(/^:/, "").split(" ")
+        let kind = status?.[0]
+        changes.set(fields[index + 1]!, {
+            status: kind == "A" ? "added" : kind == "D" ? "deleted" : "modified",
+            submodule: oldMode == "160000" || newMode == "160000",
+        })
+    }
+    return changes
 }

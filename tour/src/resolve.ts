@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs"
 import { isAbsolute, resolve as resolvePath } from "node:path"
+import { attributeFolders, attributesPath, diffUnset, looksBinary } from "./attributes"
+import type { CommitChange } from "./check"
 import { focusExcerpt, type FocusFile, focusLines } from "./focus"
 import { type FocusEntry, parseTour, type Tour, type TourFile, tourFormat, type TourSource, tourVersion, type TourView } from "./format"
 import { type Git, openGit } from "./git"
 import { imageSize } from "./images"
-import { parseRows, type Row, splitLines } from "./patch"
+import { decodeText, parseRows, type Row, splitLines } from "./patch"
 import { fileUrl, pullRequestUrl, webRepository } from "./remote"
 import { definedName, isTestPath } from "./symbols"
 
@@ -33,8 +35,7 @@ interface Entry {
     number: number
     head: { ref: string; sha: string }
     base: { ref: string; sha: string }
-    changes: Map<string, string>
-    stats: Map<string, { added: number; removed: number } | undefined>
+    changes: Map<string, CommitChange>
 }
 
 interface LoadedFile extends FocusFile {
@@ -79,7 +80,6 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
                 head,
                 base: { ref: below.ref, sha: fork },
                 changes: git.changes(fork, head.sha),
-                stats: git.numstat(fork, head.sha),
             })
         } catch (error) {
             report(`stack[${index}] #${pr.number}`)(`its changes couldn't be read: ${message(error)}`)
@@ -119,19 +119,27 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
             report(where)(`${path} isn't in #${pr}'s diff`)
             return undefined
         }
-        let status = change == "A" ? "added" as const : change == "D" ? "deleted" as const : "modified" as const
-        let newText = status == "deleted" ? "" : git.show(entry.head.sha, path)
-        let oldText = status == "added" ? "" : git.show(entry.base.sha, path)
+        if (change.submodule) {
+            report(where)(`${path} is a submodule, whose change a tour can't show`)
+            return undefined
+        }
+        let status = change.status
+        let newBytes = status == "deleted" ? new Uint8Array() : git.blob(entry.head.sha, path)
+        let oldBytes = status == "added" ? new Uint8Array() : git.blob(entry.base.sha, path)
+        let sha = status == "deleted" ? entry.base.sha : entry.head.sha
+        // Binary as the commits alone say: by the attributes beside it in the commit that holds it, or by its content.
+        let binary = diffUnset(path, attributesAt(sha, path)) || looksBinary(oldBytes) || looksBinary(newBytes)
+        let newText = binary ? "" : decodeText(newBytes)
+        let oldText = binary ? "" : decodeText(oldBytes)
         let newLines = splitLines(newText)
         let oldLines = splitLines(oldText)
-        let stat = entry.stats.get(path)
-        let binary = stat == undefined
-        let sha = status == "deleted" ? entry.base.sha : entry.head.sha
         let rows: Row[] = []
         let patch: string | undefined
+        let stat: { added: number; removed: number } | undefined
         if (!binary) {
             rows = parseRows(git.diff(entry.base.sha, entry.head.sha, path, Math.max(oldLines.length, newLines.length, 3)))
             patch = git.diff(entry.base.sha, entry.head.sha, path, 3)
+            stat = { added: rows.filter(row => row.type == "add").length, removed: rows.filter(row => row.type == "del").length }
             // The whole diff's rows must rebuild both versions exactly.
             let rebuilt = (kept: Row[], lines: string[]) => kept.length == lines.length && kept.every((row, index) => row.text == lines[index])
             if (!rebuilt(rows.filter(row => row.type != "del"), newLines) || !rebuilt(rows.filter(row => row.type != "add"), oldLines))
@@ -150,12 +158,34 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
         return { key, path, status, oldLines, newLines, rows, record, text: status == "deleted" ? oldText : newText }
     }
 
+    // The .gitattributes files that apply to a path in a commit, by their folders.
+    let attributeTexts = new Map<string, string | undefined>()
+    function attributesAt(commit: string, path: string) {
+        let files = new Map<string, string>()
+        for (let folder of attributeFolders(path)) {
+            let key = `${commit}:${folder}`
+            if (!attributeTexts.has(key)) {
+                let text: string | undefined
+                try {
+                    text = decodeText(git.blob(commit, attributesPath(folder)))
+                } catch {
+                    text = undefined
+                }
+                attributeTexts.set(key, text)
+            }
+            let text = attributeTexts.get(key)
+            if (text != undefined)
+                files.set(folder, text)
+        }
+        return files
+    }
+
     function unchangedFile(key: string, path: string, where: string): LoadedFile | undefined {
         for (let entry of entries.values()) {
             if (entry.changes.has(path))
                 report(where)(`${path} is shown unchanged, but #${entry.number} changes it`)
         }
-        let text = git.show(top, path)
+        let text = decodeText(git.blob(top, path))
         let lines = splitLines(text)
         let record: TourFile = { path, sha: top, ...optional("url", fileUrl(web, top, path)), status: "unchanged", hunkLines: [], contents: text }
         let rows = lines.map((line, index): Row => ({ type: "ctx", oldNo: index + 1, newNo: index + 1, text: line }))
@@ -332,6 +362,14 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
         }
     }
 
+    // The tour shows every file its pull requests change, so it can be checked against them, and All files is all.
+    for (let entry of entries.values()) {
+        for (let [path, change] of entry.changes) {
+            if (!change.submodule && !files.has(`${entry.number}:${path}`))
+                problems.push(`#${entry.number} changes ${path}, which the tour doesn't show: add it to the code map or to otherFiles`)
+        }
+    }
+
     if (problems.length)
         return { screenshots, problems }
 
@@ -343,7 +381,7 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
         base: { ref: source.base, sha: baseSha },
         stack: source.stack.map(({ number, title, side, note, url }) => {
             let entry = entries.get(number)!
-            let stats = [...entry.stats.values()]
+            let stats = [...files.values()].flatMap(file => file?.record.pr == number && file.record.stat ? [file.record.stat] : [])
             return {
                 number,
                 title,
@@ -354,8 +392,8 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
                 ...optional("url", url ?? pullRequestUrl(web, number)),
                 stat: {
                     files: entry.changes.size,
-                    added: stats.reduce((sum, stat) => sum + (stat?.added ?? 0), 0),
-                    removed: stats.reduce((sum, stat) => sum + (stat?.removed ?? 0), 0),
+                    added: stats.reduce((sum, stat) => sum + stat.added, 0),
+                    removed: stats.reduce((sum, stat) => sum + stat.removed, 0),
                 },
             }
         }),
