@@ -36,7 +36,7 @@ let focus = z.array(focusEntry).meta({
 let pullRequest = z.strictObject({
     number: number.optional().meta({ description: "Its pull request's number; a branch without one is named by its head" }),
     title: text,
-    head: ref.meta({ description: "The branch or commit the pull request proposes" }),
+    head: ref.meta({ description: "The branch or commit it proposes; for a branch without a pull request, the branch" }),
     side: text.optional().meta({ description: "Which side of the code it changes, such as client or server" }),
     note: text.optional().meta({ description: "Something a reviewer should know first, such as that it's behind the one below" }),
     url: https.optional().meta({ description: "Its page, when the repository's remote doesn't give one" }),

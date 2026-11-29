@@ -63,7 +63,7 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
     let baseSha = commit(source.base, "base")
     let heads = source.stack.map((pr, index) => commit(pr.head, `stack[${index}] ${stackLabel(stackKey(pr))}`))
     if (!baseSha || heads.some(head => !head))
-        return { screenshots, problems }
+        return { screenshots, problems: [...new Set(problems)] }
     let web = options.web === null ? undefined : options.web ?? webRepository(git.remoteUrl(source.remote ?? "origin"))
 
     // Each entry's changes run from where it forks from the one below it, or from the base, to its head.
@@ -94,7 +94,7 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
         }
     })
     if (problems.length)
-        return { screenshots, problems }
+        return { screenshots, problems: [...new Set(problems)] }
     let top = heads.at(-1)!
     let knownPr = (pr: StackKey | null | undefined, where: string) => {
         if (pr != undefined && !entries.has(pr))
@@ -385,7 +385,7 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
     }
 
     if (problems.length)
-        return { screenshots, problems }
+        return { screenshots, problems: [...new Set(problems)] }
 
     let tour: Tour = {
         format: tourFormat,

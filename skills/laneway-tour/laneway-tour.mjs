@@ -6392,7 +6392,7 @@ var focus = array(focusEntry).meta({
 var pullRequest = strictObject({
   number: number3.optional().meta({ description: "Its pull request's number; a branch without one is named by its head" }),
   title: text,
-  head: ref.meta({ description: "The branch or commit the pull request proposes" }),
+  head: ref.meta({ description: "The branch or commit it proposes; for a branch without a pull request, the branch" }),
   side: text.optional().meta({ description: "Which side of the code it changes, such as client or server" }),
   note: text.optional().meta({ description: "Something a reviewer should know first, such as that it's behind the one below" }),
   url: https.optional().meta({ description: "Its page, when the repository's remote doesn't give one" })
@@ -7259,7 +7259,7 @@ function resolveTour(source, options) {
   let baseSha = commit(source.base, "base");
   let heads = source.stack.map((pr, index) => commit(pr.head, `stack[${index}] ${stackLabel(stackKey(pr))}`));
   if (!baseSha || heads.some((head) => !head))
-    return { screenshots, problems };
+    return { screenshots, problems: [...new Set(problems)] };
   let web = options.web === null ? undefined : options.web ?? webRepository(git.remoteUrl(source.remote ?? "origin"));
   let entries = new Map;
   source.stack.forEach((pr, index) => {
@@ -7287,7 +7287,7 @@ function resolveTour(source, options) {
     }
   });
   if (problems.length)
-    return { screenshots, problems };
+    return { screenshots, problems: [...new Set(problems)] };
   let top = heads.at(-1);
   let knownPr = (pr, where) => {
     if (pr != null && !entries.has(pr))
@@ -7552,7 +7552,7 @@ function resolveTour(source, options) {
     }
   }
   if (problems.length)
-    return { screenshots, problems };
+    return { screenshots, problems: [...new Set(problems)] };
   let tour = {
     format: tourFormat,
     version: tourVersion,
@@ -7683,8 +7683,9 @@ ${usage}`);
   });
   if (!resolved.tour)
     return failed(target, resolved.problems);
-  if (!resolved.tour.repository.url && !values["no-web"])
-    console.error(`${target}: links to no web pages, since its remote isn't on GitHub; --web https://github.com/<owner>/<name> links them`);
+  if (!resolved.tour.repository.url && !values["no-web"]) {
+    console.error(`Note: ${target} links to no web pages, since its remote isn't on GitHub. That's fine; --web https://github.com/<owner>/<name> links them.`);
+  }
   if (command == "check") {
     console.log(`${target}: no problems`);
     return 0;

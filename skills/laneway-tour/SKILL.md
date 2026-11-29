@@ -9,14 +9,14 @@ A tour walks a reviewer through a pull request, a branch without one yet, or a s
 
 Below, `laneway-tour` means `node <this skill's folder>/laneway-tour.mjs`, which needs Node 20 or later and Git. `laneway-tour --help` lists its commands.
 
-Write the source as `tour-source.json` in `laneway-tours/<repository>/<top branch>/` under the user's home folder, with `/` in a branch name as `-`, unless the user names another place. Its screenshots go beside it.
+Write the source as `tour-source.json` in `laneway-tours/<repository folder's name>/<top branch>/` under the user's home folder, with `/` in a branch name as `-`; a folder the user names replaces that one. Its screenshots go beside it.
 
 ## Steps
 
 1. **Read the change.**
-    - Find the stack: what it's built on, such as `origin/main`, and each entry from the bottom up, with its title and head, and its number when it's a pull request. A branch without a pull request has no number: the tour names it by its head, which must be the branch's name. Name refs that hold each entry's latest commits: the author's own branches, or `origin/<branch>` once you've fetched someone else's. For an existing pull request, fetch its branches first; `gh pr view` gives its description and comments.
-    - Read each pull request's description, its issue, any decision record each entry adds, and each entry's whole diff from where it forks from the one below: `git -c core.quotePath=false diff <below>...<head>`.
-    - Check that each entry sits on the latest commit of the one below (`git merge-base --is-ancestor <below> <head>`). One that doesn't is behind: say so in its `note`, such as "Behind #11: it forks from #11's first commit", and weigh it in the merge risk.
+    - Find the stack: what it's built on, such as `origin/main`, and each entry from the bottom up, with its title and head, and its number when it's a pull request. A branch without a pull request has no number: the tour names it by its head, so its head is the branch, such as `pantry` or `origin/pantry`, and its title says what it does, as its latest commit's subject may. Name refs that hold each entry's latest commits: the author's own branches, or `origin/<branch>` once you've fetched someone else's. For an existing pull request, fetch its branches first; `gh pr view` gives its description and comments, and without `gh`, ask the user for them.
+    - Read each pull request's description, its issue, any decision record each entry adds, and each entry's whole diff from where it forks from the one below, as the tour shows it: `git -c core.quotePath=false diff <below>...<head>`. The three dots matter: the diff starts where the entry forks, so it shows only that entry's changes.
+    - Check that each entry sits on the latest commit of the one below (`git merge-base --is-ancestor <below> <head>`). One that doesn't is behind, forking at `git merge-base <below> <head>`: say so in its `note`, such as "Behind #11: it forks from #11's first commit", and weigh it in the merge risk.
 
     Done when you can say, for every changed file, what it does differently now.
 
@@ -25,7 +25,8 @@ Write the source as `tour-source.json` in `laneway-tours/<repository>/<top branc
 3. **Map the code.**
     - Lanes run top to bottom in the order a request flows through this codebase, such as Pages, Components, Loaders, API routes, Commands, Rules & data. When nothing in the change calls anything else, lanes are the areas it touches, and the map has no edges.
     - Each node is a file in its lane, numbered by `row` along it from 0, with a summary of what it does now. Edges show what calls what. A seam marks where the client ends and the server begins, when the stack crosses it.
-    - A file belongs to the stack entry that changes it. A file two entries change is a node for each, and a deleted file is a node summarised by what's gone. Files that need no explaining, such as tests or generated code, are `otherFiles` entries with a note, such as "Tests for rounding".
+    - A file belongs to the stack entry that changes it. A file two entries change is a node for each, labelled apart, such as `pantry.ts (restock)`. A deleted file is a node summarised by what's gone. Files that need no explaining, such as tests or generated code, are `otherFiles` entries with a note, such as "Tests for rounding".
+    - Paths are as Git stores them, in UTF-8, as `core.quotePath=false` shows them: `src/crème.ts`.
 
     Done when every file each entry changes is a node, an `otherFiles` entry, or a document, whose `pr` names that entry: its number, or its head for a branch without a pull request.
 
@@ -34,7 +35,7 @@ Write the source as `tour-source.json` in `laneway-tours/<repository>/<top branc
     - **Core** (`core`): the main behaviour.
     - **Supporting** (`supporting`): tests, wiring, and configuration.
 
-    Each stop's key files show their diffs, focused on the lines a reviewer must read, with the rest behind "lines hidden". Its other files collapse to a name and a note. Each stop has a why; give it points and decisions where they help, as [Writing a tour](#writing-a-tour) says.
+    Each stop's key files show their diffs, focused on the lines a reviewer must read, with the rest behind "lines hidden". Its other files collapse to a name and a note. Each stop has a why; give it points and decisions where they help, as [Writing a tour](#writing-a-tour) says. List stops in the order to read them; the viewer groups them by tier.
 
     Done when every changed node is in a stop.
 
@@ -44,9 +45,9 @@ Write the source as `tour-source.json` in `laneway-tours/<repository>/<top branc
 
 7. **Check until clean**: `laneway-tour check <tour-source.json> --repo <repository>`. Each problem names where it is. Fix it and run again until it reports no problems.
 
-8. **Build and verify**: `laneway-tour build <tour-source.json> --repo <repository>` writes the tour to `tour-source.tour/`: `tour.json` and its screenshots. `laneway-tour verify <tour folder> --repo <repository>` checks the tour against its commits. Done when it says the tour matches its commits.
+8. **Build and verify**: `laneway-tour build <tour-source.json> --repo <repository>` writes the tour to `tour-source.tour/`: `tour.json` and its screenshots. A note that it links to no web pages is fine for a repository not on GitHub. `laneway-tour verify <tour folder> --repo <repository>` checks the tour against its commits. Done when it says the tour matches its commits.
 
-9. **Hand it over.** Tell the user where the tour is, and that **Open tour…** in Laneway's Command Lens opens its `tour.json` beside the branch of its top pull request.
+9. **Hand it over.** Tell the user where the tour is, and that **Open tour…** in Laneway's Command Lens opens its `tour.json` beside the branch at the top of its stack.
 
 10. **Publish when the user asks**, and only then, as [publish.md](publish.md) says: publishing sends the tour's code and screenshots to a server.
 
@@ -54,15 +55,15 @@ Write the source as `tour-source.json` in `laneway-tours/<repository>/<top branc
 
 - **Behaviour first.** Say what changed for the user or the system, then the code where the code is the point: "Totals round to the cent", before "`total` calls `round`".
 - **What changed leads.** A summary or note for a file leads with how it behaves now that's new; what stayed the same comes after, if at all.
-- **Decisions.** One for each choice in the change a reviewer might question, as the choice, its rationale, and its trade-off. Take the rationale from the pull request, its issue, or a decision record. When none states it, give the rationale the code shows and set `inferred`, which shows it as "Not stated in the PR"; when the code shows none, leave the decision out.
+- **Decisions.** One for each choice in the change a reviewer might question, as the choice, its rationale, and its trade-off. Take the rationale from the pull request, its issue, a decision record, or the user. When none states it, give the rationale the repository shows and set `inferred`, which shows it as "Not stated in the PR"; when the repository shows none, leave the decision out.
 
     ```json
-    { "choice": "Restock flour first", "why": "It runs out soonest.", "tradeoff": "Sugar waits a day.", "inferred": true }
+    { "choice": "Delete oldHelper", "why": "Nothing in the repository calls it.", "tradeoff": "Code elsewhere that did breaks.", "inferred": true }
     ```
 
 - **Merge risk.** `Low`, `Medium`, or `High`, then why, judged by how far the change reaches and how cleanly it reverts: "Low: nothing persists, and reverting removes it."
 - **Issue.** `<keyword> <issue>`: `Fixes` for a bug it resolves, `Completes` for other work it finishes, `Part of` for some of it, `Related to` for work it bears on. Leave it out when there's no issue.
-- **Focus.** A key file's focus picks the changed lines and what a reviewer needs beside them to follow them; `"changes"` alone is a fine start. Unchanged files on the map show only the lines the change relies on.
+- **Focus.** A key file's focus picks the changed lines and what a reviewer needs beside them to follow them, such as the first line of the function each change is in: `["export function restock", "changes"]`. Unchanged files on the map show only the lines the change relies on. Each view's `focus.lines` in the built `tour.json` lists the lines it shows.
 - **Short.** A why is two or three sentences; a point, a note, or a summary is one.
 
 A tour copies its diffs. When a diff holds a secret, stop and tell the user before writing the tour.
