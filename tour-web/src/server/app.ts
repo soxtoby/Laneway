@@ -1,11 +1,11 @@
 import { checkTour, type TourCheck } from "@laneway/tour/check"
-import { parseTour, stackKey, type Tour } from "@laneway/tour/format"
+import { parseTour, type StackKey, stackKey, stackLabel, type Tour } from "@laneway/tour/format"
 import { imageSize } from "@laneway/tour/images"
 import { decodeText } from "@laneway/tour/patch"
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { extname, join } from "node:path"
 import { type GitHub, gitHub, GitHubSignedOut, GitHubUnavailable, type GitHubUser } from "./github"
-import { expired, type Kept } from "./retention"
+import { expired, type Kept, keptUntil } from "./retention"
 import { base64url, cookie, type Sealer, setCookie } from "./sessions"
 import { getJson, getText, putJson, putText, type Store } from "./store"
 
@@ -28,9 +28,11 @@ export interface TourWebOptions {
     webhookSecret: string
     sealer: Sealer
     store: Store
-    /** The folder of the built viewer page. */
+    /** The folder of the built pages: the tour viewer and the front page. */
     www: string
     fetch?: typeof fetch
+    /** The GitHub App's public page, such as https://github.com/apps/laneway-tours, where an organization installs it. */
+    appUrl?: string
     /** The GitHub user IDs of the instance's administrators, who can delete any tour they can read. */
     administrators?: number[]
     /** Records what happened, by tour and person, never with a tour's content. */
@@ -51,6 +53,9 @@ export type Standing = TourCheck
 
 interface Meta extends Kept {
     id: string
+    title: string
+    /** Its pull requests and branches, as the tour's stack names them. */
+    stack: StackKey[]
     repository: { id: number; owner: string; name: string }
     publisher: GitHubUser
     standing: Standing
@@ -130,7 +135,7 @@ export function createTourWeb(options: TourWebOptions) {
         let method = request.method
         try {
             if (method == "GET" && path == "/")
-                return page(landing)
+                return builtPage("/manage.html")
             if (method == "GET" && path == "/auth/sign-in")
                 return await signIn(url)
             if (method == "GET" && path == "/auth/callback")
@@ -139,6 +144,8 @@ export function createTourWeb(options: TourWebOptions) {
                 return answer(303, undefined, { location: "/", "set-cookie": setCookie(sessionCookie, "", 0) })
             if (method == "GET" && path == "/api/config")
                 return json(200, { clientId: options.clientId, githubUrl: signInUrl })
+            if (method == "GET" && path == "/api/manage")
+                return await manage(request)
             if (method == "POST" && path == "/github/notices")
                 return await notice(request)
             if (method == "POST" && path == "/api/tours")
@@ -194,7 +201,7 @@ export function createTourWeb(options: TourWebOptions) {
         )
         let code = url.searchParams.get("code")
         if (!started || !code || url.searchParams.get("state") != started.state)
-            return page(message("Signing in didn't finish", "Open the tour's link again to sign in."), 400)
+            return page(message("Signing in didn't finish", "Open the tour's link, or this site, again to sign in."), 400)
         let response = await fetcher(`${signInUrl}/login/oauth/access_token`, {
             method: "POST",
             headers: { accept: "application/json", "content-type": "application/json" },
@@ -209,7 +216,7 @@ export function createTourWeb(options: TourWebOptions) {
         })
         let granted = response.ok ? await response.json() as { access_token?: string; expires_in?: number } : {}
         if (!granted.access_token)
-            return page(message("GitHub didn't sign you in", "Open the tour's link again to sign in."), 400)
+            return page(message("GitHub didn't sign you in", "Open the tour's link, or this site, again to sign in."), 400)
         let user = await github(granted.access_token).user()
         let lifetime = Math.min(sessionLifetime, (granted.expires_in ?? Infinity) * 1000)
         let sealed = await sealer.seal("session", { token: granted.access_token, user }, lifetime, now())
@@ -220,8 +227,80 @@ export function createTourWeb(options: TourWebOptions) {
     async function tourPage(request: Request, id: string) {
         if (!await identity(request))
             return answer(302, undefined, { location: `/auth/sign-in?return=${encodeURIComponent(`/t/${id}`)}` })
-        let index = assets.get("/index.html")
-        return index ? file(index) : json(500, { error: "The viewer isn't built." })
+        return builtPage("/index.html")
+    }
+
+    function builtPage(name: string) {
+        let built = assets.get(name)
+        return built ? file(built) : json(500, { error: "The page isn't built." })
+    }
+
+    /**
+     * The instance as one person sees it: each installation of the App they can reach, the repositories they can reach
+     * in it, and each one's tours, found by the repository's ID as a tour's readers are. Nothing else lists tours, so a
+     * repository GitHub doesn't list for this person shows them none of its tours.
+     */
+    async function manage(request: Request) {
+        let who = await identity(request)
+        if (!who)
+            return json(401, { error: "Sign in to see the tours here." })
+        let [installations, indexed] = await Promise.all([github(who.token).installations(), store.list("index/repositories/")])
+        let toursOf = new Map<number, string[]>()
+        for (let name of indexed) {
+            let [, , repository, id] = name.split("/") as [string, string, string, string]
+            toursOf.set(Number(repository), [...toursOf.get(Number(repository)) ?? [], id])
+        }
+        let byName = (one: string, other: string) => one.localeCompare(other, "en", { sensitivity: "base" })
+        let listed = await Promise.all(installations.map(async installation => ({
+            account: installation.account,
+            ...installation.settingsUrl ? { settingsUrl: installation.settingsUrl } : {},
+            repositories: (await Promise.all(installation.repositories.map(async repository => {
+                let tours = await Promise.all((toursOf.get(repository.id) ?? []).map(id => listedTour(id, repository.id)))
+                return {
+                    owner: repository.owner,
+                    name: repository.name,
+                    url: `${options.githubUrl}/${repository.owner}/${repository.name}`,
+                    canWrite: repository.canWrite,
+                    tours: tours.filter(tour => tour != undefined).sort((one, other) => other.publishedAt.localeCompare(one.publishedAt)),
+                }
+            }))).sort((one, other) => byName(one.name, other.name)),
+        })))
+        listed.sort((one, other) => byName(one.account, other.account))
+        let count = listed.flatMap(installation => installation.repositories.flatMap(repository => repository.tours)).length
+        log("listed", { user: who.user.login, tours: count })
+        return json(200, {
+            user: who.user.login,
+            origin,
+            // Where the tour tool signs in, which it's told unless it's GitHub itself.
+            github: signInUrl,
+            ...options.appUrl ? { appUrl: options.appUrl } : {},
+            installations: listed,
+        })
+    }
+
+    /** A tour as the management page lists it, from what's kept beside it rather than its tour.json. */
+    async function listedTour(id: string, repositoryId: number) {
+        let meta = await getJson<Meta>(store, `tours/${id}/meta.json`)
+        if (meta?.repository.id != repositoryId)
+            return undefined
+        let [opened, closed] = await Promise.all([getText(store, `tours/${id}/opened`), closedPullRequests(id)])
+        return {
+            id,
+            url: `${origin}/t/${id}`,
+            title: meta.title,
+            stack: meta.stack.map(key => ({ label: stackLabel(key), closed: typeof key == "number" && closed.has(key) })),
+            publisher: meta.publisher.login,
+            publishedAt: meta.publishedAt,
+            ...opened ? { openedAt: opened } : {},
+            keptUntil: new Date(keptUntil(meta, opened, closed)).toISOString(),
+            standing: meta.standing.state,
+        }
+    }
+
+    /** When each of a tour's pull requests closed, as GitHub's notices said. */
+    async function closedPullRequests(id: string) {
+        let markers = await store.list(`tours/${id}/closed/`)
+        return new Map(await Promise.all(markers.map(async marker => [Number(marker.split("/").at(-1)), (await getText(store, marker)) ?? ""] as const)))
     }
 
     async function tourApi(request: Request, method: string, id: string, part: string | undefined, url: URL) {
@@ -380,6 +459,8 @@ export function createTourWeb(options: TourWebOptions) {
         let at = new Date(now()).toISOString()
         let meta: Meta = {
             id,
+            title: tour.title,
+            stack: tour.stack.map(stackKey),
             repository: { id: installed.id, owner, name },
             publisher: who.user,
             publishedAt: at,
@@ -399,6 +480,7 @@ export function createTourWeb(options: TourWebOptions) {
         for (let pr of meta.prs)
             await putText(store, `index/prs/${installed.id}/${pr}/${id}`, "")
         await putText(store, `index/publishers/${who.user.id}/${id}`, "")
+        await putText(store, `index/repositories/${installed.id}/${id}`, "")
         log("published", { tour: id, user: who.user.login, repository: `${owner}/${name}`, standing: standing.state })
         return json(201, { id, url: `${origin}/t/${id}`, standing })
     }
@@ -436,6 +518,7 @@ export function createTourWeb(options: TourWebOptions) {
         for (let pr of meta.prs)
             await store.delete(`index/prs/${meta.repository.id}/${pr}/${meta.id}`)
         await store.delete(`index/publishers/${meta.publisher.id}/${meta.id}`)
+        await store.delete(`index/repositories/${meta.repository.id}/${meta.id}`)
         tours.delete(meta.id)
     }
 
@@ -476,10 +559,7 @@ export function createTourWeb(options: TourWebOptions) {
             let meta = await getJson<Meta>(store, name)
             if (!meta)
                 continue
-            let closed = new Map<number, string>()
-            for (let marker of await store.list(`tours/${meta.id}/closed/`))
-                closed.set(Number(marker.split("/").at(-1)), (await getText(store, marker)) ?? "")
-            if (expired(meta, await getText(store, `tours/${meta.id}/opened`), closed, now())) {
+            if (expired(meta, await getText(store, `tours/${meta.id}/opened`), await closedPullRequests(meta.id), now())) {
                 await remove(meta)
                 deleted++
             }
@@ -560,8 +640,6 @@ function json(status: number, value: unknown) {
 function page(html: string, status = 200) {
     return answer(status, html, { "content-type": "text/html; charset=utf-8", "content-security-policy": pagePolicy })
 }
-
-let landing = message("Laneway Tours", "Open a tour from its link, such as in its pull request.")
 
 function message(title: string, text: string) {
     let escape = (value: string) => value.replace(/[&<>"]/g, char => `&#${char.charCodeAt(0)};`)

@@ -1,6 +1,7 @@
-// Builds tour-web for deploying: the viewer page into dist/www, compiled by the React Compiler as the desktop app's
-// renderer is, and the Functions app into one CommonJS file, dist/main.js, beside host.json and package.json. dist is
-// then the package to zip and deploy, with nothing to install.
+// Builds tour-web for deploying: its pages into dist/www, the tour viewer and the front page that lists tours and says
+// how to set the instance up, compiled by the React Compiler as the desktop app's renderer is; and the Functions app
+// into one CommonJS file, dist/main.js, beside host.json and package.json. dist is then the package to zip and deploy,
+// with nothing to install.
 //   bun tour-web/scripts/build.ts [--page-only]
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -11,7 +12,7 @@ let dist = resolve(root, "dist")
 export async function buildPage(outdir = resolve(dist, "www")) {
     rmSync(outdir, { recursive: true, force: true })
     let built = await Bun.build({
-        entrypoints: [resolve(root, "src/client/index.html")],
+        entrypoints: [resolve(root, "src/client/index.html"), resolve(root, "src/client/manage.html")],
         outdir,
         target: "browser",
         splitting: true,

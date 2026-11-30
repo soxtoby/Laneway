@@ -157,7 +157,14 @@ export function fakeGitHub(options: FakeGitHubOptions) {
                 let page = Number(url.searchParams.get("page") ?? 1)
                 return json({
                     total_count: owners.length,
-                    installations: page == 1 ? owners.map(owner => ({ id: installationId(owner), account: { login: owner } })) : [],
+                    installations: page == 1
+                        ? owners.map(owner => ({
+                            id: installationId(owner),
+                            account: { login: owner, type: "Organization" },
+                            app_slug: "laneway-tours",
+                            html_url: `${server.url.origin}/organizations/${owner}/settings/installations/${installationId(owner)}`,
+                        }))
+                        : [],
                 })
             }
             let installation = path.match(/^\/user\/installations\/(\d+)\/repositories$/)
@@ -171,7 +178,10 @@ export function fakeGitHub(options: FakeGitHubOptions) {
                     repositories: page == 1
                         ? listed.map(repository => ({
                             id: repository.id,
+                            name: repository.name,
                             full_name: `${repository.owner}/${repository.name}`,
+                            owner: { login: repository.owner },
+                            private: repository.private,
                             permissions: { pull: true, push: repository.access[user.login] == "write" },
                         }))
                         : [],

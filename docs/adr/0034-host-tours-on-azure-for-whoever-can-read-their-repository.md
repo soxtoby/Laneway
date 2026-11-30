@@ -23,6 +23,7 @@ A tour holds the organization's confidential source code: its pull requests' pat
 ## Controls
 
 - Refusing every request for a tour unless GitHub has said within the last few minutes that the reader can read its repository: a tour shown to someone who can't read its code, across organizations on a shared instance.
+- Listing tours on the front page only under the repositories GitHub lists for the reader through the App's installations, matched by ID: a tour's title, pull requests, or publisher shown to someone who can't read its repository.
 - A storage account only the app's managed identity reaches, with no shared keys or anonymous access: tours read from storage around the access check.
 - The tour tool sending a tour or a token only to an instance its author signed in to by hand, and signing in only at GitHub unless they name another ([ADR 0039](0039-publish-tours-to-the-instance-their-author-signed-in-to.md)): an agent or a rogue instance sending code, or the author's GitHub sign-in, somewhere they didn't choose.
 - Checking a tour against its format, the screenshot rules, and size limits before storing it, sanitizing its documents as GitHub does, and a CSP allowing no inline or outside script: a published tour running script in its readers' sessions.

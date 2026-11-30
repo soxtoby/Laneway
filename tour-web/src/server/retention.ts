@@ -12,15 +12,17 @@ export interface Kept {
     closedWhenPublished: boolean
 }
 
-export function expired(kept: Kept, lastOpened: string | undefined, closed: Map<number, string>, now: number) {
+/** When a tour stops being kept, as things stand. */
+export function keptUntil(kept: Kept, lastOpened: string | undefined, closed: Map<number, string>) {
     let published = Date.parse(kept.publishedAt)
-    if (kept.closedWhenPublished && now - published > 30 * day)
-        return true
-    if (!kept.closedWhenPublished && kept.prs.length && kept.prs.every(pr => closed.has(pr))) {
-        let last = Math.max(...kept.prs.map(pr => Date.parse(closed.get(pr)!)))
-        if (now - last > 3 * day)
-            return true
-    }
-    let seen = Math.max(published, lastOpened ? Date.parse(lastOpened) : 0)
-    return now - seen > 30 * day
+    let until = Math.max(published, lastOpened ? Date.parse(lastOpened) : 0) + 30 * day
+    if (kept.closedWhenPublished)
+        until = Math.min(until, published + 30 * day)
+    else if (kept.prs.length && kept.prs.every(pr => closed.has(pr)))
+        until = Math.min(until, Math.max(...kept.prs.map(pr => Date.parse(closed.get(pr)!))) + 3 * day)
+    return until
+}
+
+export function expired(kept: Kept, lastOpened: string | undefined, closed: Map<number, string>, now: number) {
+    return now > keptUntil(kept, lastOpened, closed)
 }

@@ -39,6 +39,7 @@ beforeAll(() => {
     branches = resolve(asBranches(recipeSource()))
     www = temporaryDirectory("www")
     writeFileSync(join(www, "index.html"), "<!DOCTYPE html><title>Tour</title>")
+    writeFileSync(join(www, "manage.html"), "<!DOCTYPE html><title>Tours</title>")
     writeFileSync(join(www, "chunk-a1.js"), "export {}")
 }, 30000)
 
@@ -49,7 +50,11 @@ afterEach(() => {
 
 afterAll(removeDirectories)
 
-async function start(change: (repository: FakeRepository) => void = () => {}, instanceOptions: { limits?: Partial<Limits>; administrators?: number[] } = {}) {
+async function start(
+    change: (repository: FakeRepository) => void = () => {},
+    instanceOptions: { limits?: Partial<Limits>; administrators?: number[]; appUrl?: string } = {},
+    others: FakeRepository[] = [],
+) {
     // Each pull request's base branch is the one below it, as GitHub would diff it.
     let bases = ["main", "recipes", "pantry"].map(branch => repository.git("rev-parse", branch).trim())
     let recipes: FakeRepository = {
@@ -67,7 +72,7 @@ async function start(change: (repository: FakeRepository) => void = () => {}, in
         clientId: "app-client",
         clientSecret: "app-secret",
         users: Object.values(users),
-        repositories: [recipes],
+        repositories: [recipes, ...others],
         signInAs: "reader",
     }
     let github = fakeGitHub(options)
@@ -408,6 +413,103 @@ describe("tour-web", () => {
         let read = await call(`/api/tours/${body.id}`, { headers: { cookie: await signIn("reader") } })
 
         expect(read.status).toBe(404)
+    }, 30000)
+
+    test("lists the tours of each repository a person reaches through the App, and nothing of the others", async () => {
+        let secret: FakeRepository = {
+            id: 42,
+            owner: "example",
+            name: "secret-box",
+            root: repository.root,
+            private: true,
+            installed: true,
+            access: { author: "write" },
+            pulls: {},
+        }
+        let { call, publish, signIn, notify, clock, github } = await start(() => {}, { appUrl: "https://github.com/apps/laneway-tours" }, [secret])
+        let elsewhere = JSON.parse(JSON.stringify(branches).replaceAll("example/recipe-box", "example/secret-box")) as Tour
+        let list = async (headers: Record<string, string>) => await (await call("/api/manage", { headers })).json() as Record<string, unknown>
+
+        let signedOut = await call("/api/manage")
+        let front = await call("/")
+        let stacked = await publish()
+        clock.now += 60 * 1000
+        let ofBranches = await publish(branches)
+        let hidden = await publish(elsewhere)
+        await notify("closed", 11)
+        let reader = await list({ cookie: await signIn("reader", "/") })
+        let author = await list({ authorization: `Bearer ${users.author.token}` }) as {
+            installations: { repositories: { name: string; canWrite: boolean; tours: unknown[] }[] }[]
+        }
+        let stranger = await list({ cookie: await signIn("stranger", "/") })
+
+        expect(signedOut.status).toBe(401)
+        expect([front.status, await front.text()]).toEqual([200, "<!DOCTYPE html><title>Tours</title>"])
+        expect(hidden.status).toBe(201)
+        expect(reader).toEqual({
+            user: "reader",
+            origin: instance,
+            github: github.url,
+            appUrl: "https://github.com/apps/laneway-tours",
+            installations: [{
+                account: "example",
+                settingsUrl: expect.stringMatching(/\/organizations\/example\/settings\/installations\/\d+$/),
+                repositories: [{
+                    owner: "example",
+                    name: "recipe-box",
+                    url: "https://github.com/example/recipe-box",
+                    canWrite: false,
+                    tours: [{
+                        id: ofBranches.body.id,
+                        url: ofBranches.body.url,
+                        title: branches.title,
+                        stack: ["recipes", "pantry", "windows"].map(label => ({ label, closed: false })),
+                        publisher: "author",
+                        publishedAt: "2026-11-29T00:01:00.000Z",
+                        keptUntil: "2026-12-29T00:01:00.000Z",
+                        standing: "checked",
+                    }, {
+                        id: stacked.body.id,
+                        url: stacked.body.url,
+                        title: tour.title,
+                        stack: [{ label: "#11", closed: true }, { label: "#12", closed: false }, { label: "#13", closed: false }],
+                        publisher: "author",
+                        publishedAt: "2026-11-29T00:00:00.000Z",
+                        keptUntil: "2026-12-29T00:00:00.000Z",
+                        standing: "checked",
+                    }],
+                }],
+            }],
+        })
+        expect(author.installations.flatMap(installation => installation.repositories.map(({ name, canWrite, tours }) => [name, canWrite, tours.length])))
+            .toEqual([["recipe-box", true, 2], ["secret-box", true, 1]])
+        expect(stranger.installations).toEqual([])
+    }, 30000)
+
+    test("says when a listed tour will be deleted, as it's opened and its pull requests close", async () => {
+        let { call, publish, notify, clock } = await start()
+        let { body } = await publish()
+        // Days apart, so the reader's token, as the tour tool would send it, rather than a session that ends sooner.
+        let reader = { authorization: `Bearer ${users.reader.token}` }
+        let listed = async () => {
+            let management = await (await call("/api/manage", { headers: reader })).json() as {
+                installations: { repositories: { tours: { openedAt?: string; keptUntil: string }[] }[] }[]
+            }
+            let { openedAt, keptUntil } = management.installations[0]!.repositories[0]!.tours[0]!
+            return [openedAt, keptUntil]
+        }
+
+        let published = await listed()
+        clock.now += 10 * day
+        await call(`/api/tours/${body.id}`, { headers: reader })
+        let opened = await listed()
+        for (let pr of [11, 12, 13])
+            await notify("closed", pr)
+        let closed = await listed()
+
+        expect(published).toEqual([undefined, "2026-12-29T00:00:00.000Z"])
+        expect(opened).toEqual(["2026-12-09T00:00:00.000Z", "2027-01-08T00:00:00.000Z"])
+        expect(closed).toEqual(["2026-12-09T00:00:00.000Z", "2026-12-12T00:00:00.000Z"])
     }, 30000)
 
     test("serves only the built page's files, cached for good, and nothing else on disk", async () => {

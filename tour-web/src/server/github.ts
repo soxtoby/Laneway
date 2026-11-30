@@ -32,6 +32,21 @@ export interface PullRequestState {
     base?: string
 }
 
+export interface Installation {
+    /** The organization or user the App is installed on. */
+    account: string
+    /** Where its owner chooses which repositories the App reaches. */
+    settingsUrl?: string
+    repositories: InstalledRepository[]
+}
+
+export interface InstalledRepository {
+    id: number
+    owner: string
+    name: string
+    canWrite: boolean
+}
+
 let name = /^[A-Za-z0-9_.-]+$/
 let sha = /^[0-9a-f]{40}([0-9a-f]{24})?$/
 
@@ -103,6 +118,32 @@ export function gitHub(apiUrl: string, token: string, fetcher: typeof fetch = fe
                 }
             }
             return undefined
+        },
+        /** Every installation of the App this person can reach, with the repositories they can reach in it. */
+        async installations(): Promise<Installation[]> {
+            let installations: { id: number; account?: { login?: string }; html_url?: string }[] = []
+            for await (let installation of paged<(typeof installations)[number]>("/user/installations", "installations"))
+                installations.push(installation)
+            return Promise.all(installations.map(async installation => {
+                let repositories: InstalledRepository[] = []
+                let listed = paged<{ id: number; name: string; owner: { login: string }; permissions?: { push?: boolean } }>(
+                    `/user/installations/${installation.id}/repositories`,
+                    "repositories",
+                )
+                for await (let repository of listed) {
+                    repositories.push({
+                        id: repository.id,
+                        owner: repository.owner.login,
+                        name: repository.name,
+                        canWrite: !!repository.permissions?.push,
+                    })
+                }
+                return {
+                    account: installation.account?.login ?? "",
+                    ...installation.html_url ? { settingsUrl: installation.html_url } : {},
+                    repositories,
+                }
+            }))
         },
         async pullRequest(owner: string, repo: string, number: number): Promise<PullRequestState | undefined> {
             let pull = await json<

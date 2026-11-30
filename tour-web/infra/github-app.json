@@ -7,6 +7,8 @@
     },
     "redirect_url": "https://INSTANCE/",
     "callback_urls": ["https://INSTANCE/auth/callback"],
+    "setup_url": "https://INSTANCE/",
+    "setup_on_update": true,
     "public": false,
     "default_permissions": {
         "contents": "read",

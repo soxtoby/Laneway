@@ -31,6 +31,9 @@ param sessionKey string
 @description('The GitHub user IDs, comma-separated, of the administrators who can delete any tour they can read.')
 param administratorIds string = ''
 
+@description('The GitHub App\'s public page, such as https://github.com/apps/laneway-tours, which the instance\'s front page links to for installing it.')
+param githubAppUrl string = ''
+
 param githubUrl string = 'https://github.com'
 param githubApiUrl string = 'https://api.github.com'
 
@@ -154,6 +157,7 @@ resource settings 'Microsoft.Web/sites/config@2024-04-01' = {
     TOURS_STORAGE_URL: storage.properties.primaryEndpoints.blob
     TOURS_CONTAINER: tours.name
     TOUR_WEB_ADMIN_IDS: administratorIds
+    GITHUB_APP_URL: githubAppUrl
   }
 }
 

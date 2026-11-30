@@ -26,11 +26,12 @@ A tour is deleted three days after the last of its pull requests closes, 30 days
 
 2. **Register a GitHub App** owned by your organization, from [the manifest](infra/github-app.json) with `INSTANCE` replaced by the app's host, or by hand with the same settings:
     - Callback URL: `https://<instance>/auth/callback`. Keep "Expire user authorization tokens" on.
+    - Setup URL `https://<instance>/`, with "Redirect on update" on, so installing the App, or changing its repositories, comes back to the instance's front page.
     - Webhook URL `https://<instance>/github/notices`, with the webhook secret from step 1.
     - Repository permissions: Contents, Metadata, and Pull requests, all read-only. Event: Pull request.
     - Only on this account. Then turn on **Enable Device Flow**, which the tour tool signs in with, and generate a client secret.
 
-3. **Deploy the template again** with the App's client ID and secret.
+3. **Deploy the template again** with the App's client ID and secret, and its public page (`githubAppUrl=https://github.com/apps/<its name>`), which the instance's front page links to for installing it.
 
 4. **Build and deploy the app**: `bun run build:tour-web` writes the package to `tour-web/dist`, which needs nothing installed:
 
@@ -39,9 +40,13 @@ A tour is deleted three days after the last of its pull requests closes, 30 days
     az functionapp deployment source config-zip -g tours -n <app name> --src tour-web.zip
     ```
 
-5. **Install the App** on the repositories whose tours the instance may hold. Tours can be published only for those, and only by someone who can write to them.
+5. **Install the App** on the repositories whose tours the instance may hold, from the instance's front page or the App's own. Tours can be published only for those, and only by someone who can write to them.
 
 6. **Record the instance** in your own records: its region, its GitHub App, and who owns it.
+
+## The front page
+
+The instance's own address is its front page. Signed in with GitHub, it lists each repository you can read that the App is installed on, with its tours: who published each, when, when it was last opened, and when it'll be deleted. Before the App reaches any of your repositories, it says how to install it and how to publish.
 
 ## Publishing
 
@@ -57,4 +62,4 @@ From then on, `laneway-tour publish <tour folder>` publishes to the instance you
 
 ## Running it locally
 
-`bun tour-web/scripts/dev.ts <repository>` serves tour-web at http://localhost:47400 against a stand-in for GitHub over a repository on disk, with tours kept in memory. "author" can write to it, "reader" can read it, and "stranger" can't; `--sign-in-as` chooses who signs in. Refs named `refs/pr/<number>` stand for open pull requests at their commits. It prints how to sign in to it, with `--github` naming the stand-in.
+`bun tour-web/scripts/dev.ts <repository>` serves tour-web at http://localhost:47400 against a stand-in for GitHub over a repository on disk, with tours kept in memory. "author" can write to it, "reader" can read it, and "stranger" can't; `--sign-in-as` chooses who signs in, and the stranger sees the front page's setup steps. Refs named `refs/pr/<number>` stand for open pull requests at their commits. It prints how to sign in to it, with `--github` naming the stand-in.

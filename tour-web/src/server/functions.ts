@@ -22,6 +22,7 @@ let web = (async () => {
         githubApiUrl: setting("GITHUB_API_URL", "https://api.github.com"),
         // Only for running against a stand-in for GitHub.
         ...process.env.GITHUB_SIGN_IN_URL ? { githubSignInUrl: process.env.GITHUB_SIGN_IN_URL } : {},
+        ...process.env.GITHUB_APP_URL ? { appUrl: process.env.GITHUB_APP_URL } : {},
         clientId: setting("GITHUB_CLIENT_ID"),
         clientSecret: setting("GITHUB_CLIENT_SECRET"),
         webhookSecret: setting("GITHUB_WEBHOOK_SECRET"),

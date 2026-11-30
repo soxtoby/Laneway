@@ -4,7 +4,8 @@
 // The repository counts as private, with the App installed: "author" can write to it, "reader" can read it, and
 // "stranger" can't. Readers sign in as --sign-in-as (reader by default), and the tour tool as --publish-as (author
 // by default), with the command it prints. Its pull requests are open at the heads of the stack's branches the
-// repository has as `pr/<number>` refs, if any.
+// repository has as `pr/<number>` refs, if any. Its front page lists the repository's tours; the stranger sees how to
+// set the instance up instead.
 import { execFileSync } from "node:child_process"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -73,6 +74,7 @@ let web = createTourWeb({
     githubUrl: "https://github.com",
     githubApiUrl: github.url,
     githubSignInUrl: github.url,
+    appUrl: `${github.url}/apps/laneway-tours`,
     clientId: "dev-client",
     clientSecret: "dev-secret",
     webhookSecret: "dev-notices",
@@ -82,6 +84,6 @@ let web = createTourWeb({
     log: (event, fields) => console.log(event, JSON.stringify(fields)),
 })
 let server = Bun.serve({ port, fetch: web.handle })
-console.log(`tour-web at ${server.url}, with GitHub stood in for at ${github.url}`)
+console.log(`tour-web at ${server.url}, with GitHub stood in for at ${github.url}, signing readers in as ${values["sign-in-as"] ?? "reader"}`)
 console.log(`Sign in to publish to it: node skills/laneway-tour/laneway-tour.mjs sign-in ${server.url.origin} --github ${github.url}`)
 console.log("Then publish: node skills/laneway-tour/laneway-tour.mjs publish <tour folder>")
