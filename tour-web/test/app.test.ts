@@ -7,7 +7,7 @@ import { asBranches, png, recipeSource, removeDirectories, type StackRepository,
 import { fakeGitHub, type FakeGitHubOptions, type FakeRepository } from "../scripts/fake-github"
 import { createTourWeb, type Limits } from "../src/server/app"
 import { createSealer } from "../src/server/sessions"
-import { memoryStore } from "../src/server/store"
+import { getJson, memoryStore, putJson } from "../src/server/store"
 
 // tour-web against a stand-in for GitHub over the recipe stack: #11, #12, and #13 of example/recipe-box, which the
 // author can write to and the reader can read; the stranger can read neither.
@@ -17,6 +17,12 @@ let users = {
     author: { id: 1, login: "author", token: "token-author" },
     reader: { id: 2, login: "reader", token: "token-reader" },
     stranger: { id: 3, login: "stranger", token: "token-stranger" },
+    /** Administers example/recipe-box where a test says so, as an organization's owner would. */
+    owner: { id: 4, login: "owner", token: "token-owner" },
+    /** Reads example/recipe-box where a test says so, with a token that reaches its metadata but not its contents. */
+    metadata: { id: 5, login: "metadata", token: "token-metadata", contents: false },
+    /** The author, with a token another App issued, which reaches example/recipe-box as if that App were installed there too. */
+    elsewhere: { id: 1, login: "author", token: "token-author-elsewhere", app: "other-client" },
 }
 let day = 24 * 60 * 60 * 1000
 let screenshot = png(800, 465)
@@ -52,7 +58,7 @@ afterAll(removeDirectories)
 
 async function start(
     change: (repository: FakeRepository) => void = () => {},
-    instanceOptions: { limits?: Partial<Limits>; administrators?: number[]; appUrl?: string } = {},
+    instanceOptions: { limits?: Partial<Limits>; administrators?: number[]; appUrl?: string; toursKey?: string; store?: ReturnType<typeof memoryStore> } = {},
     others: FakeRepository[] = [],
 ) {
     // Each pull request's base branch is the one below it, as GitHub would diff it.
@@ -77,7 +83,7 @@ async function start(
     }
     let github = fakeGitHub(options)
     running.push(github)
-    let store = memoryStore()
+    let store = instanceOptions.store ?? memoryStore()
     let clock = { now: Date.parse("2026-11-29T00:00:00Z") }
     let events: [string, Record<string, unknown>][] = []
     let app = createTourWeb({
@@ -89,6 +95,7 @@ async function start(
         clientSecret: "app-secret",
         webhookSecret: "notice-secret",
         sealer: await createSealer(btoa(String.fromCharCode(...new Uint8Array(32).fill(7)))),
+        toursKey: btoa(String.fromCharCode(...new Uint8Array(32).fill(9))),
         store,
         www,
         now: () => clock.now,
@@ -301,17 +308,188 @@ describe("tour-web", () => {
         expect(store.names()).toEqual([])
     }, 30000)
 
-    test("lets only its publisher delete a tour", async () => {
-        let { call, publish, signIn, store } = await start()
-        let { body } = await publish()
-        let remove = (headers: Record<string, string>) => call(`/api/tours/${body.id}`, { method: "DELETE", headers })
+    test("lets a tour's publisher, and administrators of its repository, delete it", async () => {
+        let { call, publish, signIn, store } = await start(recipes => recipes.access.owner = "admin")
+        let first = await publish()
+        let second = await publish()
+        let bearer = (login: keyof typeof users) => ({ authorization: `Bearer ${users[login].token}` })
+        let remove = (id: string, headers: Record<string, string>) => call(`/api/tours/${id}`, { method: "DELETE", headers })
+        let deletable = async (login: keyof typeof users) => {
+            let management = await (await call("/api/manage", { headers: bearer(login) })).json() as {
+                installations: { repositories: { tours: { canDelete: boolean }[] }[] }[]
+            }
+            return management.installations[0]!.repositories[0]!.tours.map(tour => tour.canDelete)
+        }
 
-        let byReader = await remove({ authorization: `Bearer ${users.reader.token}` })
-        let fromElsewhere = await remove({ cookie: await signIn("author"), origin: "https://elsewhere.test" })
-        let byAuthor = await remove({ authorization: `Bearer ${users.author.token}` })
+        let listed = [await deletable("reader"), await deletable("author"), await deletable("owner")]
+        let byReader = await remove(first.body.id, bearer("reader"))
+        let fromElsewhere = await remove(first.body.id, { cookie: await signIn("author"), origin: "https://elsewhere.test" })
+        let byAuthor = await remove(first.body.id, bearer("author"))
+        let byOwner = await remove(second.body.id, bearer("owner"))
 
-        expect([byReader.status, fromElsewhere.status, byAuthor.status]).toEqual([403, 403, 204])
+        expect(listed).toEqual([[false, false], [true, true], [true, true]])
+        expect([byReader.status, fromElsewhere.status, byAuthor.status, byOwner.status]).toEqual([403, 403, 204, 204])
         expect(store.names()).toEqual([])
+    }, 30000)
+
+    test("stores each tour encrypted, and opens it with whichever of its commits GitHub still has", async () => {
+        let { call, publish, store, clock, recipes } = await start()
+        let { body } = await publish()
+        let reader = { authorization: `Bearer ${users.reader.token}` }
+        let read = async () => {
+            let response = await call(`/api/tours/${body.id}`, { headers: reader })
+            return [response.status, await response.json() as { tour?: Tour; error?: string }] as const
+        }
+        let stored = async (part: string) => (await store.get(`tours/${body.id}/${part}`))!.bytes
+        let top = tour.stack.at(-1)!.head.sha
+        let later = () => clock.now += 6 * 60 * 1000
+
+        let text = new TextDecoder().decode(await stored("tour.json"))
+        let image = await stored("screens/list.png")
+        let meta = (await getJson<{ seals: { commit: string }[] }>(store, `tours/${body.id}/meta.json`))!
+        let opened = await read()
+        let screen = await call(`/api/tours/${body.id}/screens/list.png`, { headers: reader })
+        recipes.unpushed = new Set([tour.base.sha])
+        later()
+        let byHead = await read()
+        recipes.unpushed = new Set([tour.base.sha, top])
+        later()
+        let gone = await read()
+        recipes.unpushed = undefined
+        await putJson(store, `tours/${body.id}/meta.json`, { ...meta, seals: undefined })
+        later()
+        let unsealed = await read()
+
+        // Neither the tour's title and code nor the screenshot's header are stored as they are.
+        expect([text.includes(tour.title), text.includes("days * 4"), Buffer.from(image).includes(Buffer.from(screenshot.subarray(0, 16)))]).toEqual([
+            false,
+            false,
+            false,
+        ])
+        expect(meta.seals.map(seal => seal.commit)).toEqual([tour.base.sha, top])
+        expect([opened[0], opened[1].tour?.title]).toEqual([200, tour.title])
+        expect(new Uint8Array(await screen.arrayBuffer())).toEqual(screenshot)
+        expect([byHead[0], byHead[1].tour?.title]).toEqual([200, tour.title])
+        expect(gone).toEqual([410, { error: "GitHub no longer has the commits this tour is locked to, so it can't be opened." }])
+        expect(unsealed).toEqual([410, { error: "This tour was published before tours were encrypted. Publish it again." }])
+    }, 30000)
+
+    test("opens a tour only for a token that reaches one of its commits itself, though another has just opened it", async () => {
+        let { call, publish } = await start(recipes => recipes.access.metadata = "read")
+        let { body } = await publish()
+        let open = (login: keyof typeof users, part = "") =>
+            call(`/api/tours/${body.id}${part}`, { headers: { authorization: `Bearer ${users[login].token}` } })
+
+        let cold = await open("metadata")
+        let reader = await open("reader")
+        let warm = await open("metadata")
+        let screen = await open("metadata", "/screens/list.png")
+        let status = await open("metadata", "/status")
+
+        expect([cold.status, reader.status, warm.status, screen.status, status.status]).toEqual([410, 200, 410, 410, 410])
+    }, 30000)
+
+    test("opens no tour from a copy of its store without its tours key, though GitHub has the tour's commits", async () => {
+        let first = await start()
+        let { body } = await first.publish()
+        let copy = await start(undefined, { store: first.store, toursKey: btoa(String.fromCharCode(...new Uint8Array(32).fill(3))) })
+        let read = async (instance: typeof first) => {
+            let response = await instance.call(`/api/tours/${body.id}`, { headers: { authorization: `Bearer ${users.reader.token}` } })
+            return [response.status, (await response.json() as { error?: string }).error] as const
+        }
+
+        expect([await read(first), await read(copy)]).toEqual([[200, undefined], [
+            410,
+            "This tour was locked with a key this instance no longer has, so it can't be opened. Publish it again.",
+        ]])
+    }, 30000)
+
+    test("accepts only tokens its own GitHub App issued, though another App's reaches the repository", async () => {
+        let { call, publish, store } = await start()
+        let { body } = await publish()
+        let elsewhere = { authorization: `Bearer ${users.elsewhere.token}` }
+
+        let published = await publish(tour, users.elsewhere.token)
+        let read = await call(`/api/tours/${body.id}`, { headers: elsewhere })
+        let listed = await call("/api/manage", { headers: elsewhere })
+        let removed = await call(`/api/tours/${body.id}`, { method: "DELETE", headers: elsewhere })
+
+        expect([published.status, read.status, listed.status, removed.status]).toEqual([401, 401, 401, 401])
+        expect(await store.list("index/publishers/")).toEqual([`index/publishers/1/${body.id}`])
+    }, 30000)
+
+    test("keeps Git object IDs, from which tours' keys are derived, out of what it logs when GitHub fails", async () => {
+        let { publish, github, events } = await start()
+        github.failing.add("/repos/example/recipe-box/git/trees/")
+
+        let failed = await publish()
+
+        expect(failed.status).toBe(502)
+        expect(events.find(([event]) => event == "github-unavailable")?.[1].reason).toMatch(
+            /^GitHub answered 500 for \/repos\/example\/recipe-box\/git\/trees\/<object>$/,
+        )
+        expect(JSON.stringify(events)).not.toMatch(/[0-9a-f]{40}/)
+    }, 30000)
+
+    test("lets its repository's administrators delete a tour after the repository is renamed", async () => {
+        let { call, publish, recipes } = await start(recipes => recipes.access.owner = "admin")
+        let { body } = await publish()
+        Object.assign(recipes, { name: "recipe-cards", formerNames: ["recipe-box"] })
+        let owner = { authorization: `Bearer ${users.owner.token}` }
+
+        let management = await (await call("/api/manage", { headers: owner })).json() as {
+            installations: { repositories: { name: string; tours: { canDelete: boolean }[] }[] }[]
+        }
+        let removed = await call(`/api/tours/${body.id}`, { method: "DELETE", headers: owner })
+
+        expect(management.installations[0]!.repositories.map(({ name, tours }) => [name, tours.map(tour => tour.canDelete)])).toEqual([["recipe-cards", [
+            true,
+        ]]])
+        expect(removed.status).toBe(204)
+    }, 30000)
+
+    test("keeps what a later check finds wrong with a tour encrypted, and shows it to its readers", async () => {
+        let edited = structuredClone(tour)
+        edited.files["11:src/menu.ts"]!.patch = edited.files["11:src/menu.ts"]!.patch!.replace("+    return days * 4", "+    return days * 5")
+        let top = tour.stack[2]!.head.sha
+        let { call, publish, store, clock, recipes } = await start(recipes => recipes.unpushed = new Set([top]))
+        let reader = { authorization: `Bearer ${users.reader.token}` }
+        let { body } = await publish(edited)
+        recipes.unpushed = undefined
+        clock.now += 11 * 60 * 1000
+
+        let checked = await (await call(`/api/tours/${body.id}/check`, { method: "POST", headers: reader })).json()
+        let meta = new TextDecoder().decode((await store.get(`tours/${body.id}/meta.json`))!.bytes)
+        let read = await (await call(`/api/tours/${body.id}`, { headers: reader })).json() as { standing: unknown }
+
+        let problems = ["#11 src/menu.ts: its patch doesn't turn #11's base into its head"]
+        expect(checked).toEqual({ state: "mismatch", problems })
+        expect(read.standing).toEqual({ state: "mismatch", problems })
+        expect(JSON.parse(meta).standing).toEqual({ state: "mismatch" })
+        expect(meta.includes("src/menu.ts")).toBe(false)
+    }, 30000)
+
+    test("locks a tour of commits GitHub doesn't have yet to its default branch's latest commit, and refuses one with none", async () => {
+        let tree = repository.git("rev-parse", "main^{tree}").trim()
+        let trunk = repository.git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit-tree", tree, "-p", "main", "-m", "Trunk").trim()
+        repository.git("update-ref", "refs/heads/trunk", trunk)
+        let local = new Set([tour.base.sha, ...tour.stack.map(pr => pr.head.sha)])
+        let pushed = await start(recipes => Object.assign(recipes, { unpushed: local, defaultBranch: "trunk" }))
+        let unpushed = await start(recipes => Object.assign(recipes, { unpushed: new Set([...local, trunk]), defaultBranch: "trunk" }))
+
+        let published = await pushed.publish()
+        let meta = await getJson<{ seals: { commit: string }[] }>(pushed.store, `tours/${published.body.id}/meta.json`)
+        let read = await pushed.call(`/api/tours/${published.body.id}`, { headers: { authorization: `Bearer ${users.reader.token}` } })
+        let refused = await unpushed.publish()
+
+        expect([published.status, (published.body.standing as { state: string }).state]).toEqual([201, "unchecked"])
+        expect(meta!.seals.map(seal => seal.commit)).toEqual([trunk])
+        expect(read.status).toBe(200)
+        expect([refused.status, refused.body.error]).toEqual([
+            422,
+            "GitHub has no commit of example/recipe-box to lock this tour to yet. Push its base, then publish it again.",
+        ])
+        expect(unpushed.store.names()).toEqual([])
     }, 30000)
 
     test("refuses a tour whose pull request GitHub diffs from somewhere else, or whose trees GitHub lists only in part", async () => {
@@ -468,6 +646,7 @@ describe("tour-web", () => {
                         publishedAt: "2026-11-29T00:01:00.000Z",
                         keptUntil: "2026-12-29T00:01:00.000Z",
                         standing: "checked",
+                        canDelete: false,
                     }, {
                         id: stacked.body.id,
                         url: stacked.body.url,
@@ -477,6 +656,7 @@ describe("tour-web", () => {
                         publishedAt: "2026-11-29T00:00:00.000Z",
                         keptUntil: "2026-12-29T00:00:00.000Z",
                         standing: "checked",
+                        canDelete: false,
                     }],
                 }],
             }],

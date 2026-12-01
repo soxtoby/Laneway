@@ -3,18 +3,19 @@ import "@laneway/ui/kit/theme.css"
 import "@laneway/ui/kit/utilities.css"
 import "@laneway/ui/theme.css"
 import { Hint, IconButton } from "@laneway/ui/controls"
-import { CopyIcon, GitHubIcon, TourIcon } from "@laneway/ui/icons"
+import { CopyIcon, DeleteIcon, GitHubIcon, TourIcon } from "@laneway/ui/icons"
 import { Button } from "@laneway/ui/kit/Button"
 import { Disclosure, DisclosureHeader, DisclosurePanel } from "@laneway/ui/kit/Disclosure"
 import { MyToastRegion, queue } from "@laneway/ui/kit/Toast"
-import type { ReactNode } from "react"
+import { type ReactNode, useState } from "react"
 import { Link } from "react-aria-components/Link"
 import { createRoot } from "react-dom/client"
 import "./manage.css"
 
 // The instance's front page. Signed out, it says what the instance is and offers to sign in with GitHub. Signed in, it
 // lists the repositories the reader reaches through the instance's GitHub App, each with its tours, and how to publish
-// more; before the App reaches any, it says how to set it up.
+// more; before the App reaches any, it says how to set it up. Whoever published a tour, or administers its repository,
+// can delete it there.
 
 interface Management {
     user: string
@@ -51,9 +52,26 @@ interface ListedTour {
     openedAt?: string
     keptUntil: string
     standing: "checked" | "unchecked" | "mismatch"
+    canDelete: boolean
 }
 
+type DeleteTour = (tour: ListedTour) => void
+
 let root = createRoot(document.querySelector("#app")!)
+
+// A deleted tour goes from the page at once, and from the instance once its Undo has gone, as the desktop app's
+// operations do. Leaving the page deletes whatever's still waiting.
+let undoWindow = 8000
+let waiting = new Map<string, () => void>()
+addEventListener("pagehide", () => {
+    for (let send of [...waiting.values()])
+        send()
+})
+// Returned to from the back/forward cache, the page lists the tours again rather than offering Undo for deletes sent.
+window.addEventListener("pageshow", event => {
+    if (event.persisted)
+        location.reload()
+})
 
 function Page({ user, children }: { user?: string; children: ReactNode }) {
     return (
@@ -109,14 +127,45 @@ function Failed({ message }: { message: string }) {
 }
 
 function Manage({ management }: { management: Management }) {
-    let reached = management.installations.filter(installation => installation.repositories.length)
+    let [deleted, setDeleted] = useState<string[]>([])
+    let restore = (id: string) => setDeleted(ids => ids.filter(other => other != id))
+    let remove: DeleteTour = tour => {
+        setDeleted(ids => [...ids, tour.id])
+        let send = () => {
+            waiting.delete(tour.id)
+            fetch(`/api/tours/${tour.id}`, { method: "DELETE", keepalive: true })
+                .then(async response => {
+                    if (!response.ok)
+                        throw new Error((await response.json().catch(() => ({})) as { error?: string }).error ?? `The instance answered ${response.status}.`)
+                })
+                .catch((error: unknown) => {
+                    restore(tour.id)
+                    queue.add({ title: `${tour.title} couldn't be deleted`, description: error instanceof Error ? error.message : String(error) }, {
+                        timeout: 6000,
+                    })
+                })
+        }
+        waiting.set(tour.id, send)
+        let undo = () => {
+            waiting.delete(tour.id)
+            restore(tour.id)
+        }
+        queue.add({ title: `Deleted ${tour.title}`, action: { label: "Undo", onAction: undo } }, {
+            timeout: undoWindow,
+            onClose: () => waiting.get(tour.id)?.(),
+        })
+    }
+    let reached = management.installations.filter(installation => installation.repositories.length).map(installation => ({
+        ...installation,
+        repositories: installation.repositories.map(repository => ({ ...repository, tours: repository.tours.filter(tour => !deleted.includes(tour.id)) })),
+    }))
     return (
         <Page user={management.user}>
             {reached.length == 0
                 ? <Setup management={management} />
                 : (
                     <>
-                        {reached.map(installation => <InstallationTours key={installation.account} installation={installation} />)}
+                        {reached.map(installation => <InstallationTours key={installation.account} installation={installation} onDelete={remove} />)}
                         <Publishing management={management} />
                     </>
                 )}
@@ -219,7 +268,7 @@ function Command({ text }: { text: string }) {
     )
 }
 
-function InstallationTours({ installation }: { installation: Installation }) {
+function InstallationTours({ installation, onDelete }: { installation: Installation; onDelete: DeleteTour }) {
     let toured = installation.repositories.filter(repository => repository.tours.length)
     let untoured = installation.repositories.filter(repository => !repository.tours.length)
     return (
@@ -233,7 +282,7 @@ function InstallationTours({ installation }: { installation: Installation }) {
                 )}
             </div>
             {toured.length == 0 && <p className="manage-note">No tours here yet.</p>}
-            {toured.map(repository => <RepositoryTours key={repository.name} repository={repository} />)}
+            {toured.map(repository => <RepositoryTours key={repository.name} repository={repository} onDelete={onDelete} />)}
             {untoured.length > 0 && (
                 <Disclosure className="react-aria-Disclosure manage-untoured" defaultExpanded={toured.length == 0}>
                     <DisclosureHeader>
@@ -254,7 +303,7 @@ function InstallationTours({ installation }: { installation: Installation }) {
     )
 }
 
-function RepositoryTours({ repository }: { repository: Repository }) {
+function RepositoryTours({ repository, onDelete }: { repository: Repository; onDelete: DeleteTour }) {
     return (
         <div className="manage-repository">
             <h3>
@@ -266,7 +315,7 @@ function RepositoryTours({ repository }: { repository: Repository }) {
                 )}
             </h3>
             <ul className="manage-tours">
-                {repository.tours.map(tour => <TourRow key={tour.id} tour={tour} />)}
+                {repository.tours.map(tour => <TourRow key={tour.id} tour={tour} onDelete={onDelete} />)}
             </ul>
         </div>
     )
@@ -275,7 +324,7 @@ function RepositoryTours({ repository }: { repository: Repository }) {
 let kept =
     "A tour is deleted three days after its last pull request closes, 30 days after it's published if they'd closed before or it has none, and once no one has opened it for 30 days."
 
-function TourRow({ tour }: { tour: ListedTour }) {
+function TourRow({ tour, onDelete }: { tour: ListedTour; onDelete: DeleteTour }) {
     return (
         <li className="manage-tour">
             <div className="manage-tour-heading">
@@ -291,6 +340,11 @@ function TourRow({ tour }: { tour: ListedTour }) {
                             : <span key={entry.label} className="manage-chip">{entry.label}</span>
                     )}
                 </span>
+                {tour.canDelete && (
+                    <IconButton label="Delete tour" small className="manage-tour-delete" onPress={() => onDelete(tour)}>
+                        <DeleteIcon />
+                    </IconButton>
+                )}
             </div>
             <div className="manage-tour-meta">
                 <span>Published by {tour.publisher} on {day(tour.publishedAt)}</span>

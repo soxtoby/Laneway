@@ -4,14 +4,16 @@ import { imageSize } from "@laneway/tour/images"
 import { decodeText } from "@laneway/tour/patch"
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { extname, join } from "node:path"
-import { type GitHub, gitHub, GitHubSignedOut, GitHubUnavailable, type GitHubUser } from "./github"
+import { appUser, type GitHub, gitHub, GitHubSignedOut, GitHubUnavailable, type GitHubUser } from "./github"
 import { expired, type Kept, keptUntil } from "./retention"
+import { createTourSealer, decryptObject, encryptObject, newTourKey, type Seal } from "./seal"
 import { base64url, cookie, type Sealer, setCookie } from "./sessions"
 import { getJson, getText, putJson, putText, type Store } from "./store"
 
 // tour-web (ADR 0034): tours published to an instance, each readable only by whoever GitHub says can read its
 // repository. Readers sign in with the instance's GitHub App and keep their token in a sealed cookie; authors publish
-// from the tour command line tool with their own. A request is a Request and an answer a Response, so the same code
+// from the tour command line tool with their own. Each tour is stored encrypted, opened with a commit of its repository
+// that the reader reads from GitHub (ADR 0040). A request is a Request and an answer a Response, so the same code
 // serves Azure Functions, a local server, and tests.
 
 export interface TourWebOptions {
@@ -27,6 +29,11 @@ export interface TourWebOptions {
     /** The secret GitHub signs its notices with. */
     webhookSecret: string
     sealer: Sealer
+    /**
+     * 32 random bytes as base64, from which every tour's key is sealed besides its commits (ADR 0040), so a copy of the
+     * store opens no tour without it. Every tour stored can no longer be opened once it changes.
+     */
+    toursKey: string
     store: Store
     /** The folder of the built pages: the tour viewer and the front page. */
     www: string
@@ -51,6 +58,9 @@ export interface Limits {
 /** How a tour stands against its commits on GitHub, as stored with it. */
 export type Standing = TourCheck
 
+/** How a tour stands, as kept in the clear beside it: a mismatch's problems name its files, so they're kept encrypted. */
+type KeptStanding = { state: "checked" } | { state: "unchecked"; missing: string[] } | { state: "mismatch" }
+
 interface Meta extends Kept {
     id: string
     title: string
@@ -58,9 +68,14 @@ interface Meta extends Kept {
     stack: StackKey[]
     repository: { id: number; owner: string; name: string }
     publisher: GitHubUser
-    standing: Standing
+    standing: KeptStanding
     checkedAt: string
+    /** The tour's key, sealed under each commit it opens with; none for a tour published before tours were encrypted. */
+    seals?: Seal[]
 }
+
+/** A tour this person may read that can't be opened. */
+class Unopenable extends Error {}
 
 interface Identity {
     user: GitHubUser
@@ -76,6 +91,7 @@ let hour = 60 * 60 * 1000
 
 export function createTourWeb(options: TourWebOptions) {
     let { store, sealer } = options
+    let tourSealer = createTourSealer(options.toursKey)
     let fetcher = options.fetch ?? fetch
     let now = options.now ?? Date.now
     let log = options.log ?? (() => {})
@@ -87,16 +103,28 @@ export function createTourWeb(options: TourWebOptions) {
     if (!assets.has("/index.html"))
         log("no-page", { folder: options.www })
 
-    // Who a token belongs to, and which repositories it can read, are asked of GitHub at most every few minutes.
+    // Who a token belongs to, and which repositories it can read, are asked of GitHub at most every few minutes. A token
+    // sent by the tour tool must be one this instance's App issued: another App's would reach repositories that never
+    // installed this one. A session's token came from the App's own sign-in.
     let users = new Expiring<GitHubUser>()
     let readers = new Expiring<true>()
+    // Opened tours, and their keys, are kept for a few minutes, and only in memory: a key for each token that opened
+    // its tour, so no one reads a tour without their own token reaching one of its commits.
+    let keys = new Expiring<Uint8Array<ArrayBuffer>>()
     let tours = new Expiring<Tour>()
+    let opening = 5 * 60 * 1000
+    // Expired values leave memory within a minute, even where no one asks for anything more.
+    setInterval(() => {
+        for (let values of [users, readers, keys, tours])
+            values.prune(now())
+    }, 60 * 1000).unref()
 
     async function identity(request: Request): Promise<Identity | undefined> {
         let bearer = request.headers.get("authorization")?.match(/^Bearer (\S+)$/)?.[1]
         if (bearer) {
             let key = await digest(bearer)
-            let user = users.get(key, now()) ?? users.set(key, await github(bearer).user(), now() + 5 * 60 * 1000)
+            let user = users.get(key, now())
+                ?? users.set(key, await appUser(options.githubApiUrl, options.clientId, options.clientSecret, bearer, fetcher), now() + 5 * 60 * 1000)
             return { user, token: bearer, session: false }
         }
         let session = await sealer.open<{ token: string; user: GitHubUser }>("session", cookie(request.headers.get("cookie"), sessionCookie), now())
@@ -118,15 +146,55 @@ export function createTourWeb(options: TourWebOptions) {
         return meta
     }
 
-    async function storedTour(id: string) {
-        let cached = tours.get(id, now())
+    /** A tour's key, unsealed with one of its commits as this person reads it from GitHub. */
+    async function tourKey(meta: Meta, who: Identity) {
+        let held = `${await digest(who.token)}:${meta.id}`
+        let kept = keys.get(held, now())
+        if (kept)
+            return kept
+        if (!meta.seals)
+            throw new Unopenable("This tour was published before tours were encrypted. Publish it again.")
+        let hub = github(who.token)
+        let found = false
+        for (let seal of meta.seals) {
+            let tree = await hub.commitTree(meta.repository.owner, meta.repository.name, seal.commit)
+            let key = tree && await tourSealer.unseal(seal, meta.id, tree)
+            if (key)
+                return keys.set(held, key, now() + opening)
+            found ||= !!tree
+        }
+        throw new Unopenable(
+            found
+                ? "This tour was locked with a key this instance no longer has, so it can't be opened. Publish it again."
+                : "GitHub no longer has the commits this tour is locked to, so it can't be opened.",
+        )
+    }
+
+    /** How a tour stands, with a mismatch's problems decrypted. */
+    async function standingOf(meta: Meta, who: Identity): Promise<Standing> {
+        if (meta.standing.state != "mismatch")
+            return meta.standing
+        let problems = await opened(meta, who, "problems.json")
+        return { state: "mismatch", problems: problems ? JSON.parse(new TextDecoder().decode(problems.bytes)) as string[] : [] }
+    }
+
+    /** One of a tour's stored objects, decrypted. */
+    async function opened(meta: Meta, who: Identity, part: string) {
+        let object = await store.get(`tours/${meta.id}/${part}`)
+        return object && { bytes: await decryptObject(await tourKey(meta, who), `${meta.id}/${part}`, object.bytes), contentType: object.contentType }
+    }
+
+    async function storedTour(meta: Meta, who: Identity) {
+        // Only to someone whose own token opens it.
+        await tourKey(meta, who)
+        let cached = tours.get(meta.id, now())
         if (cached)
             return cached
-        let text = await getText(store, `tours/${id}/tour.json`)
-        let parsed = text == undefined ? undefined : parseTour(JSON.parse(text))
+        let stored = await opened(meta, who, "tour.json")
+        let parsed = stored && parseTour(JSON.parse(new TextDecoder().decode(stored.bytes)))
         if (!parsed?.ok)
-            throw new Error(`Tour ${id} is stored unreadable`)
-        return tours.set(id, parsed.value, now() + hour)
+            throw new Error(`Tour ${meta.id} is stored unreadable`)
+        return tours.set(meta.id, parsed.value, now() + opening)
     }
 
     async function handle(request: Request): Promise<Response> {
@@ -165,6 +233,8 @@ export function createTourWeb(options: TourWebOptions) {
         } catch (error) {
             if (error instanceof GitHubSignedOut)
                 return json(401, { error: "Sign in again." })
+            if (error instanceof Unopenable)
+                return json(410, { error: error.message })
             if (error instanceof GitHubUnavailable) {
                 log("github-unavailable", { path, reason: error.message })
                 return json(502, { error: "GitHub didn't answer as it should. Try again." })
@@ -255,7 +325,8 @@ export function createTourWeb(options: TourWebOptions) {
             account: installation.account,
             ...installation.settingsUrl ? { settingsUrl: installation.settingsUrl } : {},
             repositories: (await Promise.all(installation.repositories.map(async repository => {
-                let tours = await Promise.all((toursOf.get(repository.id) ?? []).map(id => listedTour(id, repository.id)))
+                let deletes = repository.admin || !!options.administrators?.includes(who.user.id)
+                let tours = await Promise.all((toursOf.get(repository.id) ?? []).map(id => listedTour(id, repository.id, who, deletes)))
                 return {
                     owner: repository.owner,
                     name: repository.name,
@@ -278,8 +349,8 @@ export function createTourWeb(options: TourWebOptions) {
         })
     }
 
-    /** A tour as the management page lists it, from what's kept beside it rather than its tour.json. */
-    async function listedTour(id: string, repositoryId: number) {
+    /** A tour as the front page lists it, from what's kept beside it in the clear, rather than its tour.json. */
+    async function listedTour(id: string, repositoryId: number, who: Identity, deletesAny: boolean) {
         let meta = await getJson<Meta>(store, `tours/${id}/meta.json`)
         if (meta?.repository.id != repositoryId)
             return undefined
@@ -294,6 +365,7 @@ export function createTourWeb(options: TourWebOptions) {
             ...opened ? { openedAt: opened } : {},
             keptUntil: new Date(keptUntil(meta, opened, closed)).toISOString(),
             standing: meta.standing.state,
+            canDelete: deletesAny || meta.publisher.id == who.user.id,
         }
     }
 
@@ -315,23 +387,26 @@ export function createTourWeb(options: TourWebOptions) {
             return json(404, { error: "There's no tour here that you can read." })
         let { owner, name } = meta.repository
         if (method == "GET" && part == undefined) {
-            let text = await getText(store, `tours/${id}/tour.json`)
-            let opened = await getText(store, `tours/${id}/opened`)
-            if (!opened || now() - Date.parse(opened) > hour)
+            let stored = await opened(meta, who, "tour.json")
+            if (!stored)
+                throw new Error(`Tour ${id} has no tour.json`)
+            let text = new TextDecoder().decode(stored.bytes)
+            let lastOpened = await getText(store, `tours/${id}/opened`)
+            if (!lastOpened || now() - Date.parse(lastOpened) > hour)
                 await putText(store, `tours/${id}/opened`, new Date(now()).toISOString())
             log("read", { tour: id, user: who.user.login })
-            let fields = JSON.stringify({ standing: meta.standing, publisher: meta.publisher.login, publishedAt: meta.publishedAt })
+            let fields = JSON.stringify({ standing: await standingOf(meta, who), publisher: meta.publisher.login, publishedAt: meta.publishedAt })
             return answer(200, `${fields.slice(0, -1)},"tour":${text}}`, { "content-type": "application/json" })
         }
         if (method == "GET" && part?.startsWith("screens/")) {
-            let image = await store.get(`tours/${id}/${part}`)
+            let image = await opened(meta, who, part)
             return image
                 ? answer(200, image.bytes, { "content-type": image.contentType, "cache-control": "private, max-age=3600" })
                 : json(404, { error: "Not found" })
         }
         if (method == "GET" && part == "context") {
             // Only a file the tour shows, at its own pull request's commits.
-            let tour = await storedTour(id)
+            let tour = await storedTour(meta, who)
             let file = tour.files[url.searchParams.get("file") ?? ""]
             let pr = tour.stack.find(entry => stackKey(entry) == file?.pr)
             if (!file || !pr || file.binary)
@@ -346,17 +421,26 @@ export function createTourWeb(options: TourWebOptions) {
             return json(200, { old: decodeText(old), new: decodeText(current) })
         }
         if (method == "GET" && part == "status")
-            return json(200, await stackStatus(who, meta, await storedTour(id)))
+            return json(200, await stackStatus(who, meta, await storedTour(meta, who)))
         if (method == "POST" && part == "check")
-            return json(200, await recheck(who, meta, await storedTour(id)))
+            return json(200, await recheck(who, meta, await storedTour(meta, who)))
         if (method == "DELETE" && part == undefined) {
-            if (meta.publisher.id != who.user.id && !options.administrators?.includes(who.user.id))
-                return json(403, { error: "Only whoever published a tour, or an administrator, can delete it." })
+            if (meta.publisher.id != who.user.id && !options.administrators?.includes(who.user.id) && !await administers(who, meta))
+                return json(403, { error: "Only whoever published a tour, or an administrator of its repository or this site, can delete it." })
             await remove(meta)
             log("deleted", { tour: id, user: who.user.login })
             return answer(204)
         }
         return json(405, { error: "Not allowed" })
+    }
+
+    /**
+     * Whether GitHub says this person administers the tour's repository, as an organization's owners do, found by its
+     * ID, which stays the same when it's renamed or moves to another owner.
+     */
+    async function administers(who: Identity, meta: Meta) {
+        let installations = await github(who.token).installations()
+        return installations.some(installation => installation.repositories.some(repository => repository.id == meta.repository.id && repository.admin))
     }
 
     /** Where each pull request stands on GitHub now, against the commits the tour shows. */
@@ -383,9 +467,18 @@ export function createTourWeb(options: TourWebOptions) {
     /** A tour published before GitHub had its commits is checked again, by whoever reads it, every ten minutes at most. */
     async function recheck(who: Identity, meta: Meta, tour: Tour) {
         if (meta.standing.state != "unchecked" || now() - Date.parse(meta.checkedAt) < 10 * 60 * 1000)
-            return meta.standing
+            return standingOf(meta, who)
         let { standing } = await vouch(github(who.token), meta.repository.owner, meta.repository.name, tour)
-        await putJson(store, `tours/${meta.id}/meta.json`, { ...meta, standing, checkedAt: new Date(now()).toISOString() } satisfies Meta)
+        if (standing.state == "mismatch") {
+            let problems = new TextEncoder().encode(JSON.stringify(standing.problems))
+            await store.put(
+                `tours/${meta.id}/problems.json`,
+                await encryptObject(await tourKey(meta, who), `${meta.id}/problems.json`, problems),
+                "application/json",
+            )
+        }
+        let kept: KeptStanding = standing.state == "mismatch" ? { state: "mismatch" } : standing
+        await putJson(store, `tours/${meta.id}/meta.json`, { ...meta, standing: kept, checkedAt: new Date(now()).toISOString() } satisfies Meta)
         log("checked", { tour: meta.id, user: who.user.login, standing: standing.state })
         return standing
     }
@@ -416,7 +509,7 @@ export function createTourWeb(options: TourWebOptions) {
         let repository = tour.repository.url?.match(new RegExp(`^${escapeRegExp(options.githubUrl)}/([\\w.-]+)/([\\w.-]+)$`))
         if (!repository)
             problems.push(`Its repository isn't on ${options.githubUrl}: build it from a clone of one there.`)
-        let screens = new Map<string, Uint8Array>()
+        let screens = new Map<string, Uint8Array<ArrayBuffer>>()
         let bytes = 0
         for (let screen of tour.screens) {
             let given = body.screens?.[screen.image]
@@ -456,6 +549,10 @@ export function createTourWeb(options: TourWebOptions) {
             return json(422, { error: "This tour doesn't match its commits on GitHub.", problems: standing.problems })
 
         let id = base64url(crypto.getRandomValues(new Uint8Array(16)))
+        let key = newTourKey()
+        let seals = await sealTour(hub, owner, name, id, key, tour)
+        if (!seals.length)
+            return json(422, { error: `GitHub has no commit of ${owner}/${name} to lock this tour to yet. Push its base, then publish it again.` })
         let at = new Date(now()).toISOString()
         let meta: Meta = {
             id,
@@ -468,10 +565,11 @@ export function createTourWeb(options: TourWebOptions) {
             closedWhenPublished: states.every(state => state?.state != "open"),
             standing,
             checkedAt: at,
+            seals,
         }
         for (let [image, data] of screens)
-            await store.put(`tours/${id}/${image}`, data, image.endsWith(".png") ? "image/png" : "image/jpeg")
-        await store.put(`tours/${id}/tour.json`, new TextEncoder().encode(text), "application/json")
+            await store.put(`tours/${id}/${image}`, await encryptObject(key, `${id}/${image}`, data), image.endsWith(".png") ? "image/png" : "image/jpeg")
+        await store.put(`tours/${id}/tour.json`, await encryptObject(key, `${id}/tour.json`, new TextEncoder().encode(text)), "application/json")
         for (let [index, state] of states.entries()) {
             if (state?.state == "closed")
                 await putText(store, `tours/${id}/closed/${tour.stack[index]!.number}`, state.closedAt ?? at)
@@ -483,6 +581,27 @@ export function createTourWeb(options: TourWebOptions) {
         await putText(store, `index/repositories/${installed.id}/${id}`, "")
         log("published", { tour: id, user: who.user.login, repository: `${owner}/${name}`, standing: standing.state })
         return json(201, { id, url: `${origin}/t/${id}`, standing })
+    }
+
+    /**
+     * Seals a tour's key under commits GitHub has, which only the repository's readers can read: its base, or failing
+     * that, as for a tour of a branch based on commits not yet pushed, the default branch's latest commit; and its top
+     * head, so it opens while GitHub has either.
+     */
+    async function sealTour(hub: GitHub, owner: string, name: string, id: string, key: Uint8Array<ArrayBuffer>, tour: Tour) {
+        let seals: Seal[] = []
+        let sealWith = async (commit: string | undefined) => {
+            if (!commit || seals.some(seal => seal.commit == commit))
+                return true
+            let tree = await hub.commitTree(owner, name, commit)
+            if (tree)
+                seals.push(await tourSealer.seal(key, id, commit, tree))
+            return !!tree
+        }
+        if (!await sealWith(tour.base.sha))
+            await sealWith(await hub.defaultBranchHead(owner, name))
+        await sealWith(tour.stack.at(-1)!.head.sha)
+        return seals
     }
 
     /**
@@ -520,6 +639,7 @@ export function createTourWeb(options: TourWebOptions) {
         await store.delete(`index/publishers/${meta.publisher.id}/${meta.id}`)
         await store.delete(`index/repositories/${meta.repository.id}/${meta.id}`)
         tours.delete(meta.id)
+        keys.forget(key => key.endsWith(`:${meta.id}`))
     }
 
     // GitHub's notices that a pull request closed or reopened, signed with the instance's secret. GitHub gives up on
@@ -604,7 +724,22 @@ class Expiring<T> {
     private readonly values = new Map<string, { value: T; until: number }>()
     get(key: string, now: number) {
         let found = this.values.get(key)
+        if (found && found.until <= now)
+            this.values.delete(key)
         return found && found.until > now ? found.value : undefined
+    }
+    /** Lets go of every value whose time has passed. */
+    prune(now: number) {
+        for (let [key, found] of this.values) {
+            if (found.until <= now)
+                this.values.delete(key)
+        }
+    }
+    forget(test: (key: string) => boolean) {
+        for (let key of this.values.keys()) {
+            if (test(key))
+                this.values.delete(key)
+        }
     }
     set(key: string, value: T, until: number) {
         if (this.values.size > 5000)

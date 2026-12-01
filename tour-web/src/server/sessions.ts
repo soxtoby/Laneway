@@ -45,7 +45,7 @@ export function base64url(bytes: Uint8Array) {
     return btoa(text).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
 }
 
-function fromBase64url(text: string) {
+export function fromBase64url(text: string) {
     let padded = text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4)
     return Uint8Array.from(atob(padded), char => char.charCodeAt(0))
 }

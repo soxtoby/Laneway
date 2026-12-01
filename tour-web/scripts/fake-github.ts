@@ -7,16 +7,26 @@ import { execFileSync } from "node:child_process"
 //   https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app
 // - The user's installations, and each repository's permissions for the user in them:
 //   https://docs.github.com/en/rest/apps/installations
+// - A repository's default branch, and the commit a branch is at: https://docs.github.com/en/rest/repos/repos#get-a-repository,
+//   https://docs.github.com/en/rest/git/refs#get-a-reference
 // - Comparisons, Git commits, trees, and raw blobs: https://docs.github.com/en/rest/commits/commits#compare-two-commits,
 //   https://docs.github.com/en/rest/git/trees, https://docs.github.com/en/rest/git/blobs
 // - The web flow exchanges a code with the client secret and, given a challenge, the PKCE verifier; the device flow
 //   needs only the client ID:
 //   https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app
+// - Checking a token with the App's client ID and secret, which answers 404 for an invalid one:
+//   https://docs.github.com/en/rest/apps/oauth-applications#check-a-token. The documentation doesn't say what it
+//   answers for another App's token; here, 404. Such a token reaches repositories here as if that App were installed
+//   where this one is, as it would be wherever it is.
 
 export interface FakeUser {
     id: number
     login: string
     token: string
+    /** False for a token that reaches repositories' metadata but not their contents, as one with only Metadata does. */
+    contents?: boolean
+    /** The client ID of the App that issued the token, if not this one's. */
+    app?: string
 }
 
 export interface FakePullRequest {
@@ -36,7 +46,11 @@ export interface FakeRepository {
     root: string
     private: boolean
     installed: boolean
-    access: Record<string, "read" | "write">
+    access: Record<string, "read" | "write" | "admin">
+    /** Its default branch, main unless given. */
+    defaultBranch?: string
+    /** Names it had before a rename, at which GitHub still finds it. */
+    formerNames?: string[]
     pulls: Record<number, FakePullRequest>
     /** Commits GitHub doesn't have yet, such as ones not pushed. */
     unpushed?: Set<string>
@@ -142,6 +156,20 @@ export function fakeGitHub(options: FakeGitHubOptions) {
                 let verified = !granted?.challenge || await challengeOf(body.code_verifier ?? "") == granted.challenge
                 return tokenFor(granted && verified && body.client_secret == options.clientSecret ? granted.login : undefined, false)
             }
+            let checked = path.match(/^\/applications\/([^/]+)\/token$/)
+            if (checked && request.method == "POST") {
+                if (
+                    decodeURIComponent(checked[1]!) != options.clientId
+                    || request.headers.get("authorization") != `Basic ${btoa(`${options.clientId}:${options.clientSecret}`)}`
+                ) {
+                    return json({ message: "Bad credentials" }, 401)
+                }
+                let token = (await request.json() as { access_token?: string }).access_token
+                let user = options.users.find(candidate => candidate.token == token && (candidate.app ?? options.clientId) == options.clientId)
+                return user
+                    ? json({ token, app: { client_id: options.clientId }, user: { id: user.id, login: user.login }, expires_at: null, scopes: [] })
+                    : missing()
+            }
 
             let user = userOf(request)
             if (!user)
@@ -182,19 +210,36 @@ export function fakeGitHub(options: FakeGitHubOptions) {
                             full_name: `${repository.owner}/${repository.name}`,
                             owner: { login: repository.owner },
                             private: repository.private,
-                            permissions: { pull: true, push: repository.access[user.login] == "write" },
+                            permissions: permissionsOf(repository, user.login),
                         }))
                         : [],
                 })
             }
 
             let match = path.match(/^\/repos\/([^/]+)\/([^/]+)(\/.*)?$/)
-            let repository = match && options.repositories.find(candidate => candidate.owner == match[1] && candidate.name == match[2])
+            let repository = match
+                && options.repositories.find(candidate =>
+                    candidate.owner == match[1] && (candidate.name == match[2] || candidate.formerNames?.includes(match[2]!))
+                )
             if (!match || !repository || !canRead(repository, user))
                 return missing()
             let rest = match[3] ?? ""
-            if (rest == "")
-                return json({ id: repository.id, full_name: `${repository.owner}/${repository.name}`, private: repository.private })
+            if (user.contents == false && /^\/(git|compare)\//.test(rest))
+                return missing()
+            if (rest == "") {
+                return json({
+                    id: repository.id,
+                    full_name: `${repository.owner}/${repository.name}`,
+                    private: repository.private,
+                    default_branch: repository.defaultBranch ?? "main",
+                    permissions: permissionsOf(repository, user.login),
+                })
+            }
+            let branch = rest.match(/^\/git\/ref\/heads\/(.+)$/)
+            if (branch) {
+                let sha = git(repository, "rev-parse", "--verify", `refs/heads/${decodeURIComponent(branch[1]!)}^{commit}`)?.toString().trim()
+                return sha && commitHere(repository, sha) ? json({ ref: `refs/heads/${branch[1]}`, object: { sha, type: "commit" } }) : missing()
+            }
             let pull = rest.match(/^\/pulls\/(\d+)$/)
             if (pull) {
                 let found = repository.pulls[Number(pull[1])]
@@ -251,6 +296,11 @@ export function fakeGitHub(options: FakeGitHubOptions) {
         failing,
         stop: () => server.stop(true),
     }
+}
+
+function permissionsOf(repository: FakeRepository, login: string) {
+    let access = repository.access[login]
+    return { pull: true, push: access == "write" || access == "admin", admin: access == "admin" }
 }
 
 function installationId(owner: string) {

@@ -27,6 +27,7 @@ let web = (async () => {
         clientSecret: setting("GITHUB_CLIENT_SECRET"),
         webhookSecret: setting("GITHUB_WEBHOOK_SECRET"),
         sealer: await createSealer(setting("TOUR_WEB_SESSION_KEY")),
+        toursKey: setting("TOUR_WEB_TOURS_KEY"),
         store: blobStore({
             ...process.env.TOURS_STORAGE_CONNECTION ? { connectionString: process.env.TOURS_STORAGE_CONNECTION } : { serviceUrl: setting("TOURS_STORAGE_URL") },
             container: setting("TOURS_CONTAINER", "tours"),

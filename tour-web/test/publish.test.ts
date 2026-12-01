@@ -190,6 +190,7 @@ async function startInstance(): Promise<Instance> {
         clientSecret: "app-secret",
         webhookSecret: "notices",
         sealer: await createSealer(btoa(String.fromCharCode(...new Uint8Array(32).fill(1)))),
+        toursKey: btoa(String.fromCharCode(...new Uint8Array(32).fill(2))),
         store,
         www: temporaryDirectory("www"),
     })

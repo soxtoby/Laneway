@@ -1,16 +1,21 @@
 import type { CommitChange, TourCommits } from "@laneway/tour/check"
 
 // GitHub, as one signed-in person sees it through the instance's GitHub App: every call carries their token, so the
-// App reads only what both it and they can. Nothing here holds a credential of the App's own.
+// App reads only what both it and they can. Only checking whose a token is uses a credential of the App's own, its
+// client secret.
 //
 // Behaviour relied on, from GitHub's documentation:
 // - A user access token reaches only what both the user and the App can:
 //   https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app
+// - Checking a token with an App's client ID and secret, which answers 404 for an invalid one, works for a GitHub App's
+//   user access tokens, and names the user: https://docs.github.com/en/rest/apps/oauth-applications#check-a-token
 // - The installations a user can reach, and their permission on each repository in one:
 //   https://docs.github.com/en/rest/apps/installations
 // - Files come from Git's trees and blobs, which, unlike the contents endpoint, never follow a symlink, and from no
 //   comparison, whose list of files stops at 300: https://docs.github.com/en/rest/git/trees,
 //   https://docs.github.com/en/rest/git/blobs, https://docs.github.com/en/rest/commits/commits#compare-two-commits
+// - A repository's default branch, and the commit a branch is at: https://docs.github.com/en/rest/repos/repos#get-a-repository,
+//   https://docs.github.com/en/rest/git/refs#get-a-reference
 
 /** GitHub didn't answer as it should, so nothing can be concluded: the caller fails rather than guessing. */
 export class GitHubUnavailable extends Error {}
@@ -45,6 +50,8 @@ export interface InstalledRepository {
     owner: string
     name: string
     canWrite: boolean
+    /** Whether this person administers it, as an organization's owners do every repository of theirs. */
+    admin: boolean
 }
 
 let name = /^[A-Za-z0-9_.-]+$/
@@ -56,6 +63,38 @@ export function repositoryName(owner: string, repo: string) {
     return `${owner}/${repo}`
 }
 
+/**
+ * Who a token was issued to, as GitHub's check of it with this instance's App's client ID and secret says: a token it
+ * doesn't find, as another App's should be, is no sign-in here.
+ */
+export async function appUser(apiUrl: string, clientId: string, clientSecret: string, token: string, fetcher: typeof fetch = fetch): Promise<GitHubUser> {
+    let response: Response
+    try {
+        response = await fetcher(`${apiUrl}/applications/${encodeURIComponent(clientId)}/token`, {
+            method: "POST",
+            headers: {
+                // Basic, with no bearer token, which would stand in for it.
+                authorization: `Basic ${btoa(`${clientId}:${clientSecret}`)}`,
+                accept: "application/vnd.github+json",
+                "content-type": "application/json",
+                "x-github-api-version": "2022-11-28",
+                "user-agent": "laneway-tour-web",
+            },
+            body: JSON.stringify({ access_token: token }),
+            signal: AbortSignal.timeout(30000),
+        })
+    } catch (error) {
+        throw new GitHubUnavailable(`GitHub couldn't be reached: ${redacted(error instanceof Error ? error.message : String(error))}`)
+    }
+    // A 401 here is the App's own client secret refused, not the person's sign-in.
+    if (response.status != 200 && response.status != 404)
+        throw new GitHubUnavailable(`GitHub answered ${response.status} for checking a token`)
+    let checked = response.status == 200 ? await response.json() as { user?: GitHubUser | null } : undefined
+    if (!checked?.user)
+        throw new GitHubSignedOut("That isn't a sign-in to this instance's GitHub App.")
+    return { id: checked.user.id, login: checked.user.login }
+}
+
 export function gitHub(apiUrl: string, token: string, fetcher: typeof fetch = fetch) {
     let request = async (path: string, accept = "application/vnd.github+json") => {
         let response: Response
@@ -65,7 +104,7 @@ export function gitHub(apiUrl: string, token: string, fetcher: typeof fetch = fe
                 signal: AbortSignal.timeout(30000),
             })
         } catch (error) {
-            throw new GitHubUnavailable(`GitHub couldn't be reached: ${error instanceof Error ? error.message : String(error)}`)
+            throw new GitHubUnavailable(`GitHub couldn't be reached: ${redacted(error instanceof Error ? error.message : String(error))}`)
         }
         if (response.status == 401)
             throw new GitHubSignedOut("The GitHub sign-in has expired.")
@@ -77,7 +116,7 @@ export function gitHub(apiUrl: string, token: string, fetcher: typeof fetch = fe
         if (missing.includes(response.status))
             return undefined
         if (!response.ok)
-            throw new GitHubUnavailable(`GitHub answered ${response.status} for ${path.split("?")[0]}`)
+            throw new GitHubUnavailable(`GitHub answered ${response.status} for ${redacted(path.split("?")[0]!)}`)
         return await response.json() as T
     }
     let paged = async function*<T>(path: string, key?: string) {
@@ -108,13 +147,13 @@ export function gitHub(apiUrl: string, token: string, fetcher: typeof fetch = fe
             for await (let installation of paged<{ id: number; account?: { login?: string } }>("/user/installations", "installations")) {
                 if (installation.account?.login?.toLowerCase() != owner.toLowerCase())
                     continue
-                let repositories = paged<{ id: number; full_name: string; permissions?: { push?: boolean } }>(
+                let repositories = paged<{ id: number; full_name: string; permissions?: { push?: boolean; admin?: boolean } }>(
                     `/user/installations/${installation.id}/repositories`,
                     "repositories",
                 )
                 for await (let candidate of repositories) {
                     if (candidate.full_name.toLowerCase() == full)
-                        return { id: candidate.id, canWrite: !!candidate.permissions?.push }
+                        return { id: candidate.id, canWrite: !!candidate.permissions?.push, admin: !!candidate.permissions?.admin }
                 }
             }
             return undefined
@@ -126,7 +165,7 @@ export function gitHub(apiUrl: string, token: string, fetcher: typeof fetch = fe
                 installations.push(installation)
             return Promise.all(installations.map(async installation => {
                 let repositories: InstalledRepository[] = []
-                let listed = paged<{ id: number; name: string; owner: { login: string }; permissions?: { push?: boolean } }>(
+                let listed = paged<{ id: number; name: string; owner: { login: string }; permissions?: { push?: boolean; admin?: boolean } }>(
                     `/user/installations/${installation.id}/repositories`,
                     "repositories",
                 )
@@ -136,6 +175,7 @@ export function gitHub(apiUrl: string, token: string, fetcher: typeof fetch = fe
                         owner: repository.owner.login,
                         name: repository.name,
                         canWrite: !!repository.permissions?.push,
+                        admin: !!repository.permissions?.admin,
                     })
                 }
                 return {
@@ -144,6 +184,21 @@ export function gitHub(apiUrl: string, token: string, fetcher: typeof fetch = fe
                     repositories,
                 }
             }))
+        },
+        /** A commit's tree, or nothing when GitHub doesn't have the commit. */
+        async commitTree(owner: string, repo: string, sha: string) {
+            let found = await json<{ tree: { sha: string } }>(`/repos/${repositoryName(owner, repo)}/git/commits/${commit(sha)}`, [404, 422])
+            return found?.tree.sha
+        },
+        /** The latest commit on the repository's default branch, or nothing for a repository with none yet. */
+        async defaultBranchHead(owner: string, repo: string) {
+            let full = repositoryName(owner, repo)
+            let repository = await json<{ default_branch?: string }>(`/repos/${full}`)
+            if (!repository?.default_branch)
+                return undefined
+            let branch = repository.default_branch.split("/").map(encodeURIComponent).join("/")
+            let ref = await json<{ object: { sha: string; type: string } }>(`/repos/${full}/git/ref/heads/${branch}`, [404, 409])
+            return ref?.object.type == "commit" ? ref.object.sha : undefined
         },
         async pullRequest(owner: string, repo: string, number: number): Promise<PullRequestState | undefined> {
             let pull = await json<
@@ -172,6 +227,14 @@ export function gitHub(apiUrl: string, token: string, fetcher: typeof fetch = fe
 }
 
 export type GitHub = ReturnType<typeof gitHub>
+
+/**
+ * Text that's logged, without the Git object IDs in it: a tree's ID is what a tour's key is derived from (ADR 0040), and
+ * the others needn't be logged either.
+ */
+function redacted(text: string) {
+    return text.replace(/\b[0-9a-f]{40}(?:[0-9a-f]{24})?\b/g, "<object>")
+}
 
 function commit(value: string) {
     if (!sha.test(value))

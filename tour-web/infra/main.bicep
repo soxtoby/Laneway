@@ -1,7 +1,7 @@
 // tour-web in an organization's own Azure subscription (ADR 0034): a Flex Consumption function app whose managed
 // identity alone reaches a private storage account that takes no shared keys, with Application Insights for its logs.
 // Deploy it into a resource group of its own:
-//   az deployment group create -g <group> -f main.bicep -p githubClientId=... githubClientSecret=... githubWebhookSecret=... sessionKey=...
+//   az deployment group create -g <group> -f main.bicep -p githubClientId=... githubClientSecret=... githubWebhookSecret=... sessionKey=... toursKey=...
 
 @description('A short name for the instance, used in its resources\' names.')
 @minLength(3)
@@ -27,6 +27,10 @@ param githubWebhookSecret string
 @secure()
 @description('32 random bytes as base64, such as from `openssl rand -base64 32`, which seal readers\' sessions.')
 param sessionKey string
+
+@secure()
+@description('32 random bytes as base64, which every tour\'s key is sealed with besides its commits. Pass the same one every time: tours sealed with another can\'t be opened.')
+param toursKey string
 
 @description('The GitHub user IDs, comma-separated, of the administrators who can delete any tour they can read.')
 param administratorIds string = ''
@@ -154,6 +158,7 @@ resource settings 'Microsoft.Web/sites/config@2024-04-01' = {
     GITHUB_CLIENT_SECRET: githubClientSecret
     GITHUB_WEBHOOK_SECRET: githubWebhookSecret
     TOUR_WEB_SESSION_KEY: sessionKey
+    TOUR_WEB_TOURS_KEY: toursKey
     TOURS_STORAGE_URL: storage.properties.primaryEndpoints.blob
     TOURS_CONTAINER: tours.name
     TOUR_WEB_ADMIN_IDS: administratorIds

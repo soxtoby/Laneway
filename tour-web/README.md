@@ -2,36 +2,36 @@
 
 Hosts [Laneway Tours](../GLOSSARY.md) on the web, so a reviewer can read a tour from a link in its pull request. Readers sign in with GitHub and read a tour only while GitHub says they can read its repository ([ADR 0034](../docs/adr/0034-host-tours-on-azure-for-whoever-can-read-their-repository.md)). Each tour is checked against its commits on GitHub when it's published, and each open pull request's diff there against the tour's ([ADR 0035](../docs/adr/0035-check-a-tour-against-its-commits-wherever-its-read.md)).
 
-It's one Azure Functions app on the Flex Consumption plan, with a GitHub App of its own, which an organization deploys into its own Azure subscription. Running a shared instance for other organizations needs its own risk assessment first.
+It's one Azure Functions app on the Flex Consumption plan, with a GitHub App of its own, which an organization deploys into its own Azure subscription. A shared instance for other organizations, such as Laneway's own, is the same app with a public GitHub App ([ADR 0040](../docs/adr/0040-seal-each-tour-under-its-repositorys-commits.md)).
 
 ## What it keeps
 
-- Each tour's `tour.json` and screenshots, in a private Blob Storage container only the app's managed identity reaches.
-- Who published each tour, which GitHub repository it's of (by ID, so a repository later given the same name can't read it), and when it was last opened.
+- Each tour's `tour.json` and screenshots, encrypted, in a private Blob Storage container only the app's managed identity reaches. Each tour's key is sealed under its base commit's tree, or its default branch's latest commit's where GitHub doesn't have its base, and its top head's, together with the instance's tours key, so the app opens a tour only with one of those commits, read from GitHub by whoever's reading it, and a copy of its storage opens none without its settings too ([ADR 0040](../docs/adr/0040-seal-each-tour-under-its-repositorys-commits.md)).
+- Each tour's title, its pull requests or branches, who published it and when, which GitHub repository it's of (by ID, so a repository later given the same name can't read it), and when it was last opened, unencrypted, for the front page to list.
 - Logs of each request and who made it, never a tour's content, in Application Insights.
 
-A tour is deleted three days after the last of its pull requests closes, 30 days after it's published if they'd closed before or it has none (a tour of branches without pull requests), and once no one has opened it for 30 days. Its publisher can delete it sooner with `laneway-tour unpublish <address>`, and so can an administrator named in the `administratorIds` parameter by GitHub user ID (`gh api users/<login> --jq .id` gives it).
+A tour is deleted three days after the last of its pull requests closes, 30 days after it's published if they'd closed before or it has none (a tour of branches without pull requests), and once no one has opened it for 30 days. Its publisher can delete it sooner, from the front page or with `laneway-tour unpublish <address>`, and so can its repository's administrators, such as its organization's owners, and an administrator of the instance named in the `administratorIds` parameter by GitHub user ID (`gh api users/<login> --jq .id` gives it).
 
 ## Setting up an instance
 
-1. **Deploy the template** into a resource group of its own, with placeholder GitHub values for now:
+1. **Deploy the template** into a resource group of its own, with placeholder GitHub values for now, and a tours key from `openssl rand -base64 32`:
 
     ```sh
     az group create -n tours -l <region>
     az deployment group create -g tours -f tour-web/infra/main.bicep \
-        -p githubClientId=pending githubClientSecret=pending githubWebhookSecret=<a random secret> sessionKey=$(openssl rand -base64 32)
+        -p githubClientId=pending githubClientSecret=pending githubWebhookSecret=<a random secret> sessionKey=$(openssl rand -base64 32) toursKey=<the tours key>
     ```
 
-    Its outputs give the app's address, callback URL, and webhook URL. Pass `publicUrl` for a custom domain.
+    Its outputs give the app's address, callback URL, and webhook URL. Pass `publicUrl` for a custom domain. Keep the tours key, such as in a password manager, and pass the same one every time you deploy the template: tours sealed with another can't be opened.
 
 2. **Register a GitHub App** owned by your organization, from [the manifest](infra/github-app.json) with `INSTANCE` replaced by the app's host, or by hand with the same settings:
     - Callback URL: `https://<instance>/auth/callback`. Keep "Expire user authorization tokens" on.
     - Setup URL `https://<instance>/`, with "Redirect on update" on, so installing the App, or changing its repositories, comes back to the instance's front page.
     - Webhook URL `https://<instance>/github/notices`, with the webhook secret from step 1.
     - Repository permissions: Contents, Metadata, and Pull requests, all read-only. Event: Pull request.
-    - Only on this account. Then turn on **Enable Device Flow**, which the tour tool signs in with, and generate a client secret.
+    - Only on this account, or Any account for a shared instance. Then turn on **Enable Device Flow**, which the tour tool signs in with, and generate a client secret.
 
-3. **Deploy the template again** with the App's client ID and secret, and its public page (`githubAppUrl=https://github.com/apps/<its name>`), which the instance's front page links to for installing it.
+3. **Deploy the template again** with the same tours key, the App's client ID and secret, and its public page (`githubAppUrl=https://github.com/apps/<its name>`), which the instance's front page links to for installing it.
 
 4. **Build and deploy the app**: `bun run build:tour-web` writes the package to `tour-web/dist`, which needs nothing installed:
 
@@ -46,7 +46,7 @@ A tour is deleted three days after the last of its pull requests closes, 30 days
 
 ## The front page
 
-The instance's own address is its front page. Signed in with GitHub, it lists each repository you can read that the App is installed on, with its tours: who published each, when, when it was last opened, and when it'll be deleted. Before the App reaches any of your repositories, it says how to install it and how to publish.
+The instance's own address is its front page. Signed in with GitHub, it lists each repository you can read that the App is installed on, with its tours: who published each, when, when it was last opened, and when it'll be deleted. A tour's publisher and its repository's administrators can delete it there, with a moment to undo. Before the App reaches any of your repositories, it says how to install it and how to publish.
 
 ## Publishing
 

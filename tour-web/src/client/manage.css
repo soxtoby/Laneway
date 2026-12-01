@@ -300,6 +300,11 @@ p {
     flex-wrap: wrap;
 }
 
+.manage-tour-delete {
+    align-self: center;
+    margin-inline-start: auto;
+}
+
 .manage-tour-title {
     font-weight: 600;
     text-decoration: none;

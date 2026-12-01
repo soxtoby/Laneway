@@ -79,6 +79,7 @@ let web = createTourWeb({
     clientSecret: "dev-secret",
     webhookSecret: "dev-notices",
     sealer: await createSealer(btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))),
+    toursKey: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))),
     store: memoryStore(),
     www,
     log: (event, fields) => console.log(event, JSON.stringify(fields)),
