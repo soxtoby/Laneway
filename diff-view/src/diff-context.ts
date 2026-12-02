@@ -89,3 +89,40 @@ export function drawnRow(diff: FileDiffMetadata, layout: DiffLayout, expanded: M
 
     return index - folded
 }
+
+/** A file line's row, including folded context, and the gap to open if that line is hidden. */
+export function diffLinePosition(diff: FileDiffMetadata, layout: DiffLayout, line: number, side: "additions" | "deletions") {
+    let old = side == "deletions"
+    let lastLine = 1
+    let lastIndex = 0
+    let result: { index: number; gap?: { position: number; offset: number; count: number } } | undefined
+    for (let [position, hunk] of diff.hunks.entries()) {
+        let start = old ? hunk.deletionStart : hunk.additionStart
+        let count = old ? hunk.deletionCount : hunk.additionCount
+        let number = count == 0 ? start + 1 : Math.max(start, 1)
+        let index = layout == "split" ? hunk.splitLineStart : hunk.unifiedLineStart
+        if (!result && !diff.isPartial && line < number && line >= number - hunk.collapsedBefore)
+            result = { index: index - number + line, gap: { position, offset: line - number + hunk.collapsedBefore, count: hunk.collapsedBefore } }
+        if (line >= number && line < number + count) {
+            for (let content of hunk.hunkContent) {
+                let length = content.type == "context" ? content.lines : old ? content.deletions : content.additions
+                if (!result && line < number + length) {
+                    let offset = layout == "unified" && !old && content.type == "change" ? content.deletions : 0
+                    result = { index: index + offset + line - number }
+                }
+                number += length
+                index += content.type == "context"
+                    ? content.lines
+                    : layout == "split"
+                    ? Math.max(content.deletions, content.additions)
+                    : content.deletions + content.additions
+            }
+        }
+        lastLine = (count == 0 ? start : Math.max(start - 1, 0) + count) + 1
+        lastIndex = layout == "split" ? hunk.splitLineStart + hunk.splitLineCount : hunk.unifiedLineStart + hunk.unifiedLineCount
+    }
+    let total = old ? diff.deletionLines.length : diff.additionLines.length
+    if (!result && !diff.isPartial && line >= lastLine && line <= total)
+        result = { index: lastIndex + line - lastLine, gap: { position: diff.hunks.length, offset: line - lastLine, count: total - lastLine + 1 } }
+    return result
+}

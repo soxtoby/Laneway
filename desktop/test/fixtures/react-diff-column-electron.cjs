@@ -79,7 +79,42 @@ app.on("browser-window-created", (_event, window) => {
                     oneWay: steps.every(step => Math.sign(step) == Math.sign(steps[0])),
                     landed: Math.abs(section.getBoundingClientRect().top - files.getBoundingClientRect().top - pinned) <= 1,
                 };
-                return { opened, uncovered: true, scrolled: true, glided };
+                // Search reaches a line never drawn, in a file far below the current one, without moving input focus.
+                const key = (element, key, modifiers = {}) => element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, composed: true, ...modifiers }));
+                const type = (input, text) => {
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, text);
+                    input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+                };
+                host(section).focus();
+                key(document.activeElement, 'f', { ctrlKey: true });
+                const search = await wait(() => document.querySelector('input[aria-label="Find in diffs"]'), 'find field');
+                type(search, 'file_071_ts_239');
+                const active = () => host(named(last))?.shadowRoot?.querySelector('mark[data-current]');
+                await wait(active, 'an off-screen search match');
+                await pause(150);
+                const match = active();
+                const visible = element => element.getBoundingClientRect().top >= files.getBoundingClientRect().top && element.getBoundingClientRect().bottom <= files.getBoundingClientRect().bottom;
+                const searched = visible(match) && document.activeElement == search;
+                key(search, 'F3');
+                await wait(() => active()?.closest('[data-line-type="change-addition"]'), 'next match on the new side');
+                key(search, 'F3');
+                await wait(() => active()?.closest('[data-line-type="change-deletion"]'), 'search wrap');
+                key(search, 'Escape');
+
+                named(last).querySelector('[aria-label="Side by side"]').click();
+                await wait(() => host(named(last)).classList.contains('split'), 'split layout');
+                host(named(last)).focus();
+                const oldLine = host(named(last)).shadowRoot.querySelector('[data-deletions] [data-line]');
+                oldLine.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+                key(document.activeElement, 'g', { ctrlKey: true });
+                const line = await wait(() => document.querySelector('input[aria-label="Line number"]'), 'go-to-line field');
+                const oldSide = document.querySelector('.diff-navigation-location').textContent.includes('Old line');
+                type(line, '200');
+                line.closest('form').dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
+                const destination = await wait(() => host(named(last)).shadowRoot.querySelector('[data-deletions] [data-line="200"][data-revealed]'), 'old line 200');
+                await pause(150);
+                const went = oldSide && visible(destination) && destination.textContent.includes('before 199');
+                return { opened, uncovered: true, scrolled: true, glided, navigation: { searched, went } };
             })()`)
             writeFileSync(join(directory, "result.json"), JSON.stringify(result))
             app.quit()

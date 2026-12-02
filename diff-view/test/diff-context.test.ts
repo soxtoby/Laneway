@@ -1,6 +1,25 @@
 import type { DiffLine } from "@laneway/shared"
+import { hydratePartialDiff, processFile } from "@pierre/diffs"
 import { expect, test } from "bun:test"
-import { currentLine } from "../src/diff-context"
+import { currentLine, diffLinePosition } from "../src/diff-context"
+
+test("diffLinePosition around a pure insertion or deletion, maps unchanged lines on an empty hunk side", () => {
+    let inserted = hydratePartialDiff("clone", processFile("--- a/file\n+++ b/file\n@@ -3,0 +4,1 @@\n+inserted\n")!, {
+        oldFile: { name: "file", contents: "a\nb\nc\nd\ne\n" },
+        newFile: { name: "file", contents: "a\nb\nc\ninserted\nd\ne\n" },
+    })
+    let deleted = hydratePartialDiff("clone", processFile("--- a/file\n+++ b/file\n@@ -3,1 +2,0 @@\n-c\n")!, {
+        oldFile: { name: "file", contents: "a\nb\nc\nd\ne\n" },
+        newFile: { name: "file", contents: "a\nb\nd\ne\n" },
+    })
+
+    for (let layout of ["unified", "split"] as const) {
+        expect(diffLinePosition(inserted, layout, 3, "deletions")?.index).toBe(2)
+        expect(diffLinePosition(inserted, layout, 4, "deletions")?.index).toBe(4)
+        expect(diffLinePosition(deleted, layout, 2, "additions")?.index).toBe(1)
+        expect(diffLinePosition(deleted, layout, 3, "additions")?.index).toBe(3)
+    }
+})
 
 test("an old side's line opens at the line of the file that stands there now", () => {
     // Old lines 4 to 9 with 5 replaced by two lines and 8 deleted, then old lines 20 to 22 with 21 deleted at the hunk's end.

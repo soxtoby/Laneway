@@ -7,6 +7,8 @@
         "./diff-context": "./src/diff-context.ts",
         "./diff-files": "./src/diff-files.tsx",
         "./diff-lines": "./src/diff-lines.tsx",
+        "./diff-navigation": "./src/diff-navigation.ts",
+        "./diff-navigation-context": "./src/diff-navigation-context.ts",
         "./diff-panel": "./src/diff-panel.tsx",
         "./diff-patch": "./src/diff-patch.ts",
         "./diff-renderer": "./src/diff-renderer.ts",

@@ -1,4 +1,5 @@
 import { type ReactNode, type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react"
+import { useDiffNavigation } from "./diff-navigation-context"
 import { annotationSlot, createDiffRenderer, type DiffAnnotation, type DiffLinesProps } from "./diff-renderer"
 
 /** What a diff's host can ask of the lines it draws. */
@@ -18,6 +19,7 @@ interface Props extends DiffLinesProps {
  * content is the host's own child, shown through the slot Pierre draws for it, so the page's stylesheets reach it.
  */
 export function DiffLines({ ref, ...props }: Props) {
+    let { navigation, query, target } = useDiffNavigation(props.page.file.path)
     let hostRef = useRef<HTMLDivElement>(null)
     let scrollbarRef = useRef<HTMLDivElement>(null)
     let rendererRef = useRef<ReturnType<typeof createDiffRenderer>>(undefined)
@@ -29,7 +31,17 @@ export function DiffLines({ ref, ...props }: Props) {
         renderer.connect()
         return () => renderer.disconnect()
     }, [])
-    useEffect(() => rendererRef.current?.update(props))
+    useEffect(() => rendererRef.current?.update({ ...props, search: query != undefined ? { query, active: target } : props.search }))
+    useEffect(() => {
+        if (!target)
+            return
+        let request = new AbortController()
+        void rendererRef.current?.navigate(target, request.signal).catch(error => {
+            if (!request.signal.aborted)
+                navigation?.failed(target.serial, error instanceof Error ? error.message : String(error))
+        })
+        return () => request.abort()
+    }, [target, navigation])
     useImperativeHandle(ref, () => ({ reveal: (line, side = "additions") => rendererRef.current?.reveal(line, side) }), [])
     return (
         <>

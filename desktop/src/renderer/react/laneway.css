@@ -2925,6 +2925,47 @@
     min-width: 380px;
 }
 
+.diff-navigation {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-1);
+    padding: var(--spacing-2);
+    border-bottom: 1px solid var(--border-color);
+    font-size: var(--font-size-sm);
+
+    [role="alert"] {
+        color: var(--invalid-color);
+    }
+}
+
+.diff-navigation-controls {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-1);
+
+    .react-aria-TextField {
+        flex: 1;
+        min-width: 0;
+    }
+}
+
+.diff-match-count {
+    white-space: nowrap;
+    color: var(--text-color-placeholder);
+}
+
+.diff-navigation-location {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-color-placeholder);
+}
+
+.diff-previous-match {
+    transform: rotate(180deg);
+}
+
 /* A Tour Column: a card of its own at the start of the row, which the tour fills, laying itself out for the column's
    width rather than the window's. Maximized, it fills the row's view. */
 .tour-column {

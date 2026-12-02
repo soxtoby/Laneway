@@ -4,6 +4,7 @@
 
 ### Added
 
+- Find text across a diff column with Ctrl+F, starting in the current file and wrapping through the column. Enter or F3 finds the next match; Shift reverses direction. Ctrl+G goes to a line in the current file, using new-line numbers in unified view and the focused side in split view (new when ambiguous).
 - Alpha installs receive automatic nightly updates when the default branch changes. Nightly releases include their source commit and the accumulated Unreleased notes.
 - Choose **Check out detached** on a remote-only branch in the Branch Graph to check out its tip in the Main Worktree. The chevron lets you choose another worktree or create one. Commit menus also offer detached checkout in their column’s worktree. The Undo notice names the remote branch or commit subject.
 - Compare branches, tags, or commits from their menus or with **Compare refs…** in the Command Lens. The picker suggests refs from your open columns. Swap sides in the comparison header and include either branch’s Working Changes.

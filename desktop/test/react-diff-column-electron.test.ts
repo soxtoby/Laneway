@@ -74,7 +74,12 @@ test(
             expect(opened.lastHoldsItsPlace).toBe(true)
             expect(opened.lastToolbarWaits).toBe(true)
             expect(opened.sourceRows).toBeLessThan(72)
-            expect(nearing).toEqual({ uncovered: true, scrolled: true, glided: { through: true, oneWay: true, landed: true } })
+            expect(nearing).toEqual({
+                uncovered: true,
+                scrolled: true,
+                glided: { through: true, oneWay: true, landed: true },
+                navigation: { searched: true, went: true },
+            })
         } finally {
             if (!resolve(directory).startsWith(resolve(tmpdir()) + sep))
                 throw new Error("Invalid fixture path")
@@ -91,5 +96,6 @@ test(
 )
 
 function lines(name: string, version: string) {
-    return Array.from({ length: 30 }, (_, line) => `export let ${name.replace(/\W/g, "_")}_${line} = "${version} ${line}"\n`).join("")
+    return Array.from({ length: name == "file-071.ts" ? 240 : 30 }, (_, line) => `export let ${name.replace(/\W/g, "_")}_${line} = "${version} ${line}"\n`)
+        .join("")
 }

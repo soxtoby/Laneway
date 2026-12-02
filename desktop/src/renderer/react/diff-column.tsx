@@ -1,13 +1,15 @@
 import { eagerFiles, NearbyContext, scrollingKeys, useArrival, useNear, useNearby, useScrollSpy } from "@laneway/diff-view/diff-files"
+import { DiffNavigationContext } from "@laneway/diff-view/diff-navigation-context"
 import { DiffControls } from "@laneway/diff-view/diff-panel"
 import type { ChangedFile, FileListView } from "@laneway/shared"
 import { Hint, IconButton } from "@laneway/ui/controls"
-import { ChevronDownIcon, CloseIcon, CollapseAllIcon, ExpandAllIcon, FileStatusIcon, MaximizeIcon, RestoreIcon } from "@laneway/ui/icons"
+import { ChevronDownIcon, CloseIcon, CollapseAllIcon, ExpandAllIcon, FileStatusIcon, MaximizeIcon, RestoreIcon, SearchIcon } from "@laneway/ui/icons"
 import { ChevronRight } from "@laneway/ui/kit/icons"
 import { MenuItem } from "@laneway/ui/kit/Menu"
 import { Fragment, type KeyboardEvent, memo, type MouseEvent, useCallback, useRef } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import { useRowMenu } from "./dense-row"
+import { useDiffColumnNavigation } from "./diff-navigation"
 import { ColumnDiffPanel } from "./diff-panel"
 import { orderedFiles } from "./file-list-view"
 import { FileScriptButton, type FileScriptRunner, scriptsOn, useFileScripts } from "./file-scripts"
@@ -54,6 +56,7 @@ export function DiffColumn({ view, sourceName, stacked, inspected, eligible, lis
     let ordered = orderedFiles(listed, listView)
     let stopAiming = useArrival(scroller, view.focus, ordered.map(entry => entry.file.path), path => !!inspected?.diffs[diffKey(view.group, path)]?.loading)
     let spy = useScrollSpy(scroller, view.focus, path => inspection.scrolledTo(view.id, path))
+    let navigation = useDiffColumnNavigation(view, ordered.map(entry => entry.file.path), inspected, inspection, scroller, stopAiming)
     // Once the user scrolls the column, it stops chasing the chosen file and marks whatever reaches the top.
     let scrolledByUser = () => {
         stopAiming()
@@ -91,6 +94,7 @@ export function DiffColumn({ view, sourceName, stacked, inspected, eligible, lis
             onWheel={scrolledByUser}
             onPointerDown={scrolledByUser}
             onKeyDown={keyed}
+            onKeyDownCapture={navigation.keyDown}
         >
             <header className="column-header auxiliary-header" onDoubleClick={toggleMaximized}>
                 <Hint text={title}>
@@ -102,6 +106,9 @@ export function DiffColumn({ view, sourceName, stacked, inspected, eligible, lis
                         {stacked && <small className="column-path auxiliary-source">From {sourceName}</small>}
                     </div>
                 </Hint>
+                <IconButton label="Find in diffs (Ctrl+F)" onPress={() => navigation.open("find")}>
+                    <SearchIcon />
+                </IconButton>
                 <IconButton label="Expand all" onPress={() => fold(listed.map(file => file.path), false)}>
                     <ExpandAllIcon />
                 </IconButton>
@@ -121,43 +128,46 @@ export function DiffColumn({ view, sourceName, stacked, inspected, eligible, lis
                     <CloseIcon />
                 </IconButton>
             </header>
-            <NearbyContext value={nearby}>
-                <div ref={scroller} className="diff-column-files" data-grouped={listView.grouping != "none" || undefined} onScroll={spy.update}>
-                    {files?.error && <p className="column-placeholder" role="alert">{files.error}</p>}
-                    {files?.loading && !files.inventory && <p className="column-placeholder" role="status">Reading changes…</p>}
-                    {ordered.map(({ file, group }, index) => {
-                        let id = diffKey(view.group, file.path)
-                        let diff = inspected?.diffs[id]
-                        return (
-                            <Fragment key={file.path}>
-                                {group != ordered[index - 1]?.group && (
-                                    <h3 className="diff-column-group">
-                                        {group}
-                                        <span className="file-group-count">{ordered.filter(entry => entry.group == group).length}</span>
-                                    </h3>
-                                )}
-                                {diff && (
-                                    <DiffColumnFile
-                                        columnId={view.id}
-                                        ownerId={view.ownerId}
-                                        eligible={eligible}
-                                        entireFiles={view.entireFiles}
-                                        collapsed={collapsed.has(file.path)}
-                                        file={file}
-                                        id={id}
-                                        diff={diff}
-                                        inspection={inspection}
-                                        root={root}
-                                        scripts={scriptsOn(file, scripts)}
-                                        onFold={foldFile}
-                                        eager={index < eagerFiles}
-                                    />
-                                )}
-                            </Fragment>
-                        )
-                    })}
-                </div>
-            </NearbyContext>
+            {navigation.bar}
+            <DiffNavigationContext value={navigation.navigation}>
+                <NearbyContext value={nearby}>
+                    <div ref={scroller} className="diff-column-files" data-grouped={listView.grouping != "none" || undefined} onScroll={spy.update}>
+                        {files?.error && <p className="column-placeholder" role="alert">{files.error}</p>}
+                        {files?.loading && !files.inventory && <p className="column-placeholder" role="status">Reading changes…</p>}
+                        {ordered.map(({ file, group }, index) => {
+                            let id = diffKey(view.group, file.path)
+                            let diff = inspected?.diffs[id]
+                            return (
+                                <Fragment key={file.path}>
+                                    {group != ordered[index - 1]?.group && (
+                                        <h3 className="diff-column-group">
+                                            {group}
+                                            <span className="file-group-count">{ordered.filter(entry => entry.group == group).length}</span>
+                                        </h3>
+                                    )}
+                                    {diff && (
+                                        <DiffColumnFile
+                                            columnId={view.id}
+                                            ownerId={view.ownerId}
+                                            eligible={eligible}
+                                            entireFiles={view.entireFiles}
+                                            collapsed={collapsed.has(file.path)}
+                                            file={file}
+                                            id={id}
+                                            diff={diff}
+                                            inspection={inspection}
+                                            root={root}
+                                            scripts={scriptsOn(file, scripts)}
+                                            onFold={foldFile}
+                                            eager={index < eagerFiles}
+                                        />
+                                    )}
+                                </Fragment>
+                            )
+                        })}
+                    </div>
+                </NearbyContext>
+            </DiffNavigationContext>
         </aside>
     )
 }

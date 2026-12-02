@@ -1,8 +1,10 @@
 import type { DiffLayout, DiffLine, FileDiffPage } from "@laneway/shared"
 import { expandAllNode } from "@laneway/ui/icon-nodes"
 import { canUseWASM, DEFAULT_THEMES, DiffHunksRenderer, type FileDiffLoadedChangedFiles, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, type HighlighterTypes, preloadHighlighter, wrapCoreCSS, wrapThemeCSS } from "@pierre/diffs"
-import { contextDiff, currentLine, drawnRow, visibleDiffLines } from "./diff-context"
+import { contextDiff, currentLine, diffLinePosition, drawnRow, visibleDiffLines } from "./diff-context"
+import type { DiffLocation } from "./diff-navigation"
 import type { pierrePatch } from "./diff-patch"
+import { markSearch } from "./diff-search-marks"
 
 export interface DiffLinesProps {
     page: FileDiffPage
@@ -12,6 +14,7 @@ export interface DiffLinesProps {
     showWhitespace: boolean
     /** The page's selected line IDs. */
     selected: number[]
+    search?: { query: string; active?: DiffLocation }
     select(ids: number[]): void
     /** Reads the whole file around the page, so hidden lines between hunks can be shown. */
     readContext?(page: FileDiffPage, signal: AbortSignal): Promise<FileDiffLoadedChangedFiles>
@@ -58,6 +61,11 @@ interface HeldLine {
 }
 
 let renderers = new WeakMap<Element, ReturnType<typeof createDiffRenderer>>()
+
+/** The side last pressed or focused inside this diff's shadow root; a bare host has no preferred side. */
+export function focusedDiffSide(host: Element) {
+    return renderers.get(host)?.focusedSide()
+}
 
 /**
  * Notes the line drawn at `y` on screen in the diff drawn into `host`, or the first drawn below it. Once the diff has
@@ -130,6 +138,8 @@ let diffCSS = `:host { --diffs-font-family: var(--font-family-mono); --diffs-fon
     [data-link]:hover { text-decoration-style: solid; text-decoration-thickness: 1.5px; }
     [data-line-annotation] { grid-column: 1 / -1; }
     [data-revealed] { animation: diff-revealed 1.8s ease-out; }
+    mark[data-search] { background: color-mix(in oklab, var(--diff-mark) 35%, transparent); color: inherit; }
+    mark[data-current] { background: var(--highlight-background); color: var(--highlight-foreground); outline: 1px solid var(--text-color); }
     @keyframes diff-revealed { from { background-color: color-mix(in oklab, var(--diff-mark) 35%, transparent); } }`
 
 /**
@@ -186,6 +196,13 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
     let following: AbortController | undefined
     let near = false
     let dark = matchMedia("(prefers-color-scheme: dark)")
+    let side: "additions" | "deletions" | undefined
+    let focusSide = (event: Event) => {
+        let element = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-line], [data-column-number], [data-code]") : null
+        side = element ? isOldSide(element) ? "deletions" : "additions" : undefined
+    }
+    shadow.addEventListener("pointerdown", focusSide)
+    shadow.addEventListener("focusin", focusSide)
 
     // Pierre's own pane scrollbars sit under the drawn window of lines, often out of view; the pinned one drives them all.
     shadow.addEventListener("scroll", event => {
@@ -535,7 +552,9 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             return
         // Drawn lines only need decorating again when the selection or marks they show change.
         let marked = props.marked && `${props.marked.new.join(",")}/${props.marked.old.join(",")}`
-        let stamp = `${page.selectable}:${selected.join(",")}:${props.showWhitespace}:${!!contextRead}:${marked}:${!!props.links}`
+        let stamp = `${page.selectable}:${selected.join(",")}:${props.showWhitespace}:${!!contextRead}:${marked}:${!!props.links}:${
+            JSON.stringify(props.search)
+        }`
         if (decorated == stamp)
             return
         decorated = stamp
@@ -546,6 +565,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             markLines(props.marked)
         if (props.links)
             markLinks(props.links)
+        markSearch(shadow, props.search?.query ?? "", props.search?.active)
 
         for (let header of shadow.querySelectorAll<HTMLElement>("[data-separator-wrapper]")) {
             if (header.closest("[data-gutter]"))
@@ -729,9 +749,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
     function reveal(line: number, side: "additions" | "deletions") {
         near = true
         let find = () =>
-            [...shadow.querySelectorAll<HTMLElement>(`[data-line="${line}"][data-line-type]`)].find(element =>
-                isOldSide(element) == (side == "deletions") && (side == "additions" || element.dataset.lineType!.includes("deletion"))
-            )
+            [...shadow.querySelectorAll<HTMLElement>(`[data-line="${line}"][data-line-type]`)].find(element => isOldSide(element) == (side == "deletions"))
         for (let attempt = 0; attempt < 4; attempt++) {
             render()
             let element = find()
@@ -752,17 +770,51 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         return undefined
     }
 
-    // A line's row among the page's lines as a unified diff draws them; the drawn window holds rows either side of it.
+    // Pierre's row mapping accounts for split replacements, expanded context, and different old/new line numbers.
     function rowOf(line: number, side: "additions" | "deletions") {
-        let row = 0
-        for (let candidate of props.page.lines) {
-            if (candidate.kind != "addition" && candidate.kind != "deletion" && candidate.kind != "context")
-                continue
-            if (side == "additions" ? candidate.kind != "deletion" && candidate.newLine == line : candidate.kind == "deletion" && candidate.oldLine == line)
-                return row
-            row++
+        if (!diff)
+            return undefined
+        let position = diffLinePosition(diff, props.layout, line, side)
+        let expanded = viewer.getExpandedHunksMap()
+        let gap = position?.gap
+        let region = gap && expanded.get(gap.position)
+        let hidden = gap && gap.offset >= (region?.fromStart ?? 0) && gap.offset < gap.count - (region?.fromEnd ?? 0)
+        return position && !hidden ? drawnRow(diff, props.layout, expanded, position.index) : undefined
+    }
+
+    async function navigate(location: DiffLocation, signal: AbortSignal) {
+        let page = props.page
+        render()
+        if (rowOf(location.line, location.side) == undefined && props.readContext && !contextFiles) {
+            let files = await props.readContext(page, signal)
+            signal.throwIfAborted()
+            if (props.page.version != page.version || props.page.lines != page.lines)
+                throw new Error("The diff changed. Try again.")
+            contextFiles = files
+            diff = contextDiff(page, files)
         }
-        return undefined
+        signal.throwIfAborted()
+        if (diff && !diff.isPartial && rowOf(location.line, location.side) == undefined) {
+            let lines = location.side == "additions" ? diff.additionLines : diff.deletionLines
+            if (location.line > lines.length)
+                throw new Error(`Line ${location.line} is outside this file's ${location.side == "additions" ? "new" : "old"} side (${lines.length} lines).`)
+            let gap = diffLinePosition(diff, props.layout, location.line, location.side)?.gap
+            if (gap)
+                viewer.expandHunk(gap.position, "up", gap.count)
+            heights = []
+            rendered = ""
+        }
+        near = true
+        render()
+        await waiting?.loaded
+        signal.throwIfAborted()
+        let element = reveal(location.line, location.side)
+        if (!element)
+            throw new Error(`Line ${location.line} is not available on this file's ${location.side == "additions" ? "new" : "old"} side.`)
+        let match = element.querySelector<HTMLElement>("mark[data-current]")
+        match?.scrollIntoView({ block: "nearest", inline: "nearest" })
+        side = location.side
+        return element
     }
 
     let renderer = {
@@ -778,6 +830,8 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         lineAt,
         showLine,
         reveal,
+        navigate,
+        focusedSide: () => side,
     }
     renderers.set(host, renderer)
     return renderer
