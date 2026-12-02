@@ -11,7 +11,9 @@ Each release's notes are in `CHANGELOG.md`. Changes not yet released are listed 
 
 While Laneway is in alpha, versions end in `-alpha.<n>`, such as `0.1.0-alpha.2`, and each release counts the alpha up, whatever changed. Installed alphas also update to the first version without it, such as `0.1.0`, which ends the alpha.
 
-To release a version:
+During alpha, the Nightly release workflow publishes changed commits from the default branch daily at 02:17 Brisbane time, or manually from Actions. Versions such as `0.1.0-alpha.2.nightly.123.1` update existing alpha installs. Nightlies use the Unreleased notes without committing version or changelog changes, and stop when the checked-in version leaves alpha.
+
+To prepare a release and promote its changelog notes:
 
 1. On a clean worktree, run `bun run prepare-release`. It sets `version` in `desktop/package.json` and moves the Unreleased notes under that version's heading. `bun run prepare-release 0.1.0` sets a version of your choosing instead, such as to end the alpha.
 2. Commit, tag the commit with the version, and push the tag: `git tag v0.1.0-alpha.2 && git push origin v0.1.0-alpha.2`.
