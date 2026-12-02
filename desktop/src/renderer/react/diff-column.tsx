@@ -6,7 +6,7 @@ import { Hint, IconButton } from "@laneway/ui/controls"
 import { ChevronDownIcon, CloseIcon, CollapseAllIcon, ExpandAllIcon, FileStatusIcon, MaximizeIcon, RestoreIcon, SearchIcon } from "@laneway/ui/icons"
 import { ChevronRight } from "@laneway/ui/kit/icons"
 import { MenuItem } from "@laneway/ui/kit/Menu"
-import { Fragment, type KeyboardEvent, memo, type MouseEvent, useCallback, useRef } from "react"
+import { Fragment, type KeyboardEvent, memo, type MouseEvent, type ReactNode, useCallback, useRef } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import { useRowMenu } from "./dense-row"
 import { useDiffColumnNavigation } from "./diff-navigation"
@@ -128,46 +128,49 @@ export function DiffColumn({ view, sourceName, stacked, inspected, eligible, lis
                     <CloseIcon />
                 </IconButton>
             </header>
-            {navigation.bar}
-            <DiffNavigationContext value={navigation.navigation}>
-                <NearbyContext value={nearby}>
-                    <div ref={scroller} className="diff-column-files" data-grouped={listView.grouping != "none" || undefined} onScroll={spy.update}>
-                        {files?.error && <p className="column-placeholder" role="alert">{files.error}</p>}
-                        {files?.loading && !files.inventory && <p className="column-placeholder" role="status">Reading changes…</p>}
-                        {ordered.map(({ file, group }, index) => {
-                            let id = diffKey(view.group, file.path)
-                            let diff = inspected?.diffs[id]
-                            return (
-                                <Fragment key={file.path}>
-                                    {group != ordered[index - 1]?.group && (
-                                        <h3 className="diff-column-group">
-                                            {group}
-                                            <span className="file-group-count">{ordered.filter(entry => entry.group == group).length}</span>
-                                        </h3>
-                                    )}
-                                    {diff && (
-                                        <DiffColumnFile
-                                            columnId={view.id}
-                                            ownerId={view.ownerId}
-                                            eligible={eligible}
-                                            entireFiles={view.entireFiles}
-                                            collapsed={collapsed.has(file.path)}
-                                            file={file}
-                                            id={id}
-                                            diff={diff}
-                                            inspection={inspection}
-                                            root={root}
-                                            scripts={scriptsOn(file, scripts)}
-                                            onFold={foldFile}
-                                            eager={index < eagerFiles}
-                                        />
-                                    )}
-                                </Fragment>
-                            )
-                        })}
-                    </div>
-                </NearbyContext>
-            </DiffNavigationContext>
+            <div className="diff-column-body">
+                {navigation.bar}
+                <DiffNavigationContext value={navigation.navigation}>
+                    <NearbyContext value={nearby}>
+                        <div ref={scroller} className="diff-column-files" data-grouped={listView.grouping != "none" || undefined} onScroll={spy.update}>
+                            {files?.error && <p className="column-placeholder" role="alert">{files.error}</p>}
+                            {files?.loading && !files.inventory && <p className="column-placeholder" role="status">Reading changes…</p>}
+                            {ordered.map(({ file, group }, index) => {
+                                let id = diffKey(view.group, file.path)
+                                let diff = inspected?.diffs[id]
+                                return (
+                                    <Fragment key={file.path}>
+                                        {group != ordered[index - 1]?.group && (
+                                            <h3 className="diff-column-group">
+                                                {group}
+                                                <span className="file-group-count">{ordered.filter(entry => entry.group == group).length}</span>
+                                            </h3>
+                                        )}
+                                        {diff && (
+                                            <DiffColumnFile
+                                                columnId={view.id}
+                                                ownerId={view.ownerId}
+                                                eligible={eligible}
+                                                entireFiles={view.entireFiles}
+                                                collapsed={collapsed.has(file.path)}
+                                                file={file}
+                                                id={id}
+                                                diff={diff}
+                                                inspection={inspection}
+                                                root={root}
+                                                scripts={scriptsOn(file, scripts)}
+                                                onFold={foldFile}
+                                                lineNavigation={file.path == navigation.linePath ? navigation.lineBar : undefined}
+                                                eager={index < eagerFiles}
+                                            />
+                                        )}
+                                    </Fragment>
+                                )
+                            })}
+                        </div>
+                    </NearbyContext>
+                </DiffNavigationContext>
+            </div>
         </aside>
     )
 }
@@ -187,6 +190,7 @@ interface DiffColumnFileProps {
     root?: string
     /** The File Scripts its file runs, from its toolbar and from a line of its diff. */
     scripts?: FileScriptRunner
+    lineNavigation?: ReactNode
     onFold(path: string, folded: boolean): void
 }
 
@@ -196,7 +200,7 @@ interface DiffColumnFileProps {
  * view; before then the file shows as they would leave it.
  */
 const DiffColumnFile = memo(function DiffColumnFile(props: DiffColumnFileProps & { eager: boolean }) {
-    let { ownerId, eligible, collapsed, file, id, diff, inspection, scripts, eager } = props
+    let { ownerId, eligible, collapsed, file, id, diff, inspection, scripts, eager, lineNavigation } = props
     let section = useRef<HTMLDivElement>(null)
     let near = useNear(section, eager)
     return (
@@ -212,6 +216,7 @@ const DiffColumnFile = memo(function DiffColumnFile(props: DiffColumnFileProps &
                         </span>
                     </header>
                 )}
+            {lineNavigation && <div className="diff-file-navigation">{lineNavigation}</div>}
             {!collapsed && <ColumnDiffPanel columnId={ownerId} id={id} diff={diff} inspection={inspection} eligible={eligible} lineMenu={{ scripts }} />}
         </div>
     )

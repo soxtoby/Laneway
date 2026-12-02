@@ -2,7 +2,7 @@ import { createDiffNavigation } from "@laneway/diff-view/diff-navigation"
 import { DiffScopeContext } from "@laneway/diff-view/diff-panel"
 import { focusedDiffSide } from "@laneway/diff-view/diff-renderer"
 import { isImagePath } from "@laneway/diff-view/image-files"
-import { isMarkdownPath } from "@laneway/diff-view/markdown-files"
+import { isMarkdownPath, preferredMarkdownView } from "@laneway/diff-view/markdown-files"
 import { IconButton } from "@laneway/ui/controls"
 import { ChevronDownIcon, CloseIcon } from "@laneway/ui/icons"
 import { Button } from "@laneway/ui/kit/Button"
@@ -28,24 +28,26 @@ export function useDiffColumnNavigation(
             target => {
                 stopAiming()
                 inspection.foldDiffs(id, [target.path], false)
-                if (isMarkdownPath(target.path))
+                if (isMarkdownPath(target.path) && target.block == undefined)
                     inspection.setMarkdownView(ownerId, diffKey(group, target.path), "source")
                 inspection.scrolledTo(id, target.path)
             },
+            (page, signal) => inspection.readMarkdown(page, signal),
         ), [id, ownerId, group, inspection, stopAiming])
     let state = useSyncExternalStore(navigation.subscribe, navigation.snapshot)
     useEffect(() => {
         navigation.update(
             paths.filter(path => !isImagePath(path)).map(path => {
                 let diff = inspected?.diffs[diffKey(group, path)]
-                return { path, page: diff?.page, loading: diff?.loading ?? true, error: diff?.error }
+                let rendered = isMarkdownPath(path) && (diff?.markdownView ?? preferredMarkdownView()) == "rendered" ? layout : undefined
+                return { path, page: diff?.page, loading: diff?.loading ?? true, error: diff?.error, rendered }
             }),
         )
-    }, [navigation, paths, inspected, group])
+    }, [navigation, paths, inspected, group, layout])
     useEffect(() => () => navigation.close(), [navigation])
     useEffect(() => {
         if (state.mode) {
-            input.current?.focus()
+            input.current?.focus({ preventScroll: true })
             input.current?.select()
         }
     }, [state.mode])
@@ -62,14 +64,16 @@ export function useDiffColumnNavigation(
         if (location && layout == "unified")
             location = { ...location, side: "additions" }
         navigation.open(mode, location)
-        input.current?.focus()
+        if (mode == "line" && location)
+            inspection.foldDiffs(id, [location.path], false)
+        input.current?.focus({ preventScroll: true })
         input.current?.select()
     }
     let close = () => {
         let path = state.target?.path ?? state.current?.path
         navigation.close()
         let file = [...scroller.current?.querySelectorAll<HTMLElement>("[data-diff-path]") ?? []].find(file => file.dataset.diffPath == path)
-        let target = file?.querySelector<HTMLElement>(".pierre-diff") ?? file?.querySelector<HTMLElement>(".diff-file-toggle")
+        let target = file?.querySelector<HTMLElement>(".pierre-diff, .markdown-diff") ?? file?.querySelector<HTMLElement>(".diff-file-toggle")
             ?? scroller.current?.closest<HTMLElement>(".diff-column")
         target?.focus({ preventScroll: true })
     }
@@ -109,15 +113,15 @@ export function useDiffColumnNavigation(
                 <TextField
                     inputRef={input}
                     aria-label={state.mode == "find" ? "Find in diffs" : "Line number"}
-                    placeholder={state.mode == "find" ? "Find in diffs" : "Line number"}
+                    placeholder={state.mode == "find" ? "Find in diffs" : state.current?.side == "deletions" ? "Old line number" : "New line number"}
                     value={state.mode == "find" ? state.query : state.line}
                     onChange={state.mode == "find" ? navigation.search : navigation.setLine}
                 />
                 {state.mode == "find"
                     ? (
                         <>
-                            <span role="status" className="diff-match-count">
-                                {state.loading ? "Searching…" : state.query ? `${state.index + 1} of ${state.matches.length}` : ""}
+                            <span role="status" className="diff-match-count" data-size={`${state.matches.length} of ${state.matches.length}`}>
+                                <span>{state.loading ? "Searching…" : state.query ? `${state.index + 1} of ${state.matches.length}` : ""}</span>
                             </span>
                             <IconButton
                                 label="Previous match (Shift+F3)"
@@ -131,18 +135,20 @@ export function useDiffColumnNavigation(
                             </IconButton>
                         </>
                     )
-                    : <Button type="submit" isDisabled={state.loading}>Go</Button>}
+                    : <Button type="submit" isDisabled={state.loading}>{state.loading ? "Reading…" : "Go"}</Button>}
                 <IconButton label="Close navigation (Escape)" onPress={close}>
                     <CloseIcon />
                 </IconButton>
             </div>
-            {state.mode == "line" && (
-                <span className="diff-navigation-location">
-                    {state.current?.path} · {state.current?.side == "deletions" ? "Old" : "New"} line{state.loading ? " · Reading diff…" : ""}
-                </span>
-            )}
             {state.error && <span role="alert">{state.error}</span>}
         </form>
     )
-    return { navigation, bar, keyDown, open }
+    return {
+        navigation,
+        bar: state.mode == "find" || !state.current ? bar : undefined,
+        lineBar: state.mode == "line" && state.current ? bar : undefined,
+        linePath: state.current?.path,
+        keyDown,
+        open,
+    }
 }

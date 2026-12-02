@@ -1,8 +1,66 @@
 import type { FileDiffPage } from "@laneway/shared"
 import { describe, expect, test } from "bun:test"
 import { createDiffNavigation, type DiffLocation, matchOffsets, searchDiff } from "../src/diff-navigation"
+import type { MarkdownVersions } from "../src/markdown-files"
 
 describe("DiffNavigation", () => {
+    test("searching rendered documents, finds formatted text outside the patch and keeps both changed sides", async () => {
+        let sut = createDiffNavigation(() => {}, () => {}, async () => ({
+            old: "# Guide\n\nA **formatted** phrase.\n\nOld needle.",
+            new: "# Guide\n\nA **formatted** phrase.\n\nNew needle.",
+        }))
+        let file = { path: "guide.md", page: page("guide.md"), loading: false }
+        sut.update([{ ...file, rendered: "unified" }])
+        sut.open("find", { path: file.path, side: "additions" })
+        sut.search("formatted phrase")
+        await waitFor(() => !sut.snapshot().loading)
+        expect(sut.snapshot().matches).toEqual([{ path: "guide.md", line: 2, block: 1, side: "additions", offset: 2 }])
+
+        sut.update([{ ...file, rendered: "split" }])
+        expect(sut.snapshot().matches).toHaveLength(1)
+        sut.search("needle")
+        expect(sut.snapshot().matches.map(match => match.side)).toEqual(["deletions", "additions"])
+        sut.update([file])
+        expect(sut.snapshot().matches).toEqual(searchDiff(file.page, "needle"))
+    })
+
+    test("documents loading during query changes or close, uses the latest query and ignores canceled reads", async () => {
+        let resolve: (versions: MarkdownVersions) => void = () => {}
+        let signal: AbortSignal | undefined
+        let shown: DiffLocation[] = []
+        let sut = createDiffNavigation(() => {}, target => shown.push(target), (_page, request) => {
+            signal = request
+            return new Promise(done => resolve = done)
+        })
+        let file = { path: "guide.md", page: page("guide.md"), loading: false, rendered: "unified" as const }
+        sut.update([file])
+        sut.open("find", { path: file.path, side: "additions" })
+        sut.search("missing")
+        sut.search("latest")
+        resolve({ new: "The **latest** text." })
+        await waitFor(() => !sut.snapshot().loading)
+        expect(shown).toEqual([{ path: file.path, line: 1, block: 0, side: "additions", offset: 4 }])
+
+        sut.update([{ ...file, page: { ...file.page, version: "two" } }])
+        let obsolete = resolve
+        sut.update([{ ...file, page: { ...file.page, version: "three" } }])
+        obsolete({ new: "latest obsolete" })
+        await new Promise(done => setTimeout(done, 10))
+        expect(sut.snapshot().loading).toBe(true)
+        expect(shown).toHaveLength(1)
+        resolve({ new: "Fresh latest" })
+        await waitFor(() => !sut.snapshot().loading)
+        expect(shown.at(-1)?.offset).toBe(6)
+
+        sut.update([{ ...file, page: { ...file.page, version: "four" } }])
+        sut.close()
+        expect(signal?.aborted).toBe(true)
+        resolve({ new: "latest latest" })
+        await new Promise(done => setTimeout(done, 10))
+        expect(shown).toHaveLength(2)
+        expect(sut.snapshot().target).toBeUndefined()
+    })
+
     test("starting on a middle file, searches both sides, counts repeated text, and wraps in either direction", () => {
         let shown: DiffLocation[] = []
         let sut = createDiffNavigation(() => {}, target => shown.push(target))
@@ -103,4 +161,10 @@ function page(path: string): FileDiffPage {
             hunk: 0,
         }, { id: 3, kind: "context", text: "needle", oldLine: 9, newLine: 11, hunk: 0 }],
     }
+}
+
+async function waitFor(ready: () => boolean) {
+    for (let attempt = 0; attempt < 200 && !ready(); attempt++)
+        await new Promise(resolve => setTimeout(resolve, 10))
+    expect(ready()).toBe(true)
 }

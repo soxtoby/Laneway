@@ -1,4 +1,6 @@
-import type { FileDiffPage } from "@laneway/shared"
+import type { DiffLayout, FileDiffPage } from "@laneway/shared"
+import { type MarkdownVersions, type RenderedMarkdown, renderMarkdown } from "./markdown-files"
+import { searchMarkdown } from "./markdown-search"
 
 export type DiffSide = "additions" | "deletions"
 
@@ -7,6 +9,8 @@ export interface DiffLocation {
     line: number
     side: DiffSide
     offset?: number
+    /** Rendered Markdown's block index; source locations have none. */
+    block?: number
 }
 
 export interface NavigationFile {
@@ -14,6 +18,7 @@ export interface NavigationFile {
     page?: FileDiffPage
     loading: boolean
     error?: string
+    rendered?: DiffLayout
 }
 
 export interface DiffNavigationState {
@@ -28,8 +33,14 @@ export interface DiffNavigationState {
     target?: DiffLocation & { serial: number }
 }
 
+type DocumentRead = { document?: RenderedMarkdown; error?: string }
+
 /** Search and line navigation over a column's data, including pages and files that have not been drawn. */
-export function createDiffNavigation(read: (path: string, more: boolean) => void, show: (target: DiffLocation) => void) {
+export function createDiffNavigation(
+    read: (path: string, more: boolean) => void,
+    show: (target: DiffLocation) => void,
+    readMarkdown?: (page: FileDiffPage, signal: AbortSignal) => Promise<MarkdownVersions>,
+) {
     let state: DiffNavigationState = { query: "", line: "", matches: [], index: -1, loading: false }
     let files: NavigationFile[] = []
     let listeners = new Set<() => void>()
@@ -37,6 +48,8 @@ export function createDiffNavigation(read: (path: string, more: boolean) => void
     let pendingStep: 1 | -1 | undefined
     let serial = 0
     let origin: string | undefined
+    let documents = new WeakMap<FileDiffPage, DocumentRead>()
+    let requests = new AbortController()
     return {
         snapshot: () => state,
         subscribe(listener: () => void) {
@@ -49,6 +62,7 @@ export function createDiffNavigation(read: (path: string, more: boolean) => void
             let changed = next.length != files.length || next.some((file, index) => {
                 let previous = files[index]
                 return file.path != previous?.path || file.page != previous.page || file.loading != previous.loading || file.error != previous.error
+                    || file.rendered != previous.rendered
             })
             files = next
             if (changed && state.mode)
@@ -58,13 +72,16 @@ export function createDiffNavigation(read: (path: string, more: boolean) => void
             origin = current?.path
             pendingLine = undefined
             pendingStep = undefined
-            publish({ mode, current, error: undefined, target: undefined, index: -1 })
+            publish({ mode, current: current && { path: current.path, side: current.side }, error: undefined, target: undefined, index: -1 })
             if (mode == "find")
                 refresh()
         },
         close() {
             pendingLine = undefined
             pendingStep = undefined
+            requests.abort()
+            requests = new AbortController()
+            documents = new WeakMap()
             publish({ mode: undefined, target: undefined, loading: false, error: undefined })
         },
         search(query: string) {
@@ -112,11 +129,18 @@ export function createDiffNavigation(read: (path: string, more: boolean) => void
     function refresh() {
         let searching = state.mode == "find" && state.query.length > 0
         let requested = searching ? files : pendingLine != undefined ? files.filter(file => file.path == state.current?.path) : []
-        let loading = requested.some(file => !file.error && (file.loading || !file.page || file.page.nextOffset != undefined))
-        let errors = requested.filter(file => file.error)
+        let rendered = (file: NavigationFile) => searching && file.rendered && readMarkdown
+        requested.filter(file => rendered(file) && file.page && !file.loading && !file.error && !documents.has(file.page)).forEach(file =>
+            void loadDocument(file.page!)
+        )
+        let loading = requested.some(file =>
+            !file.error && (file.loading || !file.page
+                || (rendered(file) ? !documents.get(file.page)?.document && !documents.get(file.page)?.error : file.page.nextOffset != undefined))
+        )
+        let errors = requested.filter(file => file.error || rendered(file) && file.page && documents.get(file.page)?.error)
         publish({ loading, error: errors.length ? `Could not read ${errors.map(file => file.path).join(", ")}. Retry the diff to continue.` : undefined })
         if (loading) {
-            requested.filter(file => !file.loading && !file.error && (!file.page || file.page.nextOffset != undefined))
+            requested.filter(file => !file.loading && !file.error && (!file.page || !rendered(file) && file.page.nextOffset != undefined))
                 .forEach(file => read(file.path, !!file.page))
         } else if (pendingLine != undefined && state.current) {
             let line = pendingLine
@@ -126,7 +150,14 @@ export function createDiffNavigation(read: (path: string, more: boolean) => void
             else if (!requested.length)
                 publish({ error: "This file has no text diff." })
         } else if (searching) {
-            let matches = files.flatMap(file => file.page ? searchDiff(file.page, state.query) : [])
+            let matches = files.flatMap(file => {
+                let document = file.page && documents.get(file.page)?.document
+                return rendered(file)
+                    ? document ? searchMarkdown(document, file.path, file.rendered!, state.query) : []
+                    : file.page
+                    ? searchDiff(file.page, state.query)
+                    : []
+            })
             let previous = state.matches[state.index]
             let index = previous ? matches.findIndex(match => sameLocation(match, previous)) : -1
             if (index >= 0 && pendingStep)
@@ -147,6 +178,19 @@ export function createDiffNavigation(read: (path: string, more: boolean) => void
         } else if (state.mode == "find") {
             publish({ matches: [], index: -1 })
         }
+    }
+
+    async function loadDocument(page: FileDiffPage) {
+        let loaded: DocumentRead = {}
+        let { signal } = requests
+        documents.set(page, loaded)
+        try {
+            loaded.document = await renderMarkdown(readMarkdown!(page, signal), signal)
+        } catch (error) {
+            loaded.error = error instanceof Error ? error.message : String(error)
+        }
+        if (!signal.aborted && state.mode == "find" && files.some(file => file.page == page && file.rendered))
+            refresh()
     }
 }
 
@@ -176,5 +220,5 @@ export function matchOffsets(text: string, query: string) {
 }
 
 function sameLocation(left: DiffLocation, right?: DiffLocation) {
-    return left.path == right?.path && left.line == right.line && left.side == right.side && left.offset == right.offset
+    return left.path == right?.path && left.line == right.line && left.side == right.side && left.offset == right.offset && left.block == right.block
 }

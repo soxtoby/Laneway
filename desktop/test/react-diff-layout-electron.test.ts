@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
 
 test(
-    "switching a diff column between unified and side by side keeps the line under its pinned toolbar in place",
+    "diff column layout switches and floating navigation keep content in place, and rendered search reveals folded text",
     async () => {
         let directory = await mkdtemp(join(tmpdir(), "laneway-react-diff-layout-"))
         let root = resolve(import.meta.dir, "../..")
@@ -19,12 +19,15 @@ test(
             let original = Array.from({ length: 280 }, (_, line) => `export const value_${line} = ${line}\n`)
             await writeFile(join(directory, "repository", "above.ts"), original.join(""))
             await writeFile(join(directory, "repository", "below.ts"), original.join(""))
+            let guide = Array.from({ length: 30 }, (_, index) => index == 15 ? "A **formatted** phrase." : `Paragraph ${index}.`).join("\n\n")
+            await writeFile(join(directory, "repository", "guide.md"), guide + "\n\nOld ending.")
             git("add", ".")
             git("commit", "-q", "-m", "Add the files")
             // Side by side, the diff of above.ts takes two rows for every three it takes unified, so the row of below.ts
             // moves up as they switch. The changes to below.ts replace three lines with one, so each of its additions
             // shares its side by side row with a deletion.
             await writeFile(join(directory, "repository", "above.ts"), original.map((line, index) => index % 2 ? line : line.replace("=", "= -")).join(""))
+            await writeFile(join(directory, "repository", "guide.md"), guide + "\n\nNew ending.")
             await writeFile(
                 join(directory, "repository", "below.ts"),
                 original.flatMap((line, index) => index % 6 == 0 ? [line.replace("=", "= -")] : index % 6 < 3 ? [] : [line]).join(""),
@@ -76,7 +79,19 @@ test(
             // The line just under the pinned toolbar of below.ts stays there while both diffs redraw, and switching
             // back returns to the line rather than to its side by side row's deletion. With the toolbar partway down
             // the view, the toolbar and its first line stay put.
-            expect(JSON.parse(result)).toEqual({ pinned: { under: 0, split: 0, unified: 0 }, partway: { split: 0, unified: 0 } })
+            expect(JSON.parse(result)).toEqual({
+                pinned: { under: 0, split: 0, unified: 0 },
+                partway: { split: 0, unified: 0 },
+                stableInput: true,
+                markdown: { text: "formatted phrase", visible: true, rendered: true, sourceLine: true },
+                navigation: [{ stable: true, inside: true, above: true, pinned: true, closed: true }, {
+                    stable: true,
+                    inside: true,
+                    above: true,
+                    pinned: true,
+                    closed: true,
+                }],
+            })
         } finally {
             if (!resolve(directory).startsWith(resolve(tmpdir()) + sep))
                 throw new Error("Invalid fixture path")

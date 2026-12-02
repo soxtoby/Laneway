@@ -87,7 +87,77 @@ app.on("browser-window-created", (_event, window) => {
                     split: await place('Side by side', true, firstIndex, firstTop),
                     unified: await place('Unified', false, firstIndex, firstTop),
                 };
-                return { pinned, partway };
+                // Both widgets leave the lines in place. Find stays with the column; Go to line follows its file's
+                // toolbar, including when that toolbar reaches the top of the view and sticks there.
+                const navigation = [];
+                for (const key of ['f', 'g']) {
+                    const before = body.getBoundingClientRect();
+                    const scrollTop = body.scrollTop;
+                    const lineTop = find('below.ts', firstIndex, false).getBoundingClientRect().top;
+                    file('below.ts').querySelector('.pierre-diff').focus({ preventScroll: true });
+                    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, bubbles: true, cancelable: true }));
+                    const widget = await wait(() => document.querySelector('.diff-navigation'), 'navigation widget');
+                    await frames(4);
+                    const after = body.getBoundingClientRect();
+                    const floating = widget.getBoundingClientRect();
+                    const stable = before.top == after.top && before.height == after.height && body.scrollTop == scrollTop
+                        && find('below.ts', firstIndex, false).getBoundingClientRect().top == lineTop;
+                    const inside = floating.left >= after.left && floating.right <= after.right && floating.top >= after.top;
+                    const above = widget.contains(document.elementFromPoint(floating.left + 4, floating.top + 4));
+                    const offset = floating.top - header().bottom;
+                    body.scrollTop -= 100;
+                    await frames(4);
+                    let pinned = key == 'f' ? widget.getBoundingClientRect().top == floating.top
+                        : widget.getBoundingClientRect().top - header().bottom == offset && widget.closest('[data-diff-path]') == file('below.ts');
+                    if (key == 'g') {
+                        body.scrollTop += 700;
+                        await frames(4);
+                        pinned = pinned && widget.getBoundingClientRect().top - header().bottom == offset
+                            && header().top == body.getBoundingClientRect().top;
+                    }
+                    widget.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+                    await frames(4);
+                    navigation.push({ stable, inside, above, pinned, closed: !document.querySelector('.diff-navigation') });
+                }
+                file('above.ts').querySelector('.pierre-diff').focus({ preventScroll: true });
+                document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+                const search = await wait(() => document.querySelector('input[aria-label="Find in diffs"]'), 'search input');
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, 'value_');
+                search.dispatchEvent(new Event('input', { bubbles: true }));
+                await wait(() => /^1 of /.test(document.querySelector('.diff-match-count').textContent), 'first match');
+                const widths = [search.getBoundingClientRect().width];
+                for (let step = 0; step < 9; step++) {
+                    search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+                    await frames(2);
+                    widths.push(search.getBoundingClientRect().width);
+                }
+                const stableInput = widths.every(width => width == widths[0]) && /^10 of /.test(document.querySelector('.diff-match-count').textContent);
+                search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+                await frames(2);
+                body.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+                const input = await wait(() => document.querySelector('input[aria-label="Find in diffs"]'), 'search input');
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'formatted phrase');
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                await wait(() => file('guide.md')?.querySelector('mark[data-current]'), 'rendered Markdown match');
+                await frames(8);
+                const marks = [...file('guide.md').querySelectorAll('mark[data-current]')];
+                const match = marks[0].getBoundingClientRect();
+                const viewport = body.getBoundingClientRect();
+                const markdown = {
+                    text: marks.map(mark => mark.textContent).join(''),
+                    visible: match.top >= viewport.top && match.bottom <= viewport.bottom,
+                    rendered: !!file('guide.md').querySelector('.markdown-diff'),
+                };
+                // Go to line from a rendered match uses source line numbers, not the rendered block's index.
+                input.dispatchEvent(new KeyboardEvent('keydown', { key: 'g', ctrlKey: true, bubbles: true, cancelable: true }));
+                const lineInput = await wait(() => document.querySelector('input[aria-label="Line number"]'), 'line input');
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(lineInput, '1');
+                lineInput.dispatchEvent(new Event('input', { bubbles: true }));
+                await frames(2);
+                lineInput.closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+                await wait(() => file('guide.md').querySelector('.pierre-diff')?.shadowRoot?.querySelector('[data-line="1"][data-revealed]'), 'source line');
+                markdown.sourceLine = true;
+                return { pinned, partway, navigation, markdown, stableInput };
             })()`)
             writeFileSync(join(directory, "result.json"), JSON.stringify(result))
             app.quit()

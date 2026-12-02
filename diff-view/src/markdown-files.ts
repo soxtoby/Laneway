@@ -1,3 +1,4 @@
+import type { MarkdownDiff } from "@laneway/markdown-diff"
 import type { FileDiffPage } from "@laneway/shared"
 
 // Which files render as Markdown, and where a diff finds a document's versions.
@@ -28,6 +29,18 @@ export function rememberMarkdownView(view: MarkdownView) {
 export interface MarkdownVersions {
     old?: string
     new?: string
+}
+
+export interface RenderedMarkdown {
+    diff: MarkdownDiff
+    single: boolean
+}
+
+/** The view and its search use the same lazily loaded parser and document shape. */
+export async function renderMarkdown(versions: Promise<MarkdownVersions>, signal: AbortSignal): Promise<RenderedMarkdown> {
+    let [source, { diffMarkdown }] = await Promise.all([versions, import("@laneway/markdown-diff")])
+    signal.throwIfAborted()
+    return { diff: diffMarkdown(source.old, source.new), single: source.old == undefined || source.new == undefined }
 }
 
 /** Where a page's old version keeps the document: before a rename, except on the unstaged side, whose index has it renamed. */

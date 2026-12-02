@@ -11,6 +11,56 @@ afterEach(stopReactApps)
 afterAll(() => browserWindow.close())
 
 describe("Diff column navigation", () => {
+    test("finding rendered Markdown, unfolds formatted matches, wraps between files, and restores focus on close", async () => {
+        let scenario = inspectionScenario()
+        let files = ["a.md", "b.md"].map(path => ({ ...scenario.page.file, path }))
+        let unchanged = "# Guide\n\nFirst block.\n\nA **formatted** [phrase](https://example.com/).\n\nThird block.\n\nFourth block.\n\n"
+        let app = await startReactApp({
+            ...scenario.api,
+            readChanges: async (_id, _requestId, request) => ({
+                ok: true,
+                inventory: { source: request.source, files, version: "docs", parents: [] },
+            }),
+            readFileDiff: async (_id, _requestId, request) => ({
+                ok: true,
+                page: { ...scenario.page, source: request.source, file: files.find(file => file.path == request.path)! },
+            }),
+            readFileVersion: async (_id, _requestId, request) => ({
+                ok: true,
+                content: { state: "ready", bytes: new TextEncoder().encode(unchanged + (request.side == "old" ? "Old ending." : "New ending.")), size: 0 },
+            }),
+        })
+        await app.act(() => press(button(document.querySelector(".working-changes .commit-header")!, "Open diff column")))
+        let column = document.querySelector<HTMLElement>(".diff-column")!
+        let renderedToggle = button(column, "Show rendered Markdown")
+        if (renderedToggle.getAttribute("aria-pressed") != "true")
+            await app.act(() => press(renderedToggle))
+        await settled(app, () => !!column.querySelector(".markdown-gap"))
+        expect(column.textContent?.includes("formatted")).toBe(false)
+        await app.act(() => press(button(column, "Collapse all")))
+        await app.act(() => {
+            button(column, "Expand a.md").focus()
+            key(document.activeElement!, "f", { ctrlKey: true })
+        })
+        let input = column.querySelector<HTMLInputElement>("input[aria-label='Find in diffs']")!
+        await app.act(() => type(input, "formatted phrase"))
+        let current = () => [...column.querySelectorAll(".markdown-diff mark[data-current]")]
+        await settled(app, () => current().length > 0)
+        expect(current().map(mark => mark.textContent).join("")).toBe("formatted phrase")
+        expect(current()[0]?.closest("[data-diff-path]")?.getAttribute("data-diff-path")).toBe("a.md")
+        expect(column.querySelector(".diff-match-count")?.textContent).toBe("1 of 2")
+        expect(current()[0]?.closest("strong") != null).toBe(true)
+        expect(current().at(-1)?.closest("a")?.getAttribute("href")).toBe("https://example.com/")
+
+        await app.act(() => key(input, "F3", { shiftKey: true }))
+        await settled(app, () => current()[0]?.closest("[data-diff-path]")?.getAttribute("data-diff-path") == "b.md")
+        expect(column.querySelector(".diff-match-count")?.textContent).toBe("2 of 2")
+        expect(document.activeElement == input).toBe(true)
+        await app.act(() => key(input, "Escape"))
+        expect(document.activeElement?.getAttribute("aria-label")).toBe("Rendered Markdown")
+        expect(column.querySelector("mark[data-search]") == null).toBe(true)
+    })
+
     test("finding from the second file, unfolds matches, wraps, and closes without changing line selection", async () => {
         let app = await startReactApp(inspectionScenario().api)
         await app.act(() => press(button(document.querySelector(".working-changes .commit-header")!, "Open diff column")))
@@ -72,8 +122,9 @@ describe("Diff column navigation", () => {
                     key(document.activeElement!, "g", { ctrlKey: true })
                 })
                 let side = layout == "Side by side" && old ? "Old" : "New"
-                expect(column.querySelector(".diff-navigation-location")?.textContent).toContain(`${side} line`)
                 let input = column.querySelector<HTMLInputElement>("input[aria-label='Line number']")!
+                expect(input.placeholder).toBe(`${side} line number`)
+                expect(input.closest("[data-diff-path]") == file).toBe(true)
                 await app.act(() => {
                     type(input, "1")
                     submit(column.querySelector<HTMLFormElement>(".diff-navigation")!)

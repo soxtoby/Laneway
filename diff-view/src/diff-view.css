@@ -7,6 +7,17 @@
     user-select: text;
 }
 
+.markdown-diff mark[data-search] {
+    background: var(--selection-background);
+    color: inherit;
+}
+
+.markdown-diff mark[data-current] {
+    background: var(--highlight-background);
+    color: var(--highlight-foreground);
+    outline: 1px solid var(--text-color);
+}
+
 .diff-controls {
     flex: 0 0 auto;
     display: flex;

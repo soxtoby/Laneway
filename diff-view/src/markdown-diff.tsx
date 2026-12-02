@@ -1,15 +1,17 @@
-import type { DiffRow, MarkdownDiff as Diff } from "@laneway/markdown-diff"
+import type { DiffRow } from "@laneway/markdown-diff"
 import type { DiffLayout, FileDiffPage, FileVersion, RemoteImageResult } from "@laneway/shared"
 import { Hint } from "@laneway/ui/controls"
 import { BrokenPictureIcon, CautionIcon, DangerIcon, ImportantIcon, NoteIcon, TipIcon, WarningIcon } from "@laneway/ui/icons"
 import { Button } from "@laneway/ui/kit/Button"
 import type { ElementContent } from "hast"
 import { type Components, toJsxRuntime } from "hast-util-to-jsx-runtime"
-import { type ComponentProps, type ComponentType, createContext, Fragment, type ReactNode, useContext, useEffect, useEffectEvent, useState } from "react"
+import { type ComponentProps, type ComponentType, createContext, Fragment, type ReactNode, useContext, useEffect, useEffectEvent, useRef, useState } from "react"
 import { jsx, jsxs } from "react/jsx-runtime"
+import { useDiffNavigation } from "./diff-navigation-context"
 import { imageMimeType } from "./image-files"
-import { type MarkdownVersions, oldDocumentPath } from "./markdown-files"
+import { type MarkdownVersions, oldDocumentPath, type RenderedMarkdown, renderMarkdown } from "./markdown-files"
 import { type PictureSource, pictureSource, usePicture } from "./markdown-pictures"
+import { markdownCells, markMarkdown } from "./markdown-search"
 
 /** What a rendered Markdown diff reads: the document's versions, the pictures it shows, and where its links go. */
 export interface MarkdownReader {
@@ -51,18 +53,25 @@ function markdownKey(page: FileDiffPage) {
  */
 export function MarkdownDiff({ page, layout, reader }: MarkdownDiffProps) {
     let key = markdownKey(page)
-    let [loaded, setLoaded] = useState<{ diff?: Diff; single?: boolean; error?: string }>({})
+    let [loaded, setLoaded] = useState<Partial<RenderedMarkdown> & { error?: string }>({})
     let [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set())
     let current = useEffectEvent(() => ({ page, reader }))
+    let root = useRef<HTMLDivElement>(null)
+    let { query, target } = useDiffNavigation(page.file.path)
+    let active = target?.block != undefined ? target : undefined
+    useEffect(() => {
+        if (active && loaded.diff)
+            root.current?.querySelector("mark[data-current]")?.scrollIntoView({ block: "center", inline: "nearest" })
+    }, [active, loaded, layout])
 
     // The engine and its parsers load with the first rendered diff rather than with the app.
     useEffect(() => {
         let controller = new AbortController()
         let { page, reader } = current()
-        Promise.all([reader.readMarkdown(page, controller.signal), import("@laneway/markdown-diff")])
-            .then(([versions, { diffMarkdown }]) => {
+        renderMarkdown(reader.readMarkdown(page, controller.signal), controller.signal)
+            .then(document => {
                 if (!controller.signal.aborted)
-                    setLoaded({ diff: diffMarkdown(versions.old, versions.new), single: versions.old == undefined || versions.new == undefined })
+                    setLoaded(document)
             })
             .catch(failure => {
                 if (!controller.signal.aborted)
@@ -78,12 +87,19 @@ export function MarkdownDiff({ page, layout, reader }: MarkdownDiffProps) {
         return <p className="diff-progress" role="status">Reading document…</p>
 
     let split = layout == "split" && !single
-    let items = single || page.entireFile ? diff.rows.map((row, index): Item => ({ kind: "row", row, index })) : collapse(diff.rows, expanded)
+    let items = single || page.entireFile ? diff.rows.map((row, index): Item => ({ kind: "row", row, index })) : collapse(diff.rows, expanded, active?.block)
     let unchanged = !single && diff.rows.every(row => row.change == "unchanged")
     return (
         <MarkdownContext value={{ page, reader }}>
             {unchanged && <p className="diff-message">The rendered document is unchanged.</p>}
-            <div className="markdown-diff" data-layout={split ? "split" : "unified"} data-whole={single || undefined}>
+            <div
+                ref={root}
+                className="markdown-diff"
+                aria-label="Rendered Markdown"
+                tabIndex={0}
+                data-layout={split ? "split" : "unified"}
+                data-whole={single || undefined}
+            >
                 {items.map(item =>
                     item.kind == "gap"
                         ? (
@@ -96,21 +112,21 @@ export function MarkdownDiff({ page, layout, reader }: MarkdownDiffProps) {
                                 Show {item.count} unchanged blocks
                             </Button>
                         )
-                        : split
-                        ? (
-                            <Fragment key={item.index}>
-                                <div className="markdown-cell" data-change={item.row.change} data-row={item.index}>
-                                    {item.row.old && render(item.row.old, "old")}
-                                </div>
-                                <div className="markdown-cell" data-change={item.row.change} data-row={item.index}>
-                                    {item.row.new && render(item.row.new, "new")}
-                                </div>
-                            </Fragment>
-                        )
                         : (
-                            <div key={item.index} className="markdown-cell" data-change={item.row.change} data-row={item.index}>
-                                {render(item.row.unified, item.row.change == "removed" ? "old" : "new")}
-                            </div>
+                            <Fragment key={item.index}>
+                                {markdownCells(item.row, split).map(cell => (
+                                    <div key={cell.side} className="markdown-cell" data-change={item.row.change} data-row={item.index} data-side={cell.side}>
+                                        {render(
+                                            markMarkdown(
+                                                cell.nodes,
+                                                query ?? "",
+                                                active?.block == item.index && active.side == cell.side ? active.offset : undefined,
+                                            ),
+                                            cell.side == "deletions" ? "old" : "new",
+                                        )}
+                                    </div>
+                                ))}
+                            </Fragment>
                         )
                 )}
             </div>
@@ -148,7 +164,7 @@ export function holdBlock(root: Element, y: number) {
 }
 
 /** The rows to show: each change with the unchanged blocks beside it, and the runs between as gaps unless opened. */
-function collapse(rows: DiffRow[], expanded: ReadonlySet<number>): Item[] {
+function collapse(rows: DiffRow[], expanded: ReadonlySet<number>, activeBlock?: number): Item[] {
     let near = rows.map((_, index) => rows.slice(Math.max(index - context, 0), index + context + 1).some(row => row.change != "unchanged"))
     let items: Item[] = []
     rows.forEach((row, index) => {
@@ -162,7 +178,8 @@ function collapse(rows: DiffRow[], expanded: ReadonlySet<number>): Item[] {
     })
     // A gap of one block takes as much room as the block, so the block shows instead.
     return items.flatMap(item =>
-        item.kind == "gap" && (item.count == 1 || expanded.has(item.start))
+        item.kind == "gap"
+            && (item.count == 1 || expanded.has(item.start) || activeBlock != undefined && activeBlock >= item.start && activeBlock < item.start + item.count)
             ? rows.slice(item.start, item.start + item.count).map((row, offset): Item => ({ kind: "row", row, index: item.start + offset }))
             : [item]
     )
