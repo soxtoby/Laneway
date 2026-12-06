@@ -226,7 +226,6 @@ function Publishing({ management }: { management: Management }) {
 }
 
 function AuthorSteps({ management }: { management: Management }) {
-    let github = management.github == "https://github.com" ? "" : ` --github ${management.github}`
     return (
         <>
             <li>
@@ -235,17 +234,19 @@ function AuthorSteps({ management }: { management: Management }) {
                 <Command text="npx skills add soxtoby/Laneway --skill laneway-tour" />
             </li>
             <li>
-                <h3>Sign in from a terminal, yourself</h3>
+                <h3>Ask your agent for a tour, and to publish it here</h3>
                 <p>
-                    Signing in is how you agree to send tours here, so do it yourself rather than leaving it to an agent. Your agent gives you this command with
-                    the skill's folder filled in the first time it publishes, and you stay signed in for up to six months.
+                    Ask as your agent opens a pull request, or later, giving it this address, and say whether to publish here from now on. It puts the tour's
+                    address in the pull request's description.
+                    {management.github != "https://github.com" && ` This instance signs in at ${management.github}: say so when your agent asks.`}
                 </p>
-                <Command text={`node <skill folder>/laneway-tour.mjs sign-in ${management.origin}${github}`} />
+                <Command text={management.origin} />
             </li>
             <li>
-                <h3>Ask your agent for a tour, and to publish it</h3>
+                <h3>Enter GitHub's code yourself</h3>
                 <p>
-                    Ask as your agent opens a pull request, or later. It publishes the tour here and puts its address in the pull request's description.
+                    The first time your agent publishes here, it gives you a code to enter at GitHub, beside this address. Entering it is how you agree to send
+                    tours here, so don't leave it to your agent. You stay signed in for up to six months.
                 </p>
             </li>
         </>
