@@ -1,10 +1,10 @@
 // Runs tour-web locally for development, with no Azure or GitHub App: against a stand-in for GitHub over a repository
 // on disk, keeping its tours on disk.
-//   bun run dev:tour-web [<repository>] [--tour <folder>]... [--owner <owner> --name <name>] [--port 47400]
+//   bun run dev:tour-web [<repository>] [--owner <owner> --name <name>] [--port 47400]
 //       [--sign-in-as <author|reader|stranger>] [--publish-as <author|reader|stranger>] [--fresh]
 // Without a repository, it serves the recipe box the tour tests use, a stack of three pull requests, with a tour of it.
 // A repository given is served as the GitHub repository its origin names, unless --owner and --name say otherwise, and
-// the tour in each --tour folder is published to it, again whenever the tour has changed since.
+// the tour tool publishes tours of it there with the command this prints.
 // The repository counts as private, with the App installed: "author" can write to it, "reader" can read it, and
 // "stranger" can't. Readers sign in as --sign-in-as (reader by default), and tours are published as --publish-as
 // (author by default). Its pull requests are open at the heads its `refs/pr/<number>` refs name, if any. Its front page
@@ -12,7 +12,6 @@
 // Editing the pages rebuilds them, and open pages reload; editing the server restarts it, under `bun --watch`. The
 // recipe box, the tours, and the keys they're sealed with stay in tmp/tour-web-dev, by port and repository, so a
 // restart keeps you signed in and your tours where they were; --fresh starts over.
-import { parseTour } from "@laneway/tour/format"
 import { resolveTour } from "@laneway/tour/resolve"
 import { execFileSync } from "node:child_process"
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync } from "node:fs"
@@ -36,7 +35,6 @@ let { positionals, values } = parseArgs({
         port: { type: "string" },
         "sign-in-as": { type: "string" },
         "publish-as": { type: "string" },
-        tour: { type: "string", multiple: true },
         fresh: { type: "boolean" },
     },
 })
@@ -45,7 +43,7 @@ let repository = folder ? resolve(folder) : undefined
 if (repository && !existsSync(join(repository, ".git"))) {
     console.error(`${repository} isn't a Git repository.`)
     console.error(
-        "Usage: bun run dev:tour-web [<repository>] [--tour <folder>]... [--owner <owner> --name <name>] [--port <port>] [--sign-in-as <author|reader|stranger>] [--fresh]",
+        "Usage: bun run dev:tour-web [<repository>] [--owner <owner> --name <name>] [--port <port>] [--sign-in-as <author|reader|stranger>] [--fresh]",
     )
     process.exit(2)
 }
@@ -189,6 +187,8 @@ let published = await keepPublished()
 console.log(`tour-web at ${server.url}, signing readers in as ${signInAs}, with GitHub stood in for at ${github.url}, holding ${owner}/${name}`)
 for (let { title, id } of published)
     console.log(`  ${title}: ${publicUrl}/t/${id}`)
+console.log(`Publish a tour of ${owner}/${name} there, in a terminal, saying no to making it your default when asked:`)
+console.log(`  node skills/laneway-tour/laneway-tour.mjs publish <tour folder> --to ${publicUrl} --github ${github.url}`)
 console.log(`Editing the pages reloads them, and editing the server restarts it. Kept in ${state}; --fresh starts over.`)
 
 async function built(): Promise<Page> {
@@ -260,40 +260,36 @@ function makeRecipeBox(root: string) {
     renameSync(making, root)
 }
 
-/**
- * Publishes, as the tour tool would, the recipe box's tour, or each --tour folder's, unless it's already here as it is
- * now, then lists every tour of the repository here.
- */
+/** Publishes the recipe box's tour, if it's served, then lists every tour of the repository here. */
 async function keepPublished() {
-    let file = join(state, "published.json")
-    let kept: Record<string, { id: string; digest: string }> = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {}
-    let wanted = [
-        ...repository ? [] : [{ key: "the recipe box's tour", body: recipeBoxTour }],
-        ...(values.tour ?? []).map(folder => ({ key: resolve(folder), body: () => folderTour(resolve(folder)) })),
-    ]
-    for (let { key, body } of wanted) {
-        try {
-            let sent = body()
-            let digest = new Bun.CryptoHasher("sha256").update(sent).digest("hex")
-            let previous = kept[key]
-            let there = previous && await store.get(`tours/${previous.id}/meta.json`)
-            if (there && previous.digest == digest)
-                continue
-            if (there)
-                await call("DELETE", `/api/tours/${previous.id}`)
-            let response = await call("POST", "/api/tours", sent)
-            let answer = await response.json() as { url?: string; error?: string; problems?: string[] }
-            if (!answer.url)
-                throw new Error([answer.error ?? `The instance answered ${response.status}.`, ...answer.problems ?? []].join("\n  "))
-            kept[key] = { id: answer.url.split("/").at(-1)!, digest }
-        } catch (error) {
-            console.error(`Couldn't publish ${key}: ${error instanceof Error ? error.message : error}`)
-        }
-    }
-    writeFileSync(file, JSON.stringify(kept, undefined, 2))
+    if (!repository)
+        await keepRecipeBoxTour()
     let ids = (await store.list("index/repositories/41/")).map(name => name.split("/").at(-1)!)
     let metas = await Promise.all(ids.map(id => getJson<{ id: string; title: string }>(store, `tours/${id}/meta.json`)))
     return metas.filter(meta => meta != undefined)
+}
+
+/** Publishes the recipe box's tour as the tour tool would, unless it's already here as it is now. */
+async function keepRecipeBoxTour() {
+    let file = join(state, "published.json")
+    let key = "the recipe box's tour"
+    let kept = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, { id: string; digest: string }>)[key] : undefined
+    try {
+        let sent = recipeBoxTour()
+        let digest = new Bun.CryptoHasher("sha256").update(sent).digest("hex")
+        if (kept && await store.get(`tours/${kept.id}/meta.json`)) {
+            if (kept.digest == digest)
+                return
+            await call("DELETE", `/api/tours/${kept.id}`)
+        }
+        let response = await call("POST", "/api/tours", sent)
+        let answer = await response.json() as { url?: string; error?: string; problems?: string[] }
+        if (!answer.url)
+            throw new Error([answer.error ?? `The instance answered ${response.status}.`, ...answer.problems ?? []].join("\n  "))
+        writeFileSync(file, JSON.stringify({ [key]: { id: answer.url.split("/").at(-1)!, digest } }, undefined, 2))
+    } catch (error) {
+        console.error(`Couldn't publish the recipe box's tour: ${error instanceof Error ? error.message : error}`)
+    }
 }
 
 function call(method: string, path: string, body?: string) {
@@ -311,12 +307,4 @@ function recipeBoxTour() {
         throw new Error(resolved.problems.join("\n  "))
     let screens = Object.fromEntries(resolved.screenshots.map(shot => [shot.to, readFileSync(shot.from).toString("base64")]))
     return JSON.stringify({ tour: resolved.tour, screens })
-}
-
-function folderTour(folder: string) {
-    let tour = parseTour(JSON.parse(readFileSync(join(folder, "tour.json"), "utf8")))
-    if (!tour.ok)
-        throw new Error(`It isn't a tour:\n  ${tour.problems.join("\n  ")}`)
-    let screens = Object.fromEntries(tour.value.screens.map(screen => [screen.image, readFileSync(join(folder, screen.image)).toString("base64")]))
-    return JSON.stringify({ tour: tour.value, screens })
 }

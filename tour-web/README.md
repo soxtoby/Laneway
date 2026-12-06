@@ -58,7 +58,9 @@ node <skill folder>/laneway-tour.mjs sign-in https://<instance>
 
 It names the instance and gives a code to enter at GitHub. It keeps the token and the one that renews it in your user settings (`%LOCALAPPDATA%\laneway-tour` or `~/.config/laneway-tour`), so you don't sign in again for up to six months. An instance that signs in somewhere other than GitHub, such as a GitHub Enterprise Server, needs `--github <its address>`.
 
-From then on, `laneway-tour publish <tour folder>` publishes to the instance you signed in to last; `--to <instance>` names another. It publishes only to an instance you've signed in to, prints the tour's address, which goes in its pull request, and adds the address to `published.json` in the tour's folder. A tour whose patches don't match its commits on GitHub is refused. One whose commits GitHub doesn't have yet is published as not checked, and checked again as it's read.
+Signing in asks whether to make the instance your default, suggesting yes for your first; `--make-default` does without asking. Where there's no terminal to ask in, such as Git Bash's own window, only the first becomes your default unless you pass `--make-default`.
+
+From then on, `laneway-tour publish <tour folder>` publishes to your default instance; `--to <instance>` names another. It prints the tour's address, which goes in its pull request, and adds the address to `published.json` in the tour's folder. In a terminal, publishing to an instance you haven't signed in to, or whose sign-in has lapsed, signs in first; where no one can answer, as when an agent publishes, it says what to run instead. A tour whose patches don't match its commits on GitHub is refused. One whose commits GitHub doesn't have yet is published as not checked, and checked again as it's read.
 
 ## Running it locally
 
@@ -70,14 +72,13 @@ This serves tour-web at http://localhost:47400 with no Azure or GitHub App, agai
 
 Editing the pages, or the packages they're built from, rebuilds them in under a second, and open pages reload. Editing the server restarts it. The recipe box, its tours, and the keys they're sealed with stay in `tmp/tour-web-dev`, so a restart keeps you signed in on the same tour. `--fresh` starts over.
 
-To read your own tours there, give the repository they're of, and each tour's folder:
+To read your own tours there, give the repository they're of, then publish each with the tour tool, in a terminal:
 
 ```sh
-bun run dev:tour-web <repository> --tour <tour folder> --tour <another>
+bun run dev:tour-web <repository>
+node skills/laneway-tour/laneway-tour.mjs publish <tour folder> --to http://localhost:47400 --github http://localhost:47401
 ```
 
-The repository is served as the GitHub repository its origin names, unless `--owner` and `--name` say otherwise. Each tour is published when it starts, and again whenever it's changed. Refs named `refs/pr/<number>` stand for open pull requests at their commits.
+The first publish signs in, which the stand-in does at once, and asks whether to make the local instance your default: answer no to keep your tours going where they do. The repository is served as the GitHub repository its origin names, unless `--owner` and `--name` say otherwise. Refs named `refs/pr/<number>` stand for open pull requests at their commits.
 
-"author" can write to the repository, "reader" can read it, and "stranger" can't. `--sign-in-as` chooses who signs in to the front page, `reader` unless given; the stranger sees its setup steps. `--port` serves it elsewhere.
-
-To try the tour tool's own sign-in and publishing against it, give the tool a tokens file of its own with `LANEWAY_TOUR_TOKENS`, and sign in with `--github http://localhost:47401`. Otherwise signing in makes the local instance where your tours are published.
+"author" can write to the repository, "reader" can read it, and "stranger" can't. `--sign-in-as` chooses who signs in to the front page, `reader` unless given, and who publishes is `--publish-as`, `author` unless given. The stranger sees the front page's setup steps. `--port` serves it elsewhere.

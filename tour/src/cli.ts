@@ -1,5 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { basename, dirname, extname, join, resolve } from "node:path"
+import { createInterface } from "node:readline"
 import { parseArgs } from "node:util"
 import { checkTour } from "./check"
 import { jsonSchema, parseSource, parseTour, sourceVersion, tourVersion } from "./format"
@@ -14,8 +15,8 @@ let usage = `Usage:
   laneway-tour build <source.json> [--repo <dir>] [--out <dir>] [--web <url> | --no-web]
   laneway-tour check <source.json> [--repo <dir>] [--web <url> | --no-web]
   laneway-tour verify <tour dir> [--repo <dir>]
-  laneway-tour sign-in <url> [--github <url>]
-  laneway-tour publish <tour dir> [--to <url>]
+  laneway-tour sign-in <url> [--github <url>] [--make-default]
+  laneway-tour publish <tour dir> [--to <url>] [--github <url>] [--make-default]
   laneway-tour unpublish <tour url>
   laneway-tour schema [source | tour]
 
@@ -24,18 +25,21 @@ build      Writes the tour to <dir>/tour.json, with its screenshots in <dir>/scr
 check      Reports what's wrong with the source, writing nothing.
 verify     Checks a built tour against its commits in the repository.
 sign-in    Signs in to GitHub for a tour-web instance, such as https://tours.example.com, so
-           you can publish to it, and publishes there from then on unless --to names another.
-           Run it yourself, in a terminal: it's how you agree to send tours there.
-publish    Publishes a built tour to the tour-web instance you signed in to last, or --to,
-           prints its address, and adds it to published.json in the tour's folder.
+           you can publish to it. Run it yourself, in a terminal: it's how you agree to send
+           tours there. It asks whether to make the instance your default; where no one can
+           answer, only the first instance you sign in to becomes it.
+publish    Publishes a built tour to your default tour-web instance, or --to, prints its
+           address, and adds it to published.json in the tour's folder. In a terminal, it signs
+           in first to an instance you haven't signed in to, or whose sign-in has lapsed.
 unpublish  Deletes a tour you published, by its address.
 schema     Prints the JSON Schema of a tour source, or of a resolved tour.
 
---repo    The repository the tour describes; the current directory by default.
---web     The repository's page, such as https://github.com/owner/name, in place of its remote's.
---no-web  Links to no web pages, and reads no remote.
---to      The tour-web instance to publish to.
---github  The GitHub the instance signs in at, if it isn't https://github.com.
+--repo          The repository the tour describes; the current directory by default.
+--web           The repository's page, such as https://github.com/owner/name, in place of its remote's.
+--no-web        Links to no web pages, and reads no remote.
+--to            The tour-web instance to publish to.
+--github        The GitHub the instance signs in at, if it isn't https://github.com.
+--make-default  Makes the instance your default without asking, when signing in or publishing.
 
 Reads tour sources of version ${sourceVersion} and writes tours of version ${tourVersion}.`
 
@@ -63,17 +67,18 @@ export async function main(args: string[]) {
     }
     if (command == "verify" && target && positionals.length == 2)
         return verify(target, values.repo)
+    let signing = { githubUrl: values.github, makeDefault: values["make-default"] }
     if (command == "sign-in" && target && positionals.length == 2)
-        return reported(async () => `Signed in: tours publish to ${await signIn(target, values.github, publishing)} from now on`)
+        return reported(() => signIn(target, signing, publishing))
     if (command == "publish" && target && positionals.length == 2) {
         return reported(async () => {
-            let { url, standing } = await publishTour(resolve(target), values.to, publishing)
+            let { url, standing } = await publishTour(resolve(target), values.to, publishing, signing)
             return standing == "unchecked" ? `${url}\n(Not checked against its commits yet: GitHub doesn't have them all.)` : url
         })
     }
     if (command == "unpublish" && target && positionals.length == 2) {
         return reported(async () => {
-            await unpublishTour(target, publishing)
+            await unpublishTour(target, publishing, signing)
             return `Deleted ${target}`
         })
     }
@@ -138,6 +143,7 @@ function parse(args: string[]) {
             "no-web": { type: "boolean" },
             to: { type: "string" },
             github: { type: "string" },
+            "make-default": { type: "boolean" },
             help: { type: "boolean", short: "h" },
         },
     })
@@ -187,4 +193,22 @@ async function reported(act: () => Promise<string>) {
 let publishing: Publishing = {
     say: line => console.error(line),
     command: `node "${process.argv[1]}"`,
+    // Only a terminal has someone to answer. An agent's commands have none, and nor does Git Bash's own window.
+    ask: process.stdin.isTTY ? ask : undefined,
+}
+
+/**
+ * Asks on stderr, since publishing prints its address on stdout. An empty reply gives the suggested answer, input that
+ * ends first, as Ctrl+D ends it, answers no, and Ctrl+C ends the tool.
+ */
+async function ask(question: string, suggested: boolean) {
+    let reader = createInterface({ input: process.stdin, output: process.stderr })
+    reader.on("SIGINT", () => process.exit(130))
+    let answer = await new Promise<string | undefined>(resolve => {
+        reader.once("close", () => resolve(undefined))
+        reader.question(`${question} ${suggested ? "[Y/n]" : "[y/N]"} `, resolve)
+    })
+    reader.close()
+    let reply = answer?.trim()
+    return reply == "" ? suggested : /^y(es)?$/i.test(reply ?? "")
 }
