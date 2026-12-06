@@ -109,7 +109,8 @@ if (!existsSync(keysFile)) {
     writeFileSync(keysFile, JSON.stringify({ session: key(), tours: key() }))
 }
 let keys = JSON.parse(readFileSync(keysFile, "utf8")) as { session: string; tours: string }
-let sealer = await createSealer(keys.session)
+// A session is sealed for whoever --sign-in-as names, so naming someone else signs you out.
+let sealer = await createSealer(new Bun.CryptoHasher("sha256").update(`${keys.session} ${signInAs}`).digest("base64"))
 let store = folderStore(join(state, "store"))
 let publicUrl = `http://localhost:${port}`
 let instance = (www: string) =>
@@ -138,7 +139,13 @@ interface Page {
 }
 let builds = join(state, "www")
 rmSync(builds, { recursive: true, force: true })
-let page = await built()
+let page = await built().catch(error => {
+    // Served unbuilt, the instance says the page isn't built, until fixing the pages builds them.
+    reportBuild(error)
+    let www = join(builds, "unbuilt")
+    mkdirSync(www, { recursive: true })
+    return { build: "unbuilt", www, web: instance(www) }
+})
 let reloads = new Set<(build: string) => void>()
 let reloadScript = `{
     let build = new URL(document.currentScript.src).searchParams.get("build")
@@ -158,6 +165,12 @@ let server = Bun.serve({
             // An open page listens as long as it's open, which the server would otherwise end as idle.
             server.timeout(request, 0)
             return buildEvents(request)
+        }
+        if (page.build == "unbuilt" && request.method == "GET" && (path == "/" || path.startsWith("/t/"))) {
+            return new Response(
+                `<!DOCTYPE html><title>Not built</title><p>The pages didn't build: see the terminal. This reloads once they do.</p><script src="/__dev/reload.js?build=unbuilt"></script>`,
+                { headers: { "content-type": "text/html; charset=utf-8" } },
+            )
         }
         return page.web.handle(request)
     },
@@ -201,10 +214,14 @@ async function rebuild() {
             reload(page.build)
         console.log(`Rebuilt the pages in ${Math.round(performance.now() - started)}ms`)
     } catch (error) {
-        for (let reason of error instanceof AggregateError ? error.errors : [error])
-            console.error(reason)
-        console.error("The pages didn't build; the last build is still served.")
+        reportBuild(error)
     }
+}
+
+function reportBuild(error: unknown) {
+    for (let reason of error instanceof AggregateError ? error.errors : [error])
+        console.error(reason)
+    console.error("The pages didn't build. Fixing them builds them again.")
 }
 
 function buildEvents(request: Request) {
