@@ -67,6 +67,8 @@ export interface FakeGitHubOptions {
     signInAs: string
     /** Who signs in with the device flow, as the tour tool does, if not `signInAs`. */
     deviceSignInAs?: string
+    /** Its port, if not one free at random. */
+    port?: number
 }
 
 export function fakeGitHub(options: FakeGitHubOptions) {
@@ -96,7 +98,7 @@ export function fakeGitHub(options: FakeGitHubOptions) {
     let missing = () => json({ message: "Not Found" }, 404)
 
     let server = Bun.serve({
-        port: 0,
+        port: options.port ?? 0,
         async fetch(request): Promise<Response> {
             let url = new URL(request.url)
             let path = url.pathname

@@ -9,17 +9,19 @@ import { resolve } from "node:path"
 let root = resolve(import.meta.dir, "..")
 let dist = resolve(root, "dist")
 
-export async function buildPage(outdir = resolve(dist, "www")) {
+/** Builds the pages, or for development unminified, with React's development build and source maps. */
+export async function buildPage(outdir = resolve(dist, "www"), development = false) {
     rmSync(outdir, { recursive: true, force: true })
     let built = await Bun.build({
         entrypoints: [resolve(root, "src/client/index.html"), resolve(root, "src/client/manage.html")],
         outdir,
         target: "browser",
         splitting: true,
-        minify: true,
+        minify: !development,
+        sourcemap: development ? "inline" : "none",
         publicPath: "/",
         reactCompiler: true,
-        define: { "process.env.NODE_ENV": JSON.stringify("production") },
+        define: { "process.env.NODE_ENV": JSON.stringify(development ? "development" : "production") },
     })
     if (!built.success)
         throw new AggregateError(built.logs, "The tour-web page didn't build")

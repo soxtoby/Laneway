@@ -18,6 +18,7 @@
         "build:engine": "bun build ./cli/src/main.ts --compile --bytecode --format=esm --outfile ./cli/bin/lane.exe",
         "build:tour": "bun tour/scripts/build-tool.ts",
         "build:tour-web": "bun tour-web/scripts/build.ts",
+        "dev:tour-web": "bun tour-web/scripts/dev.ts",
         "predev": "bun run build:engine",
         "dev": "bun desktop/scripts/dev.ts",
         "predev:inspect": "bun run build:engine",

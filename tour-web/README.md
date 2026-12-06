@@ -62,4 +62,22 @@ From then on, `laneway-tour publish <tour folder>` publishes to the instance you
 
 ## Running it locally
 
-`bun tour-web/scripts/dev.ts <repository>` serves tour-web at http://localhost:47400 against a stand-in for GitHub over a repository on disk, with tours kept in memory. "author" can write to it, "reader" can read it, and "stranger" can't; `--sign-in-as` chooses who signs in, and the stranger sees the front page's setup steps. Refs named `refs/pr/<number>` stand for open pull requests at their commits. It prints how to sign in to it, with `--github` naming the stand-in.
+```sh
+bun run dev:tour-web
+```
+
+This serves tour-web at http://localhost:47400 with no Azure or GitHub App, against a stand-in for GitHub at the next port. It serves the recipe box the tour tests use, a stack of three pull requests, and publishes a tour of it. It prints the tour's address; sign in on the front page with one click.
+
+Editing the pages, or the packages they're built from, rebuilds them in under a second, and open pages reload. Editing the server restarts it. The recipe box, its tours, and the keys they're sealed with stay in `tmp/tour-web-dev`, so a restart keeps you signed in on the same tour. `--fresh` starts over.
+
+To read your own tours there, give the repository they're of, and each tour's folder:
+
+```sh
+bun run dev:tour-web <repository> --tour <tour folder> --tour <another>
+```
+
+The repository is served as the GitHub repository its origin names, unless `--owner` and `--name` say otherwise. Each tour is published when it starts, and again whenever it's changed. Refs named `refs/pr/<number>` stand for open pull requests at their commits.
+
+"author" can write to the repository, "reader" can read it, and "stranger" can't. `--sign-in-as` chooses who signs in to the front page, `reader` unless given; the stranger sees its setup steps. `--port` serves it elsewhere.
+
+To try the tour tool's own sign-in and publishing against it, give the tool a tokens file of its own with `LANEWAY_TOUR_TOKENS`, and sign in with `--github http://localhost:47401`. Otherwise signing in makes the local instance where your tours are published.

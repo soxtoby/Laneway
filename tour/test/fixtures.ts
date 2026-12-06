@@ -30,8 +30,9 @@ export interface StackRepository {
     recipesFork: string
 }
 
-export function stackRepository(): StackRepository {
-    let root = temporaryDirectory("repository")
+/** Makes the recipe box in a new temporary directory, or in `root`, such as to keep it for running tour-web locally. */
+export function stackRepository(root = temporaryDirectory("repository")): StackRepository {
+    mkdirSync(root, { recursive: true })
     let git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
     let write = (path: string, text: string) => {
         mkdirSync(dirname(join(root, path)), { recursive: true })
