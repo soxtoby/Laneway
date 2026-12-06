@@ -11,8 +11,8 @@ import { createTourWeb } from "../src/server/app"
 import { createSealer } from "../src/server/sessions"
 import { memoryStore } from "../src/server/store"
 
-// The tour command line tool, as the one file that ships, signing in to an instance by hand, then publishing there and
-// deleting what it published. It sends a tour or a token only to an instance its author signed in to.
+// The tour command line tool, as the one file that ships, signing in to an instance, then publishing there and deleting
+// what it published. It sends a tour or a token only to an instance its author signed in to, by entering GitHub's code.
 
 let bundle: string
 let repository: StackRepository
@@ -56,17 +56,47 @@ afterEach(() => {
 
 afterAll(removeDirectories)
 
-test("publish to an instance not signed in to sends nothing and says how to sign in", async () => {
+test(
+    "publish to an instance not signed in to, where no one can answer, gives GitHub's code and ends, and publishes when run again once it's entered",
+    async () => {
+        let instance = await startInstance()
+        instance.github.holdCodes()
+        let publish = () => run("publish", folder, "--to", instance.url, "--github", instance.github.url)
+        let enter = `To publish tours to ${instance.url}, sign in to GitHub: open ${instance.github.url}/login/device and enter WDJB-MJHT`
+
+        let begun = await publish()
+        let waiting = await publish()
+        instance.github.enterCodes()
+        let published = await publish()
+
+        expect([begun.code, begun.stdout, begun.stderr]).toEqual([1, "", `${enter}, then run this again.\n`])
+        expect([waiting.code, waiting.stdout, waiting.stderr]).toEqual([1, "", `GitHub is still waiting for the code. ${enter}, then run this again.\n`])
+        expect([published.code, published.stdout.split("/t/")[0], published.stderr]).toEqual([
+            0,
+            instance.url,
+            `Signed in to ${instance.url}. You have no default instance: name ${instance.url} with --to, adding --make-default to publish there from now on\n`,
+        ])
+        expect(instance.requests).toEqual(["GET /api/config", "GET /api/config", "GET /api/config", "POST /api/tours"])
+        expect(instance.github.requests.filter(request => request == "POST /login/device/code")).toHaveLength(1)
+    },
+    60000,
+)
+
+test("publish with a lapsed sign-in, where no one can answer, gives a code at the GitHub it signed in at, and publishes once it's entered", async () => {
     let instance = await startInstance()
+    await run("sign-in", instance.url, "--github", instance.github.url)
+    lapse(instance.url)
+    instance.github.holdCodes()
 
-    let result = await run("publish", folder, "--to", instance.url)
+    let begun = await run("publish", folder, "--to", instance.url)
+    instance.github.enterCodes()
+    let published = await run("publish", folder, "--to", instance.url)
 
-    expect([result.code, result.stderr]).toEqual([
+    expect([begun.code, begun.stderr]).toEqual([
         1,
-        `You haven't signed in to ${instance.url}. To publish tours there, run this yourself, in a terminal: node "${bundle}" sign-in ${instance.url}\n`,
+        `To publish tours to ${instance.url}, sign in to GitHub: open ${instance.github.url}/login/device and enter WDJB-MJHT, then run this again.\n`,
     ])
-    expect(instance.requests).toEqual([])
-    expect(instance.github.requests).toEqual([])
+    expect([published.code, published.stdout.split("/t/")[0], published.stderr]).toEqual([0, instance.url, ""])
 }, 60000)
 
 test("sign-in to an instance that signs in somewhere other than GitHub refuses, unless told where", async () => {
@@ -95,7 +125,7 @@ test("publish to an instance signed in to by hand renews its token, records each
 
     expect([signedIn.code, signedIn.stdout, signedIn.stderr]).toEqual([
         0,
-        `Signed in: tours publish to ${instance.url} from now on\n`,
+        `Signed in to ${instance.url}. You have no default instance: name ${instance.url} with --to, adding --make-default to publish there from now on\n`,
         `To publish tours to ${instance.url}, sign in to GitHub: open ${instance.github.url}/login/device and enter WDJB-MJHT\n`,
     ])
     expect([first.code, first.stderr, renewed.code, renewed.stderr]).toEqual([0, "", 0, ""])
@@ -112,10 +142,10 @@ test("publish to an instance signed in to by hand renews its token, records each
     expect(instance.store.names().filter(name => name.includes(address.split("/").at(-1)!))).toEqual([])
 }, 60000)
 
-test("sign-in to another instance where no one can answer keeps the default, until publish --make-default changes it", async () => {
+test("sign-in where no one can answer leaves the default be, which --make-default changes", async () => {
     let first = await startInstance()
     let other = await startInstance()
-    await run("sign-in", first.url, "--github", first.github.url)
+    await run("sign-in", first.url, "--github", first.github.url, "--make-default")
 
     let signedIn = await run("sign-in", other.url, "--github", other.github.url)
     let toFirst = await run("publish", folder)
@@ -124,7 +154,7 @@ test("sign-in to another instance where no one can answer keeps the default, unt
 
     expect([signedIn.code, signedIn.stdout]).toEqual([
         0,
-        `Signed in to ${other.url}. Tours still publish to ${first.url}: name ${other.url} with --to, or sign in with --make-default to publish there from now on\n`,
+        `Signed in to ${other.url}. Tours still publish to ${first.url}: name ${other.url} with --to, adding --make-default to publish there from now on\n`,
     ])
     expect([toFirst, made, toOther].map(result => [result.code, result.stdout.split("/t/")[0]])).toEqual([[0, first.url], [0, other.url], [0, other.url]])
 }, 60000)
@@ -137,7 +167,7 @@ test("sign-in to the first instance in a terminal asks whether to make it the de
 
     expect(sut.asked).toEqual([[`Publish tours to ${instance.url} from now on?`, true]])
     expect(result).toBe(
-        `Signed in to ${instance.url}. You have no default instance: name ${instance.url} with --to, or sign in with --make-default to publish there from now on`,
+        `Signed in to ${instance.url}. You have no default instance: name ${instance.url} with --to, adding --make-default to publish there from now on`,
     )
 }, 60000)
 
@@ -145,7 +175,7 @@ test("sign-in to another instance in a terminal asks whether to make it the defa
     let first = await startInstance()
     let declined = await startInstance()
     let accepted = await startInstance()
-    await run("sign-in", first.url, "--github", first.github.url)
+    await run("sign-in", first.url, "--github", first.github.url, "--make-default")
     let sut = terminal(false, true)
 
     let kept = await signIn(declined.url, { githubUrl: declined.github.url }, sut.publishing)
@@ -156,7 +186,7 @@ test("sign-in to another instance in a terminal asks whether to make it the defa
         false,
     ]])
     expect([kept, made]).toEqual([
-        `Signed in to ${declined.url}. Tours still publish to ${first.url}: name ${declined.url} with --to, or sign in with --make-default to publish there from now on`,
+        `Signed in to ${declined.url}. Tours still publish to ${first.url}: name ${declined.url} with --to, adding --make-default to publish there from now on`,
         `Signed in: tours publish to ${accepted.url} from now on`,
     ])
 }, 60000)
@@ -164,7 +194,7 @@ test("sign-in to another instance in a terminal asks whether to make it the defa
 test("publish to an instance not signed in to, in a terminal, signs in before sending it anything more, then publishes there", async () => {
     let first = await startInstance()
     let other = await startInstance()
-    await run("sign-in", first.url, "--github", first.github.url)
+    await run("sign-in", first.url, "--github", first.github.url, "--make-default")
     let sut = terminal(false)
 
     let result = await publishTour(folder, other.url, sut.publishing, { githubUrl: other.github.url })
@@ -174,18 +204,16 @@ test("publish to an instance not signed in to, in a terminal, signs in before se
     expect(other.github.requests.filter(request => request.startsWith("grant "))).toEqual(["grant urn:ietf:params:oauth:grant-type:device_code"])
     expect(sut.asked).toEqual([[`Publish tours to ${other.url} from now on, instead of ${first.url}?`, false]])
     expect(sut.said.at(-1)).toBe(
-        `Signed in to ${other.url}. Tours still publish to ${first.url}: name ${other.url} with --to, or sign in with --make-default to publish there from now on`,
+        `Signed in to ${other.url}. Tours still publish to ${first.url}: name ${other.url} with --to, adding --make-default to publish there from now on`,
     )
 }, 60000)
 
 test("publish with a lapsed sign-in, in a terminal, signs in again at the same GitHub, without asking about the default", async () => {
     let first = await startInstance()
     let other = await startInstance()
-    await run("sign-in", first.url, "--github", first.github.url)
+    await run("sign-in", first.url, "--github", first.github.url, "--make-default")
     await run("sign-in", other.url, "--github", other.github.url)
-    let kept = JSON.parse(readFileSync(tokens, "utf8"))
-    kept.instances[other.url] = { ...kept.instances[other.url], expires: 0, refreshExpires: 0 }
-    writeFileSync(tokens, JSON.stringify(kept))
+    lapse(other.url)
     let sut = terminal()
 
     let result = await publishTour(folder, other.url, sut.publishing)
@@ -201,7 +229,7 @@ test("publish without --to and no default instance says how to sign in and choos
 
     expect([result.code, result.stderr]).toEqual([
         1,
-        `You have no default instance to publish to. Run this yourself, in a terminal, with its address: node "${bundle}" sign-in <instance> --make-default\n`,
+        "You have no default instance to publish to: name one with --to, adding --make-default to publish there from now on.\n",
     ])
 }, 60000)
 
@@ -288,13 +316,19 @@ function terminal(...answers: boolean[]) {
     let asked: [question: string, suggested: boolean][] = []
     let publishing: Publishing = {
         say: line => said.push(line),
-        command: "laneway-tour",
         async ask(question, suggested) {
             asked.push([question, suggested])
             return answers.shift() ?? false
         },
     }
     return { publishing, said, asked }
+}
+
+/** Lets an instance's sign-in lapse, past renewing. */
+function lapse(instance: string) {
+    let kept = JSON.parse(readFileSync(tokens, "utf8"))
+    kept.instances[instance] = { ...kept.instances[instance], expires: 0, refreshExpires: 0 }
+    writeFileSync(tokens, JSON.stringify(kept))
 }
 
 function run(...args: string[]) {

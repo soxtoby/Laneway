@@ -7107,19 +7107,19 @@ function tokensPath() {
 }
 async function signIn(address, options, publishing) {
   let instance = origin(address);
-  return signedIn(instance, (await signInTo(instance, options, publishing, true)).publishesTo);
+  return signedIn(instance, (await signInTo(instance, options, publishing, { choosing: true, waiting: true })).publishesTo);
 }
 function signedIn(instance, publishesTo) {
   if (publishesTo == instance)
     return `Signed in: tours publish to ${instance} from now on`;
   let still = publishesTo ? `Tours still publish to ${publishesTo}` : "You have no default instance";
-  return `Signed in to ${instance}. ${still}: name ${instance} with --to, or sign in with --make-default to publish there from now on`;
+  return `Signed in to ${instance}. ${still}: name ${instance} with --to, adding --make-default to publish there from now on`;
 }
 async function publishTour(folder, to, publishing, options = {}) {
   let tour = parseTour(JSON.parse(readFileSync(join(folder, "tour.json"), "utf8")));
   if (!tour.ok)
     throw new PublishError("This isn't a tour to publish.", tour.problems);
-  let instance = to == undefined ? defaultInstance(publishing) : origin(to);
+  let instance = to == undefined ? defaultInstance() : origin(to);
   let screens = Object.fromEntries(tour.value.screens.map((screen) => [screen.image, readFileSync(join(folder, screen.image)).toString("base64")]));
   let body = JSON.stringify({ tour: tour.value, screens });
   let response = await authorized(instance, publishing, options, (token) => fetch(`${instance}/api/tours`, {
@@ -7149,11 +7149,10 @@ async function unpublishTour(address, publishing, options = {}) {
     throw new PublishError(answer.error ?? `The instance answered ${response.status}.`);
   }
 }
-function defaultInstance(publishing) {
+function defaultInstance() {
   let instance = readSignIns().default;
-  if (!instance) {
-    throw new PublishError(`You have no default instance to publish to. Run this yourself, in a terminal, with its address: ${publishing.command} sign-in <instance> --make-default`);
-  }
+  if (!instance)
+    throw new PublishError("You have no default instance to publish to: name one with --to, adding --make-default to publish there from now on.");
   return instance;
 }
 function origin(address) {
@@ -7173,19 +7172,20 @@ function record2(folder, url, publishing) {
     publishing.say(`Couldn't add its address to ${path}: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
-async function signInTo(instance, options, publishing, choosing) {
+async function signInTo(instance, options, publishing, { choosing, waiting }) {
   let config = await getJson(`${instance}/api/config`);
   let expected = origin(options.githubUrl ?? github);
   if (origin(config.githubUrl) != expected)
     throw new PublishError(`${instance} signs in at ${config.githubUrl}, not ${expected}. If that's your GitHub, add --github ${config.githubUrl}.`);
   let app = { clientId: config.clientId, githubUrl: expected };
-  let tokens = await deviceFlow(instance, app, publishing);
+  let tokens = await deviceFlow(instance, app, publishing, waiting);
   let signIns = readSignIns();
   signIns.instances[instance] = { ...app, ...tokens };
+  delete signIns.begun[instance];
   writeSignIns(signIns);
   let current = signIns.default;
   let question = current ? `Publish tours to ${instance} from now on, instead of ${current}?` : `Publish tours to ${instance} from now on?`;
-  let chosen = options.makeDefault || choosing && current != instance && (publishing.ask ? await publishing.ask(question, !current) : !current);
+  let chosen = options.makeDefault || choosing && current != instance && !!publishing.ask && await publishing.ask(question, !current);
   if (chosen) {
     signIns = readSignIns();
     signIns.default = instance;
@@ -7207,10 +7207,7 @@ async function token(instance, publishing, options, renew) {
   let signIns = readSignIns();
   let kept = signIns.instances[instance];
   if (!kept?.clientId || !kept.githubUrl) {
-    if (!publishing.ask) {
-      throw new PublishError(`You haven't signed in to ${instance}. To publish tours there, run this yourself, in a terminal: ${publishing.command} sign-in ${instance}`);
-    }
-    let { access, publishesTo } = await signInTo(instance, options, publishing, true);
+    let { access, publishesTo } = await signInTo(instance, options, publishing, { choosing: true, waiting: !!publishing.ask });
     publishing.say(signedIn(instance, publishesTo));
     return access;
   }
@@ -7220,7 +7217,7 @@ async function token(instance, publishing, options, renew) {
   let renewed = kept.refresh && (kept.refreshExpires ?? 0) > now ? await exchange(kept, { grant_type: "refresh_token", refresh_token: kept.refresh }).catch(() => {
     return;
   }) : undefined;
-  if (!renewed)
+  if (!renewed || "error" in renewed)
     return await signInAgain(instance, publishing, options);
   signIns.instances[instance] = { ...kept, ...renewed };
   writeSignIns(signIns);
@@ -7228,37 +7225,67 @@ async function token(instance, publishing, options, renew) {
 }
 async function signInAgain(instance, publishing, options) {
   let kept = readSignIns().instances[instance];
-  if (!publishing.ask || !kept) {
-    throw new PublishError(`Your sign-in to ${instance} has lapsed. To sign in again, run this yourself, in a terminal: ${publishing.command} sign-in ${instance}`);
-  }
-  return (await signInTo(instance, { ...options, githubUrl: options.githubUrl ?? kept.githubUrl }, publishing, false)).access;
+  let again = { ...options, githubUrl: options.githubUrl ?? kept?.githubUrl };
+  return (await signInTo(instance, again, publishing, { choosing: false, waiting: !!publishing.ask })).access;
 }
-async function deviceFlow(instance, app, publishing) {
-  let code = await postForm(`${app.githubUrl}/login/device/code`, { client_id: app.clientId });
-  publishing.say(`To publish tours to ${instance}, sign in to GitHub: open ${code.verification_uri} and enter ${code.user_code}`);
-  let interval = code.interval ?? 5;
-  let until = Date.now() + code.expires_in * 1000;
-  while (Date.now() < until) {
-    await new Promise((resolve) => setTimeout(resolve, interval * 1000));
-    let tokens = await exchange(app, { device_code: code.device_code, grant_type: "urn:ietf:params:oauth:grant-type:device_code" }).catch((error) => {
-      let reason = error.message;
-      if (reason == "authorization_pending")
-        return;
-      if (reason == "slow_down") {
-        interval += 5;
-        return;
-      }
-      throw new PublishError(`GitHub didn't sign you in: ${reason}`);
-    });
-    if (tokens)
-      return tokens;
+async function deviceFlow(instance, app, publishing, waiting) {
+  let kept = readSignIns().begun[instance];
+  let begun = kept?.clientId == app.clientId && kept.githubUrl == app.githubUrl && kept.expires > Date.now() ? kept : await begin(app);
+  let enter = `To publish tours to ${instance}, sign in to GitHub: open ${begun.page} and enter ${begun.code}`;
+  if (begun != kept)
+    keepBegun(instance, begun);
+  if (waiting)
+    publishing.say(enter);
+  else if (begun != kept)
+    throw new PublishError(`${enter}, then run this again.`);
+  while (begun.expires > Date.now()) {
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, begun.next - Date.now())));
+    let granted = await exchange(begun, { device_code: begun.device, grant_type: "urn:ietf:params:oauth:grant-type:device_code" });
+    if (!("error" in granted))
+      return granted;
+    if (granted.error != "authorization_pending" && granted.error != "slow_down") {
+      keepBegun(instance, undefined);
+      throw new PublishError(granted.error == "expired_token" ? expired(begun) : `GitHub didn't sign you in: ${granted.error}`);
+    }
+    if (granted.error == "slow_down")
+      begun.interval = granted.interval ?? begun.interval + 5;
+    begun.next = Date.now() + begun.interval * 1000;
+    keepBegun(instance, begun);
+    if (!waiting)
+      throw new PublishError(`GitHub is still waiting for the code. ${enter}, then run this again.`);
   }
-  throw new PublishError("Signing in to GitHub took too long.");
+  keepBegun(instance, undefined);
+  throw new PublishError(expired(begun));
+}
+async function begin(app) {
+  let code = await postForm(`${app.githubUrl}/login/device/code`, { client_id: app.clientId });
+  let now = Date.now();
+  let interval = code.interval ?? 5;
+  return {
+    ...app,
+    device: code.device_code,
+    code: code.user_code,
+    page: code.verification_uri,
+    expires: now + code.expires_in * 1000,
+    interval,
+    next: now + interval * 1000
+  };
+}
+function expired(begun) {
+  return `GitHub's code ${begun.code} expired before it was entered. Run this again for another.`;
+}
+function keepBegun(instance, begun) {
+  let signIns = readSignIns();
+  if (begun)
+    signIns.begun[instance] = begun;
+  else
+    delete signIns.begun[instance];
+  writeSignIns(signIns);
 }
 async function exchange(app, grant) {
   let granted = await postForm(`${app.githubUrl}/login/oauth/access_token`, { client_id: app.clientId, ...grant });
   if (!granted.access_token)
-    throw new Error(granted.error ?? "no token");
+    return { error: granted.error ?? "no token", ...granted.interval ? { interval: granted.interval } : {} };
   let now = Date.now();
   return {
     access: granted.access_token,
@@ -7280,7 +7307,7 @@ async function postForm(url, fields) {
 }
 function readSignIns() {
   let kept = readJson(tokensPath());
-  return { default: kept?.default, instances: kept?.instances ?? {} };
+  return { default: kept?.default, instances: kept?.instances ?? {}, begun: kept?.begun ?? {} };
 }
 function writeSignIns(signIns) {
   let path = tokensPath();
@@ -7700,12 +7727,13 @@ build      Writes the tour to <dir>/tour.json, with its screenshots in <dir>/scr
 check      Reports what's wrong with the source, writing nothing.
 verify     Checks a built tour against its commits in the repository.
 sign-in    Signs in to GitHub for a tour-web instance, such as https://tours.example.com, so
-           you can publish to it. Run it yourself, in a terminal: it's how you agree to send
-           tours there. It asks whether to make the instance your default; where no one can
-           answer, only the first instance you sign in to becomes it.
+           you can publish to it: entering the code it gives at GitHub is how you agree to
+           send tours there. In a terminal, it asks whether to make the instance your default.
 publish    Publishes a built tour to your default tour-web instance, or --to, prints its
-           address, and adds it to published.json in the tour's folder. In a terminal, it signs
-           in first to an instance you haven't signed in to, or whose sign-in has lapsed.
+           address, and adds it to published.json in the tour's folder. It signs in first to
+           an instance you haven't signed in to, or whose sign-in has lapsed: in a terminal,
+           as sign-in does; elsewhere, as when an agent runs it, it gives GitHub's code and
+           ends, and publishes when run again once the code is entered.
 unpublish  Deletes a tour you published, by its address.
 schema     Prints the JSON Schema of a tour source, or of a resolved tour.
 
@@ -7857,7 +7885,6 @@ async function reported(act) {
 }
 var publishing = {
   say: (line) => console.error(line),
-  command: `node "${process.argv[1]}"`,
   ask: process.stdin.isTTY ? ask : undefined
 };
 async function ask(question, suggested) {

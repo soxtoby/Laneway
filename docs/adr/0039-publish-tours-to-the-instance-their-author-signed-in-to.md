@@ -1,10 +1,10 @@
-# Publish tours to the instance their author signed in to by hand
+# Publish tours to the instance their author signed in to
 
 An agent publishes a [Tour](../../GLOSSARY.md) as it opens a pull request, so publishing needs no address. The tour tool publishes to its author's default `tour-web` instance ([ADR 0034](0034-host-tours-on-azure-for-whoever-can-read-their-repository.md)), unless told another.
 
-- An author signs in to an instance by hand, in a terminal, before it gets a tour or a token from them: with the tool's `sign-in` command, or by publishing there, which signs in first.
-- Where no one can answer, as when an agent runs the tool, publishing never signs in: it says what the author should run.
-- Signing in asks whether to make the instance the default, suggesting yes for the first and no for one in place of another; `--make-default` skips asking. Where no one can answer, only the first becomes the default.
+- The tool sends an instance a tour or a token only once its author has signed in to it, by entering a code at GitHub that the tool gives beside the instance's address: that's how they agree to send tours there.
+- Publishing signs in first where it needs to. In a terminal, it waits for the code. Where no one can answer, as when an agent runs it, it keeps the code and ends, for the agent to pass on; publishing again finishes signing in.
+- In a terminal, signing in asks whether to make the instance the default, suggesting yes for the first and no for one in place of another. `--make-default` skips asking, and is the only way to choose where no one can answer.
 - Signing in names the instance, so nothing else has to: no repository or agent holds its address.
 - The tool adds each address it publishes to `published.json` in the tour's folder, since nothing else lists them.
 
@@ -12,10 +12,13 @@ An agent publishes a [Tour](../../GLOSSARY.md) as it opens a pull request, so pu
 
 - The instance named in a file in the repository: a setting to keep for a team, when each person signs in anyway, and a short name for its default branch can resolve to a tag anyone can push.
 - Laneway's settings: authors without Laneway couldn't publish.
-- Each sign-in becoming the default: signing in to a test instance, such as one running locally, would send every later tour there.
-- Publishing signing in wherever it needs to: agents run the tool where no one can enter GitHub's code, and an agent passing the code on would have its author agree to an instance they never chose.
+- Each sign-in, or the first, becoming the default: signing in to a test instance, such as one running locally, would send every later tour there.
+- Signing in only with a command the author runs in a terminal: an agent's first publish to an instance stopped for them to run it, only to enter the same code at GitHub.
+- Waiting for the code where no one can answer: an agent's command usually times out before its author has entered it.
+- GitHub's web flow, through the instance: the instance would hold each author's renewal token, which only their own machine holds now.
 
 ## Consequences
 
-- An agent's first publish waits for its author to sign in themselves, in a terminal.
+- An agent's first publish to an instance ends with a code for its author, and it publishes again once they've entered it.
+- GitHub's page names the instance's App, not the instance, so an author relies on the address the tool gives beside the code.
 - The tool takes a terminal to mean someone can answer, so where it sees none, authors choose the default with `--make-default`.

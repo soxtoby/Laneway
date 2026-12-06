@@ -73,7 +73,9 @@ export interface FakeGitHubOptions {
 
 export function fakeGitHub(options: FakeGitHubOptions) {
     let codes = new Map<string, { login: string; challenge?: string }>()
-    let devices = new Map<string, string>()
+    /** Each device flow's code, who enters it, and whether they have. */
+    let devices = new Map<string, { login: string; entered: boolean }>()
+    let holding = false
     let renewals = new Map<string, string>()
     let requests: string[] = []
     /** Paths that fail with 500, such as to stand for GitHub being down. */
@@ -135,7 +137,7 @@ export function fakeGitHub(options: FakeGitHubOptions) {
             }
             if (path == "/login/device/code" && request.method == "POST") {
                 let device = `device-${++serial}`
-                devices.set(device, options.deviceSignInAs ?? options.signInAs)
+                devices.set(device, { login: options.deviceSignInAs ?? options.signInAs, entered: !holding })
                 return json({ device_code: device, user_code: "WDJB-MJHT", verification_uri: `${server.url}login/device`, expires_in: 900, interval: 0 })
             }
             if (path == "/login/oauth/access_token" && request.method == "POST") {
@@ -146,8 +148,10 @@ export function fakeGitHub(options: FakeGitHubOptions) {
                 if (body.client_id != options.clientId)
                     return json({ error: "incorrect_client_credentials" })
                 requests.push(`grant ${body.grant_type ?? "code"}`)
-                if (body.grant_type == "urn:ietf:params:oauth:grant-type:device_code")
-                    return tokenFor(devices.get(body.device_code ?? ""), true)
+                if (body.grant_type == "urn:ietf:params:oauth:grant-type:device_code") {
+                    let device = devices.get(body.device_code ?? "")
+                    return device && !device.entered ? json({ error: "authorization_pending" }) : tokenFor(device?.login, true)
+                }
                 if (body.grant_type == "refresh_token") {
                     let login = renewals.get(body.refresh_token ?? "")
                     renewals.delete(body.refresh_token ?? "")
@@ -296,6 +300,15 @@ export function fakeGitHub(options: FakeGitHubOptions) {
         url: server.url.origin,
         requests,
         failing,
+        /** Leaves each device flow's code from now on waiting for `enterCodes`, as GitHub waits for its user to enter it. */
+        holdCodes() {
+            holding = true
+        },
+        /** Enters each device flow's code waiting, as its user would at GitHub. */
+        enterCodes() {
+            for (let device of devices.values())
+                device.entered = true
+        },
         stop: () => server.stop(true),
     }
 }

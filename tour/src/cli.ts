@@ -25,12 +25,13 @@ build      Writes the tour to <dir>/tour.json, with its screenshots in <dir>/scr
 check      Reports what's wrong with the source, writing nothing.
 verify     Checks a built tour against its commits in the repository.
 sign-in    Signs in to GitHub for a tour-web instance, such as https://tours.example.com, so
-           you can publish to it. Run it yourself, in a terminal: it's how you agree to send
-           tours there. It asks whether to make the instance your default; where no one can
-           answer, only the first instance you sign in to becomes it.
+           you can publish to it: entering the code it gives at GitHub is how you agree to
+           send tours there. In a terminal, it asks whether to make the instance your default.
 publish    Publishes a built tour to your default tour-web instance, or --to, prints its
-           address, and adds it to published.json in the tour's folder. In a terminal, it signs
-           in first to an instance you haven't signed in to, or whose sign-in has lapsed.
+           address, and adds it to published.json in the tour's folder. It signs in first to
+           an instance you haven't signed in to, or whose sign-in has lapsed: in a terminal,
+           as sign-in does; elsewhere, as when an agent runs it, it gives GitHub's code and
+           ends, and publishes when run again once the code is entered.
 unpublish  Deletes a tour you published, by its address.
 schema     Prints the JSON Schema of a tour source, or of a resolved tour.
 
@@ -188,11 +189,8 @@ async function reported(act: () => Promise<string>) {
     }
 }
 
-// What to tell someone to run: Node with this file, wherever it's installed, quoted so that a Windows path pastes
-// into a POSIX shell, which reads its backslashes as escapes otherwise.
 let publishing: Publishing = {
     say: line => console.error(line),
-    command: `node "${process.argv[1]}"`,
     // Only a terminal has someone to answer; an agent's commands have none.
     ask: process.stdin.isTTY ? ask : undefined,
 }

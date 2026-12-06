@@ -50,17 +50,17 @@ The instance's own address is its front page. Signed in with GitHub, it lists ea
 
 ## Publishing
 
-Each author signs in to the instance once, themselves, in a terminal, rather than leaving it to an agent: signing in is how an author agrees to send tours there ([ADR 0039](../docs/adr/0039-publish-tours-to-the-instance-their-author-signed-in-to.md)).
+An author signs in to an instance before publishing there, by entering a code at GitHub: that's how they agree to send tours there ([ADR 0039](../docs/adr/0039-publish-tours-to-the-instance-their-author-signed-in-to.md)).
 
 ```sh
-node <skill folder>/laneway-tour.mjs sign-in https://<instance>
+node <skill folder>/laneway-tour.mjs publish <tour folder> --to https://<instance>
 ```
 
-It names the instance and gives a code to enter at GitHub. It keeps the token and the one that renews it in your user settings (`%LOCALAPPDATA%\laneway-tour` or `~/.config/laneway-tour`), so you don't sign in again for up to six months. An instance that signs in somewhere other than GitHub, such as a GitHub Enterprise Server, needs `--github <its address>`.
+Publishing to an instance you haven't signed in to, or whose sign-in has lapsed, names the instance and gives a code to enter at GitHub. In a terminal, it waits for you to enter it. Where no one can answer, as when an agent publishes, it ends there: the agent passes the code on, and publishes again once you've entered it. `sign-in https://<instance>` signs in without publishing. The tool keeps the token and the one that renews it in your user settings (`%LOCALAPPDATA%\laneway-tour` or `~/.config/laneway-tour`), so you don't sign in again for up to six months. An instance that signs in somewhere other than GitHub, such as a GitHub Enterprise Server, needs `--github <its address>`.
 
-Signing in asks whether to make the instance your default, suggesting yes for your first; `--make-default` does without asking. Where the tool sees no terminal to ask in, only the first becomes your default unless you pass `--make-default`.
+In a terminal, signing in asks whether to make the instance your default, suggesting yes for your first. `--make-default` does without asking, and is the only way where no one can answer.
 
-From then on, `laneway-tour publish <tour folder>` publishes to your default instance; `--to <instance>` names another. It prints the tour's address, which goes in its pull request, and adds the address to `published.json` in the tour's folder. In a terminal, publishing to an instance you haven't signed in to, or whose sign-in has lapsed, signs in first; where no one can answer, as when an agent publishes, it says what to run instead. A tour whose patches don't match its commits on GitHub is refused. One whose commits GitHub doesn't have yet is published as not checked, and checked again as it's read.
+From then on, `laneway-tour publish <tour folder>` publishes to your default instance; `--to <instance>` names another. It prints the tour's address, which goes in its pull request, and adds the address to `published.json` in the tour's folder. A tour whose patches don't match its commits on GitHub is refused. One whose commits GitHub doesn't have yet is published as not checked, and checked again as it's read.
 
 ## Running it locally
 
@@ -72,13 +72,13 @@ This serves tour-web at http://localhost:47400 with no Azure or GitHub App, agai
 
 Editing the pages, or the packages they're built from, rebuilds them in under a second, and open pages reload. Editing the server restarts it. The recipe box, its tours, and the keys they're sealed with stay in `tmp/tour-web-dev`, so a restart keeps you signed in on the same tour. `--fresh` starts over.
 
-To read your own tours there, give the repository they're of, then publish each with the tour tool, in a terminal:
+To read your own tours there, give the repository they're of, then publish each with the tour tool:
 
 ```sh
 bun run dev:tour-web <repository>
 node skills/laneway-tour/laneway-tour.mjs publish <tour folder> --to http://localhost:47400 --github http://localhost:47401
 ```
 
-The first publish signs in, which the stand-in does at once, and asks whether to make the local instance your default: answer no to keep your tours going where they do. The repository is served as the GitHub repository its origin names, unless `--owner` and `--name` say otherwise. Refs named `refs/pr/<number>` stand for open pull requests at their commits.
+The first publish signs in, with a code the stand-in enters at once. In a terminal, it asks whether to make the local instance your default: answer no to keep your tours going where they do. Where no one can answer, it gives the code and ends, and publishing again publishes, leaving your default be. The repository is served as the GitHub repository its origin names, unless `--owner` and `--name` say otherwise. Refs named `refs/pr/<number>` stand for open pull requests at their commits.
 
 "author" can write to the repository, "reader" can read it, and "stranger" can't. `--sign-in-as` chooses who signs in to the front page, `reader` unless given, and who publishes is `--publish-as`, `author` unless given. The stranger sees the front page's setup steps. `--port` serves it elsewhere.

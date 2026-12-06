@@ -187,7 +187,7 @@ let published = await keepPublished()
 console.log(`tour-web at ${server.url}, signing readers in as ${signInAs}, with GitHub stood in for at ${github.url}, holding ${owner}/${name}`)
 for (let { title, id } of published)
     console.log(`  ${title}: ${publicUrl}/t/${id}`)
-console.log(`Publish a tour of ${owner}/${name} there, in a terminal, saying no to making it your default when asked:`)
+console.log(`Publish a tour of ${owner}/${name} there, answering no if asked to make it your default, and again if it ends with a code to enter:`)
 console.log(`  node skills/laneway-tour/laneway-tour.mjs publish <tour folder> --to ${publicUrl} --github ${github.url}`)
 console.log(`Editing the pages reloads them, and editing the server restarts it. Kept in ${state}; --fresh starts over.`)
 
