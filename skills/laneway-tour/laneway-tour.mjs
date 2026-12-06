@@ -7127,14 +7127,14 @@ async function publishTour(folder, to, publishing, options = {}) {
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body
   }));
+  let answer = await response.json();
+  if (!response.ok || !answer.url)
+    throw new PublishError(answer.error ?? `The instance answered ${response.status}.`, answer.problems);
   if (options.makeDefault) {
     let signIns = readSignIns();
     signIns.default = instance;
     writeSignIns(signIns);
   }
-  let answer = await response.json();
-  if (!response.ok || !answer.url)
-    throw new PublishError(answer.error ?? `The instance answered ${response.status}.`, answer.problems);
   record2(folder, answer.url, publishing);
   return { url: answer.url, standing: answer.standing?.state ?? "checked" };
 }
@@ -7182,13 +7182,16 @@ async function signInTo(instance, options, publishing, choosing) {
   let tokens = await deviceFlow(instance, app, publishing);
   let signIns = readSignIns();
   signIns.instances[instance] = { ...app, ...tokens };
+  writeSignIns(signIns);
   let current = signIns.default;
   let question = current ? `Publish tours to ${instance} from now on, instead of ${current}?` : `Publish tours to ${instance} from now on?`;
   let chosen = options.makeDefault || choosing && current != instance && (publishing.ask ? await publishing.ask(question, !current) : !current);
-  if (chosen)
+  if (chosen) {
+    signIns = readSignIns();
     signIns.default = instance;
-  writeSignIns(signIns);
-  return { access: tokens.access, publishesTo: signIns.default };
+    writeSignIns(signIns);
+  }
+  return { access: tokens.access, publishesTo: chosen ? instance : current };
 }
 async function authorized(instance, publishing, options, send) {
   let response = await send(await token(instance, publishing, options, false));

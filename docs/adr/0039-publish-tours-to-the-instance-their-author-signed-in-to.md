@@ -18,4 +18,4 @@ An agent publishes a [Tour](../../GLOSSARY.md) as it opens a pull request, so pu
 ## Consequences
 
 - An agent's first publish waits for its author to sign in themselves, in a terminal.
-- The tool takes a terminal to mean someone can answer, so where it can't tell, such as Git Bash's own window, authors choose the default with `--make-default`.
+- The tool takes a terminal to mean someone can answer, so where it sees none, authors choose the default with `--make-default`.

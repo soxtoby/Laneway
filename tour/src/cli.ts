@@ -193,7 +193,7 @@ async function reported(act: () => Promise<string>) {
 let publishing: Publishing = {
     say: line => console.error(line),
     command: `node "${process.argv[1]}"`,
-    // Only a terminal has someone to answer. An agent's commands have none, and nor does Git Bash's own window.
+    // Only a terminal has someone to answer; an agent's commands have none.
     ask: process.stdin.isTTY ? ask : undefined,
 }
 

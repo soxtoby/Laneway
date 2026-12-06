@@ -106,14 +106,14 @@ export async function publishTour(folder: string, to: string | undefined, publis
             headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
             body,
         }))
+    let answer = await response.json() as { url?: string; standing?: { state: string }; error?: string; problems?: string[] }
+    if (!response.ok || !answer.url)
+        throw new PublishError(answer.error ?? `The instance answered ${response.status}.`, answer.problems)
     if (options.makeDefault) {
         let signIns = readSignIns()
         signIns.default = instance
         writeSignIns(signIns)
     }
-    let answer = await response.json() as { url?: string; standing?: { state: string }; error?: string; problems?: string[] }
-    if (!response.ok || !answer.url)
-        throw new PublishError(answer.error ?? `The instance answered ${response.status}.`, answer.problems)
 
     record(folder, answer.url, publishing)
     return { url: answer.url, standing: answer.standing?.state ?? "checked" }
@@ -182,15 +182,19 @@ async function signInTo(instance: string, options: SignInOptions, publishing: Pu
 
     let app = { clientId: config.clientId, githubUrl: expected }
     let tokens = await deviceFlow(instance, app, publishing)
+    // The sign-in is kept before asking, so leaving the question unanswered doesn't lose it.
     let signIns = readSignIns()
     signIns.instances[instance] = { ...app, ...tokens }
+    writeSignIns(signIns)
     let current = signIns.default
     let question = current ? `Publish tours to ${instance} from now on, instead of ${current}?` : `Publish tours to ${instance} from now on?`
     let chosen = options.makeDefault || (choosing && current != instance && (publishing.ask ? await publishing.ask(question, !current) : !current))
-    if (chosen)
+    if (chosen) {
+        signIns = readSignIns()
         signIns.default = instance
-    writeSignIns(signIns)
-    return { access: tokens.access, publishesTo: signIns.default }
+        writeSignIns(signIns)
+    }
+    return { access: tokens.access, publishesTo: chosen ? instance : current }
 }
 
 // A request made with the instance's kept token, renewed once if it has lapsed or the instance turns it away, and

@@ -58,7 +58,7 @@ node <skill folder>/laneway-tour.mjs sign-in https://<instance>
 
 It names the instance and gives a code to enter at GitHub. It keeps the token and the one that renews it in your user settings (`%LOCALAPPDATA%\laneway-tour` or `~/.config/laneway-tour`), so you don't sign in again for up to six months. An instance that signs in somewhere other than GitHub, such as a GitHub Enterprise Server, needs `--github <its address>`.
 
-Signing in asks whether to make the instance your default, suggesting yes for your first; `--make-default` does without asking. Where there's no terminal to ask in, such as Git Bash's own window, only the first becomes your default unless you pass `--make-default`.
+Signing in asks whether to make the instance your default, suggesting yes for your first; `--make-default` does without asking. Where the tool sees no terminal to ask in, only the first becomes your default unless you pass `--make-default`.
 
 From then on, `laneway-tour publish <tour folder>` publishes to your default instance; `--to <instance>` names another. It prints the tour's address, which goes in its pull request, and adds the address to `published.json` in the tour's folder. In a terminal, publishing to an instance you haven't signed in to, or whose sign-in has lapsed, signs in first; where no one can answer, as when an agent publishes, it says what to run instead. A tour whose patches don't match its commits on GitHub is refused. One whose commits GitHub doesn't have yet is published as not checked, and checked again as it's read.
 
