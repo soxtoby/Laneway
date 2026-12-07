@@ -71,10 +71,18 @@ export interface FakeGitHubOptions {
     port?: number
 }
 
+/** A device flow's sign-in: who enters its code, and whether they have. */
+interface DeviceSignIn {
+    login: string
+    entered: boolean
+}
+
+/** The code every device flow gives, the one GitHub's own documentation shows. */
+let userCode = "WDJB-MJHT"
+
 export function fakeGitHub(options: FakeGitHubOptions) {
     let codes = new Map<string, { login: string; challenge?: string }>()
-    /** Each device flow's code, who enters it, and whether they have. */
-    let devices = new Map<string, { login: string; entered: boolean }>()
+    let devices = new Map<string, DeviceSignIn>()
     let holding = false
     let renewals = new Map<string, string>()
     let requests: string[] = []
@@ -138,8 +146,17 @@ export function fakeGitHub(options: FakeGitHubOptions) {
             if (path == "/login/device/code" && request.method == "POST") {
                 let device = `device-${++serial}`
                 devices.set(device, { login: options.deviceSignInAs ?? options.signInAs, entered: !holding })
-                return json({ device_code: device, user_code: "WDJB-MJHT", verification_uri: `${server.url}login/device`, expires_in: 900, interval: 0 })
+                // A code waiting to be entered is asked after each second, as GitHub asks every five, rather than without pause.
+                return json({
+                    device_code: device,
+                    user_code: userCode,
+                    verification_uri: `${server.url}login/device`,
+                    expires_in: 900,
+                    interval: holding ? 1 : 0,
+                })
             }
+            if (path == "/login/device")
+                return devicePage(request, devices, options.deviceSignInAs ?? options.signInAs)
             if (path == "/login/oauth/access_token" && request.method == "POST") {
                 let text = await request.text()
                 let body = (request.headers.get("content-type") ?? "").includes("json")
@@ -150,7 +167,10 @@ export function fakeGitHub(options: FakeGitHubOptions) {
                 requests.push(`grant ${body.grant_type ?? "code"}`)
                 if (body.grant_type == "urn:ietf:params:oauth:grant-type:device_code") {
                     let device = devices.get(body.device_code ?? "")
-                    return device && !device.entered ? json({ error: "authorization_pending" }) : tokenFor(device?.login, true)
+                    // A code it doesn't know, such as one it gave before it restarted, is as good as expired.
+                    if (!device)
+                        return json({ error: "expired_token" })
+                    return device.entered ? tokenFor(device.login, true) : json({ error: "authorization_pending" })
                 }
                 if (body.grant_type == "refresh_token") {
                     let login = renewals.get(body.refresh_token ?? "")
@@ -300,17 +320,62 @@ export function fakeGitHub(options: FakeGitHubOptions) {
         url: server.url.origin,
         requests,
         failing,
-        /** Leaves each device flow's code from now on waiting for `enterCodes`, as GitHub waits for its user to enter it. */
+        /** Leaves each device flow's code from now on waiting to be entered at its page, as GitHub waits for its user. */
         holdCodes() {
             holding = true
         },
-        /** Enters each device flow's code waiting, as its user would at GitHub. */
-        enterCodes() {
-            for (let device of devices.values())
-                device.entered = true
-        },
         stop: () => server.stop(true),
     }
+}
+
+/**
+ * GitHub's page for entering a device flow's code, saying it isn't GitHub. Every device flow has the same code, so
+ * entering it signs each one waiting in.
+ */
+async function devicePage(request: Request, devices: Map<string, DeviceSignIn>, loginName: string) {
+    let entered = request.method == "POST" ? String((await request.formData()).get("code") ?? "") : undefined
+    let waiting = [...devices.values()].filter(device => !device.entered)
+    let signedIn = entered?.toUpperCase().replace(/[^A-Z0-9]/g, "") == userCode.replace("-", "") && waiting.length > 0
+    if (signedIn) {
+        waiting.forEach(device => {
+            device.entered = true
+        })
+    }
+
+    let user = escaped(loginName)
+    let problem = entered == undefined
+        ? ""
+        : `<p class="problem">No sign-in is waiting for ${escaped(entered)}. A code lasts 15 minutes, and restarting the stand-in forgets it: `
+            + `run the tour tool again for another.</p>`
+    let form = `<form method="post">
+<label>Code from the tour tool <input name="code" autocomplete="off" autofocus placeholder="XXXX-XXXX"></label>
+<button>Sign in as ${user}</button>
+</form>`
+    return standInPage(signedIn ? `<p>Signed in as <b>${user}</b>. If the tour tool is waiting, it carries on; if it ended, run it again.</p>` : problem + form)
+}
+
+function standInPage(body: string) {
+    return new Response(
+        `<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stand-in for GitHub</title>
+<style>
+:root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+body { max-width: 34rem; margin: 3rem auto; padding: 0 1rem; }
+.problem { color: #c62828; }
+input, button { font: inherit; margin: 0.25rem 0.5rem 0.25rem 0; }
+</style>
+<h1>Stand-in for GitHub</h1>
+<p>This isn't GitHub. It's a stand-in running on this machine, so tour-web can be tried without a GitHub App, and nothing entered here leaves it.</p>
+${body}`,
+        { headers: { "content-type": "text/html; charset=utf-8" } },
+    )
+}
+
+function escaped(text: string) {
+    return text.replace(/[&<>"]/g, char => `&#${char.charCodeAt(0)};`)
 }
 
 function permissionsOf(repository: FakeRepository, login: string) {

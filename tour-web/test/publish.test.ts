@@ -66,7 +66,7 @@ test(
 
         let begun = await publish()
         let waiting = await publish()
-        instance.github.enterCodes()
+        await enterCode(instance.github.url)
         let published = await publish()
 
         expect([begun.code, begun.stdout, begun.stderr]).toEqual([1, "", `${enter}, then run this again.\n`])
@@ -89,7 +89,7 @@ test("publish with a lapsed sign-in, where no one can answer, gives a code at th
     instance.github.holdCodes()
 
     let begun = await run("publish", folder, "--to", instance.url)
-    instance.github.enterCodes()
+    await enterCode(instance.github.url)
     let published = await run("publish", folder, "--to", instance.url)
 
     expect([begun.code, begun.stderr]).toEqual([
@@ -208,6 +208,20 @@ test("publish to an instance not signed in to, in a terminal, signs in before se
     )
 }, 60000)
 
+test("publish to an instance not signed in to, in a terminal, waits for GitHub's code to be entered", async () => {
+    let instance = await startInstance()
+    instance.github.holdCodes()
+    let sut = terminal(false)
+
+    let publishing = publishTour(folder, instance.url, sut.publishing, { githubUrl: instance.github.url })
+    await until(() => instance.github.requests.includes("grant urn:ietf:params:oauth:grant-type:device_code"))
+    await enterCode(instance.github.url)
+    let result = await publishing
+
+    expect(result.url.startsWith(`${instance.url}/t/`)).toBe(true)
+    expect(instance.github.requests.filter(request => request.startsWith("grant "))).toHaveLength(2)
+}, 60000)
+
 test("publish with a lapsed sign-in, in a terminal, signs in again at the same GitHub, without asking about the default", async () => {
     let first = await startInstance()
     let other = await startInstance()
@@ -322,6 +336,16 @@ function terminal(...answers: boolean[]) {
         },
     }
     return { publishing, said, asked }
+}
+
+/** Enters GitHub's code at the stand-in's page for it, as an author would at GitHub's. */
+async function enterCode(github: string) {
+    await fetch(`${github}/login/device`, { method: "POST", body: new URLSearchParams({ code: "WDJB-MJHT" }) })
+}
+
+async function until(condition: () => boolean) {
+    while (!condition())
+        await Bun.sleep(10)
 }
 
 /** Lets an instance's sign-in lapse, past renewing. */

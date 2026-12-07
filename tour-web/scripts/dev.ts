@@ -4,7 +4,8 @@
 //       [--sign-in-as <author|reader|stranger>] [--publish-as <author|reader|stranger>] [--fresh]
 // Without a repository, it serves the recipe box the tour tests use, a stack of three pull requests, with a tour of it.
 // A repository given is served as the GitHub repository its origin names, unless --owner and --name say otherwise, and
-// the tour tool publishes tours of it there with the command this prints.
+// the tour tool publishes tours of it there with the command this prints, signing in with a code entered at the
+// stand-in's own page, which says it isn't GitHub.
 // The repository counts as private, with the App installed: "author" can write to it, "reader" can read it, and
 // "stranger" can't. Readers sign in as --sign-in-as (reader by default), and tours are published as --publish-as
 // (author by default). Its pull requests are open at the heads its `refs/pr/<number>` refs name, if any. Its front page
@@ -99,6 +100,7 @@ let github = fakeGitHub({
     deviceSignInAs: publisher.login,
     port: port + 1,
 })
+github.holdCodes()
 
 // The same keys every time, so a session and the tours stored outlast a restart.
 let keysFile = join(state, "keys.json")
@@ -187,7 +189,10 @@ let published = await keepPublished()
 console.log(`tour-web at ${server.url}, signing readers in as ${signInAs}, with GitHub stood in for at ${github.url}, holding ${owner}/${name}`)
 for (let { title, id } of published)
     console.log(`  ${title}: ${publicUrl}/t/${id}`)
-console.log(`Publish a tour of ${owner}/${name} there, answering no if asked to make it your default, and again if it ends with a code to enter:`)
+console.log(
+    `Publish a tour of ${owner}/${name} there, entering the code it gives at ${github.url}/login/device, and answering no if asked to make it your default.`,
+)
+console.log("Where it ends with the code, as when an agent runs it, publish again once it's entered:")
 console.log(`  node skills/laneway-tour/laneway-tour.mjs publish <tour folder> --to ${publicUrl} --github ${github.url}`)
 console.log(`Editing the pages reloads them, and editing the server restarts it. Kept in ${state}; --fresh starts over.`)
 
