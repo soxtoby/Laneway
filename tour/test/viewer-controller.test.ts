@@ -185,27 +185,49 @@ describe("layoutPanes", () => {
 describe("markdownReader", () => {
     let host = { screen: async (image: string) => image, openLink: () => {} }
     let file = (changes: object) => ({ ...sampleTour().files["21:src/orders.ts"]!, path: "README.md", ...changes })
+    let view = { file: "21:README.md" }
     let page = {} as Parameters<NonNullable<ReturnType<typeof markdownReader>>["readMarkdown"]>[0]
     let signal = new AbortController().signal
 
     test("on a changed document, reads its versions from its host, leaving out the side an added one hasn't", async () => {
         let read: string[] = []
-        let reader = markdownReader({
-            ...host,
-            readContext: async shown => {
-                read.push(shown.path)
-                return { oldFile: { name: shown.path, contents: "" }, newFile: { name: shown.path, contents: "# Recipes" } }
+        let reader = markdownReader(
+            {
+                ...host,
+                readContext: async shown => {
+                    read.push(shown.path)
+                    return { oldFile: { name: shown.path, contents: "" }, newFile: { name: shown.path, contents: "# Recipes" } }
+                },
             },
-        }, file({ status: "added" }))
+            file({ status: "added" }),
+            view,
+        )
 
         expect(await reader!.readMarkdown(page, signal)).toEqual({ new: "# Recipes" })
         expect(read).toEqual(["README.md"])
     })
 
+    test("on a changed document its view shows whole, as the overview's are, rebuilds both versions from the view", async () => {
+        let whole = {
+            ...view,
+            focus: {
+                patch: "diff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -1,2 +1,2 @@\n # Recipes\n-Bread\n+Bread and cake\n",
+                lead: { hidden: 0, changed: 0 },
+                gaps: [],
+                lines: [1, 2],
+                deleted: [2],
+            },
+        }
+
+        let reader = markdownReader(host, file({ status: "modified" }), whole)
+
+        expect(await reader!.readMarkdown(page, signal)).toEqual({ old: "# Recipes\nBread\n", new: "# Recipes\nBread and cake\n" })
+    })
+
     test("on an unchanged document, renders the text the tour holds, and on a changed one no host can read, nothing", async () => {
-        let unchanged = markdownReader(host, file({ status: "unchanged", pr: undefined, contents: "# Recipes" }))
+        let unchanged = markdownReader(host, file({ status: "unchanged", pr: undefined, contents: "# Recipes" }), view)
 
         expect(await unchanged!.readMarkdown(page, signal)).toEqual({ old: "# Recipes", new: "# Recipes" })
-        expect(markdownReader(host, file({ status: "modified" }))).toBeUndefined()
+        expect(markdownReader(host, file({ status: "modified" }), view)).toBeUndefined()
     })
 })

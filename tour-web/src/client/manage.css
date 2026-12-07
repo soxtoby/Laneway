@@ -203,6 +203,17 @@ p {
         font: var(--font-size-sm) / 1.6 var(--font-family-mono);
         user-select: all;
     }
+
+    /* A prompt for an agent is prose, so it wraps. */
+    &[data-prompt] code {
+        max-width: 640px;
+        white-space: normal;
+    }
+}
+
+.manage-prompt-label {
+    color: var(--text-color-placeholder);
+    font-size: var(--font-size-sm);
 }
 
 .manage .icon-button {

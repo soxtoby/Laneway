@@ -14,6 +14,7 @@ import { type MouseEvent, type RefObject, useEffect, useMemo, useRef } from "rea
 import { Button as AriaButton } from "react-aria-components"
 import { type StackKey, stackLabel, type TourExcerpt, type TourFile } from "../format"
 import { patchLines } from "../patch"
+import { Prose } from "./prose"
 import { scrollTopOf, useTour, useTourValue } from "./tour-context"
 import { type Card, definitions, displayPath, prIndex } from "./tour-data"
 import { markdownReader } from "./tour-diffs"
@@ -23,9 +24,9 @@ type Mode = "focus" | "full"
 /**
  * A file on a page, laid out as a diff column lays out a file: its path and change with its tools beside them, what it
  * does now, a diff column's diff controls, and its diff, focused on the lines that matter or whole, a changed picture's
- * versions, or a Markdown document rendered. A file on the code map folds to its heading and what changed, and unfolds
- * again, from anywhere on its heading but its controls, which stays put either way. Its node on the code map is marked
- * while the pointer is over it.
+ * versions, or a Markdown document rendered. Its heading stays in view while its diff scrolls. A file on the code map
+ * folds to its path with what changed beside it, without its tools, and unfolds again, from anywhere on its heading but
+ * its controls. Its node on the code map is marked while the pointer is over it.
  */
 export function FileCard({ card }: { card: Card }) {
     let scope = useTour()
@@ -51,14 +52,15 @@ export function FileCard({ card }: { card: Card }) {
     // versions can be read; neither has lines to focus on.
     let { readImage } = scope.host
     let image = isImagePath(file.path)
-    let reader = useMemo(() => isMarkdownPath(file.path) ? markdownReader(scope.host, file) : undefined, [scope.host, file])
+    let reader = useMemo(() => isMarkdownPath(file.path) ? markdownReader(scope.host, file, view) : undefined, [scope.host, file, view])
     let rendered = !!reader && (markdownView ?? preferredMarkdownView()) == "rendered"
     let page = filePage(card)
     let state: DiffState = { path: file.path, page, loading: false, showWhitespace, imageMode, markdownView }
     let toggle = () => controller.setCard(card.id, { collapsed: !collapsed })
-    // The heading's room around its controls folds the file too.
+    // The heading's room around its controls folds the file too, as does a folded file's note, but for its links.
     let headingClicked = (event: MouseEvent) => {
-        if (card.node && event.target instanceof Element && (event.target == event.currentTarget || event.target.classList.contains("tour-spacer")))
+        let target = event.target instanceof Element ? event.target : undefined
+        if (card.node && target && (target == event.currentTarget || (target.closest(".tour-spacer, .tour-file-note") && !target.closest("a"))))
             toggle()
     }
     return (
@@ -88,8 +90,17 @@ export function FileCard({ card }: { card: Card }) {
                             <FileHeading file={file} />
                         </div>
                     )}
-                <FileTools file={file} line={focus?.lines[0] ?? file.hunkLines[0] ?? 1} />
-                <span className="tour-spacer" />
+                {collapsed
+                    ? card.summary && (
+                        // Folded, a file shows what changed beside its path, as far as it fits, and no tools.
+                        <Hint text={card.summary}>
+                            <span className="tour-file-note">
+                                <Prose text={card.summary} inline />
+                            </span>
+                        </Hint>
+                    )
+                    : <FileTools file={file} line={focus?.lines[0] ?? file.hunkLines[0] ?? 1} />}
+                {!(collapsed && card.summary) && <span className="tour-spacer" />}
                 {!collapsed && !(image && readImage) && !rendered && (
                     <SegmentedControl
                         aria-label="Lines shown"
@@ -105,9 +116,9 @@ export function FileCard({ card }: { card: Card }) {
                     </SegmentedControl>
                 )}
             </div>
-            {card.summary && <div className="tour-file-desc">{card.summary}</div>}
             {!collapsed && (
                 <>
+                    {card.summary && <Prose className="tour-file-desc" text={card.summary} />}
                     {/* A picture its host can't read has nothing to compare, so no controls. */}
                     {!(image && !readImage) && (
                         <div className="tour-file-subbar">

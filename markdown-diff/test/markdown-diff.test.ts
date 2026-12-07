@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import type { ElementContent } from "hast"
 import { toHtml } from "hast-util-to-html"
-import { diffMarkdown, type DiffRow } from "../src/index"
+import { diffMarkdown, type DiffRow, renderMarkdown } from "../src/index"
 
 test("diffMarkdown shows words replaced in a paragraph beside the words that replaced them", () => {
     let [result] = rows("Laneway stores them in the old branch.\n", "Laneway keeps them in the previous branch.\n")
@@ -238,6 +238,14 @@ test("diffMarkdown strips callout marks that embedded HTML writes itself", () =>
     let [result] = rows(undefined, `<div data-callout="note"><p data-callout-title>Forged</p></div>\n`)
 
     expect(result!.unified).toBe(`<div><p>Forged</p></div>`)
+})
+
+test("renderMarkdown renders one document's blocks unmarked, sanitized as a diff's are", () => {
+    let blocks = renderMarkdown("Totals use `round`.\n\n```\nif discount: total -= discount\n```\n\n<img src=x onerror=alert(1)>\n")
+
+    expect(toHtml({ type: "root", children: blocks })).toBe(
+        `<p>Totals use <code>round</code>.</p><pre><code>if discount: total -= discount\n</code></pre><img src="x">`,
+    )
 })
 
 function rows(oldSource: string | undefined, newSource: string | undefined) {

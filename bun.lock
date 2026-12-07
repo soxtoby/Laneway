@@ -117,8 +117,10 @@
       "name": "@laneway/tour",
       "dependencies": {
         "@laneway/diff-view": "workspace:*",
+        "@laneway/markdown-diff": "workspace:*",
         "@laneway/shared": "workspace:*",
         "@laneway/ui": "workspace:*",
+        "hast-util-to-jsx-runtime": "^2.3.7",
         "react": "^19.3.1",
         "react-aria-components": "1.22.1",
         "react-dom": "^19.3.1",
@@ -126,6 +128,7 @@
       },
       "devDependencies": {
         "@pierre/diffs": "^1.6.2",
+        "@types/hast": "^3.0.5",
         "@types/react": "^19.3.0",
         "@types/react-dom": "^19.3.0",
       },

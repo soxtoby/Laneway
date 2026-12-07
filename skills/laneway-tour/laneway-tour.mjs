@@ -6409,7 +6409,7 @@ var stop = strictObject({
   title: text,
   tier,
   pr: entry.nullish().meta({ description: "The stack entry it covers, by number, or by head for one without a pull request" }),
-  why: text.meta({ description: "Why this part exists and what changed in behaviour, behaviour first" }),
+  why: text.meta({ description: "Why this part exists and what changed in behaviour, behaviour first, then its logic as pseudo-code where it helps" }),
   points: array(text).optional().meta({ description: "What changed in behaviour, a point each" }),
   ui: text.optional().meta({ description: "What to look for in the app" }),
   screens: array(id).optional(),
@@ -6455,7 +6455,7 @@ var document = strictObject({
   title: text,
   path,
   pr: entry.nullish().meta({ description: "The stack entry that adds or changes it, by number, or by head for one without a pull request" }),
-  label: text.optional().meta({ description: "Its link's text, such as an ADR's number" })
+  label: text.optional().meta({ description: "What it is, beside its title, such as an ADR's number" })
 });
 var otherFile = strictObject({
   path,
@@ -6487,7 +6487,7 @@ var TourSource = strictObject({
   }),
   stack: array(pullRequest).min(1).meta({ description: "The pull requests, or branches without one, from the one on the base up" }),
   overview,
-  documents: array(document).optional().meta({ description: "Documents shown whole on the overview, such as a decision record" }),
+  documents: array(document).optional().meta({ description: "Documents whose diffs show rendered on the overview, such as a decision record" }),
   lanes: array(lane).min(1).meta({ description: "The code map's lanes, top to bottom, such as Pages, Components, API routes" }),
   seam: seam.optional(),
   nodes: array(node2).min(1).meta({ description: "The code map's files" }),
@@ -6495,7 +6495,10 @@ var TourSource = strictObject({
   stops: array(stop).min(1),
   otherFiles: array(otherFile).optional().meta({ description: "Changed files outside the code map, shown under All files" }),
   screens: array(screen).optional()
-}).meta({ title: "Laneway tour source" });
+}).meta({
+  title: "Laneway tour source",
+  description: "Its overview's goal, and its whys, points, ui, summaries, notes, and decisions, are GitHub Flavored Markdown"
+});
 var sha = string2().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 var commit = strictObject({ ref, sha });
 var stat = strictObject({ added: int().nonnegative(), removed: int().nonnegative() });

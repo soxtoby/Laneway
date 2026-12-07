@@ -90,20 +90,25 @@ export function stopCards(tour: Tour, stop: Tour["stops"][number]): Card[] {
     })
 }
 
+/** The documents, each as its whole diff, which the overview shows under their titles. */
+export function documentCards(tour: Tour, summary?: (document: Tour["documents"][number]) => string): Card[] {
+    return tour.documents.map((document, index): Card => ({
+        id: `document-${index}`,
+        view: document.view,
+        file: tour.files[document.file]!,
+        ...summary ? { summary: summary(document) } : {},
+        collapsed: false,
+        mode: "focus",
+    }))
+}
+
 /** Every file: the code map's in its flow, then the documents, then the other files. */
 export function allFileCards(tour: Tour): Card[] {
     let nodes = [...tour.nodes].sort(byFlow(tour)).map((node): Card => {
         let file = tour.files[node.view.file]!
         return { id: `file-${node.id}`, view: node.view, file, summary: node.summary, node: node.id, collapsed: false, mode: file.patch ? "full" : "focus" }
     })
-    let documents = tour.documents.map((document, index): Card => ({
-        id: `document-${index}`,
-        view: document.view,
-        file: tour.files[document.file]!,
-        summary: `${document.title}, also shown on the overview.`,
-        collapsed: false,
-        mode: "focus",
-    }))
+    let documents = documentCards(tour, document => `${document.title}, also shown on the overview.`)
     let others = tour.otherFiles.map((other, index): Card => ({
         id: `other-${index}`,
         view: other.view,

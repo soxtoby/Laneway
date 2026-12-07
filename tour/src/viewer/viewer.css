@@ -372,9 +372,10 @@
     }
 }
 
+/* The pages start below the button that collapses them. */
 .tour-nav {
     overflow-y: auto;
-    padding: 14px 12px 40px;
+    padding: 40px 12px;
 
     h3 {
         margin: 14px 8px 6px;
@@ -440,12 +441,13 @@
     }
 }
 
-/* Room below the last file, so it can scroll up to where the map marks it as read. Its text can be selected, even in a
-   host that otherwise turns selection off. */
+/* Its text can be selected, even in a host that otherwise turns selection off. */
 .tour-main {
+    --tour-back-bar-height: 53px;
+
     overflow-y: auto;
     user-select: text;
-    padding: 22px 26px calc(100vh - 180px);
+    padding: 22px 26px;
     min-width: 0;
 }
 
@@ -467,6 +469,7 @@
     }
 }
 
+/* The way back stays flush with the top of the page's column, past its padding, as file headings stay under it. */
 .tour-back-bar {
     position: sticky;
     top: -22px;
@@ -474,6 +477,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
+    box-sizing: border-box;
+    height: var(--tour-back-bar-height);
     margin: -22px -26px 16px;
     /* Clear of the page's maximize button. */
     padding: 10px 48px 10px 26px;
@@ -545,6 +550,47 @@
 .tour-narrative {
     margin-left: 38px;
     max-width: 900px;
+}
+
+/* What the tour's author wrote, as Markdown: compact, with its code in the diffs' typeface. */
+.tour-prose {
+    > :first-child {
+        margin-top: 0;
+    }
+
+    > :last-child {
+        margin-bottom: 0;
+    }
+
+    :is(p, ul, ol, pre, blockquote) {
+        margin: 0 0 8px;
+    }
+
+    :is(ul, ol) {
+        padding-left: 20px;
+    }
+
+    code {
+        padding: 1px 4px;
+        border-radius: 4px;
+        background: var(--gray-100);
+        font-size: 0.9em;
+    }
+
+    pre {
+        overflow-x: auto;
+        padding: 8px 12px;
+        border: 1px solid var(--border-color);
+        border-radius: 6px;
+        background: var(--gray-100);
+        font: 400 12.5px / 1.5 var(--font-family-mono);
+
+        code {
+            padding: 0;
+            background: none;
+            font-size: inherit;
+        }
+    }
 }
 
 .tour-goal {
@@ -623,34 +669,6 @@
     background: var(--gray-50);
 }
 
-.tour-doc {
-    max-width: 860px;
-    padding: 6px 20px 10px;
-    border: 1px solid var(--border-color);
-    border-radius: 10px;
-    background: var(--gray-50);
-}
-
-/* A document reads compactly: its title, then its sections in small capitals. */
-.tour-doc .markdown-cell {
-    h1 {
-        margin: 14px 0 6px;
-        padding-bottom: 0;
-        border-bottom: none;
-        font-size: 17px;
-    }
-
-    h2 {
-        margin: 16px 0 4px;
-        padding-bottom: 0;
-        border-bottom: none;
-        font-size: 13px;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        color: var(--text-color-placeholder);
-    }
-}
-
 .tour-decisions {
     list-style: none;
     display: grid;
@@ -673,11 +691,11 @@
     margin-top: 4px;
     font-size: 13px;
     color: var(--text-color-placeholder);
+}
 
-    span {
-        font-weight: 650;
-        color: var(--tour-look);
-    }
+.tour-tradeoff-label {
+    font-weight: 650;
+    color: var(--tour-look);
 }
 
 .tour-inferred {
@@ -689,21 +707,31 @@
     color: var(--text-color-placeholder);
 }
 
+/* A decision's step, which it goes to, outlined as a button and filled under the pointer. */
 .tour-step-link.react-aria-Button {
     height: auto;
     margin-right: 4px;
-    padding: 1px 7px;
-    border-radius: 4px;
+    padding: 0 8px;
+    border: 1px solid var(--tour-look);
+    border-radius: 999px;
     background: var(--tour-look-background);
     color: var(--tour-look);
     font-size: 11.5px;
     font-weight: 650;
+    cursor: pointer;
+
+    &[data-hovered],
+    &[data-pressed] {
+        background: var(--tour-look);
+        color: var(--tour-tier-ink);
+    }
 }
 
-/* A file: its heading, what it does now, its tools, and its diff. */
+/* A file: its heading, what it does now, its tools, and its diff. It clips its corners without scrolling, so its
+   heading can stay in view while its diff scrolls past. */
 .tour-file {
     margin-bottom: 14px;
-    overflow: hidden;
+    overflow: clip;
     border: 1px solid var(--border-color);
     border-radius: 10px;
     background: var(--gray-50);
@@ -728,18 +756,26 @@
     }
 }
 
-/* A file's heading, the same folded or not: its path, tools, and lines-shown switch, which moves under them whole where
-   they leave it no room. */
+/* A file's heading: its path, tools, and lines-shown switch, which moves under them whole where they leave it no room;
+   folded, its path and what changed. It stays flush with the top of the page's column, past its padding, while its
+   diff scrolls, below the way back when that shows, and clear of the column's maximize button on the right. */
 .tour-file-head {
+    position: sticky;
+    top: -22px;
+    z-index: 4;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
     min-height: 44px;
     box-sizing: border-box;
-    padding: 6px 12px 6px 6px;
+    padding: 6px 20px 6px 6px;
     border-bottom: 1px solid var(--border-color);
     background: var(--gray-100);
+
+    .tour-main:has(> .tour-back-bar) & {
+        top: calc(var(--tour-back-bar-height) - 22px);
+    }
 
     .segmented-control {
         flex: none;
@@ -749,6 +785,22 @@
 
     .collapsed & {
         border-bottom: none;
+    }
+}
+
+/* What a folded file changed, beside its path, as far as it fits on the line. */
+.tour-file-note {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+    color: var(--text-color-placeholder);
+    cursor: pointer;
+
+    * {
+        display: inline;
     }
 }
 
@@ -900,11 +952,6 @@
     background: var(--gray-50);
     font-size: 14.5px;
     line-height: 1.55;
-
-    .collapsed & {
-        border-top: 1px solid var(--border-color);
-        border-bottom: none;
-    }
 }
 
 .tour-file-subbar {

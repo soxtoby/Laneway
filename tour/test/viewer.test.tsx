@@ -121,19 +121,100 @@ describe("TourViewer", () => {
         await view.unmount()
     })
 
-    test("unfolds a folded file from its heading, and folds it again from there", async () => {
+    test("folds a file to its path and what changed, without its tools, and unfolds it from its heading", async () => {
         let controller = createTourController(sampleTour(), memoryPreferences(), () => {})
         let view = await renderReact(<TourViewer controller={controller} host={{ screen: async image => image, openLink: () => {} }} />)
         await view.act(() => controller.goPage(1))
         let card = () => view.container.querySelector<HTMLElement>("#file-labels")!
 
+        expect(card().querySelector(".tour-file-head .tour-file-note")?.textContent).toBe("Shows the total.")
+        expect(card().querySelector(".tour-file-tools") == null).toBe(true)
+
         await view.act(() => press(button(card(), "Expand src/labels.ts")))
         expect(card().classList.contains("collapsed")).toBe(false)
         expect(card().querySelector(".pierre-diff") != null).toBe(true)
+        expect(card().querySelector(".tour-file-tools") != null).toBe(true)
+        expect(card().querySelector(".tour-file-desc")?.textContent).toBe("Shows the total.")
 
         await view.act(() => press(button(card(), "Collapse src/labels.ts")))
         expect(card().classList.contains("collapsed")).toBe(true)
         expect(card().querySelector(".segmented-control") == null).toBe(true)
+        await view.unmount()
+    })
+
+    test("renders a step's why and points as Markdown", async () => {
+        let tour = sampleTour()
+        tour.stops[0]!.why = "Totals use `round`:\n\n```\nif items: total = round(sum(items))\n```"
+        tour.stops[0]!.points = ["Rounds **once**"]
+        let controller = createTourController(tour, memoryPreferences(), () => {})
+        let view = await renderReact(<TourViewer controller={controller} host={{ screen: async image => image, openLink: () => {} }} />)
+        await view.act(() => controller.goPage(1))
+        let why = () => view.container.querySelector(".tour-why")!
+        for (let attempt = 0; attempt < 100 && !why().querySelector("pre"); attempt++)
+            await view.act(() => new Promise(resolve => setTimeout(resolve, 10)))
+
+        expect(why().querySelector("code")?.textContent).toBe("round")
+        expect(why().querySelector("pre")?.textContent).toBe("if items: total = round(sum(items))\n")
+        expect(view.container.querySelector(".tour-points strong")?.textContent).toBe("once")
+        await view.unmount()
+    })
+
+    test("shows the stack on the overview only for more than one entry, and a lone entry's note", async () => {
+        let tour = sampleTour()
+        tour.stack = [{ ...tour.stack[0]!, note: "Behind main" }]
+        let view = await renderReact(
+            <TourViewer controller={createTourController(tour, memoryPreferences(), () => {})} host={{ screen: async image => image, openLink: () => {} }} />,
+        )
+
+        let facts = view.container.querySelector(".tour-facts")?.textContent
+
+        expect(facts?.includes("Stack")).toBe(false)
+        expect(facts).toContain("Note⚠ Behind main")
+        await view.unmount()
+    })
+
+    test("shows each document on the overview as its diff, rendered", async () => {
+        let tour = sampleTour()
+        let patch = "diff --git a/docs/rounding.md b/docs/rounding.md\n--- a/docs/rounding.md\n+++ b/docs/rounding.md\n@@ -1,2 +1,2 @@\n # Rounding\n"
+            + "-Round at the end.\n+Round totals at the end.\n"
+        tour.files["21:docs/rounding.md"] = {
+            path: "docs/rounding.md",
+            pr: 21,
+            sha: tour.stack[0]!.head.sha,
+            status: "modified",
+            stat: { added: 1, removed: 1 },
+            patch,
+            hunkLines: [1, 2],
+        }
+        tour.documents = [{
+            title: "Round at the end",
+            label: "Decision 1",
+            file: "21:docs/rounding.md",
+            markdown: "# Rounding\nRound totals at the end.\n",
+            view: { file: "21:docs/rounding.md", focus: { patch, lead: { hidden: 0, changed: 0 }, gaps: [], lines: [1, 2], deleted: [2] } },
+        }]
+        let view = await renderReact(
+            <TourViewer controller={createTourController(tour, memoryPreferences(), () => {})} host={{ screen: async image => image, openLink: () => {} }} />,
+        )
+        let section = () => view.container.querySelector("section[aria-label='Round at the end']")!
+        for (let attempt = 0; attempt < 100 && !section().querySelector("ins"); attempt++)
+            await view.act(() => new Promise(resolve => setTimeout(resolve, 10)))
+
+        expect(section().querySelector(".tour-file")?.id).toBe("document-0")
+        expect(section().querySelector("ins")?.textContent?.trim()).toBe("totals")
+        await view.unmount()
+    })
+
+    test("names the full diff as what follows the last step, and offers nothing after it", async () => {
+        let controller = createTourController(sampleTour(), memoryPreferences(), () => {})
+        let view = await renderReact(<TourViewer controller={controller} host={{ screen: async image => image, openLink: () => {} }} />)
+        let pageNav = () => view.container.querySelector(".tour-page-nav")!
+        await view.act(() => controller.goPage(2))
+
+        await view.act(() => press(button(pageNav(), "All files (full diff) →")))
+
+        expect(controller.snapshot().page).toBe(3)
+        expect([...pageNav().querySelectorAll("button")].map(control => control.textContent)).toEqual(["← Previous"])
         await view.unmount()
     })
 

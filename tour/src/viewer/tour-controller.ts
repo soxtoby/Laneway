@@ -2,7 +2,7 @@ import type { ImageDiffMode } from "@laneway/diff-view/image-files"
 import type { MarkdownView } from "@laneway/diff-view/markdown-files"
 import type { DiffLayout } from "@laneway/shared"
 import type { Tour } from "../format"
-import { allFileCards, type Card, type Definition, definitions, type Page, pageShowing, shows, stopCards, tourPages } from "./tour-data"
+import { allFileCards, type Card, type Definition, definitions, documentCards, type Page, pageShowing, shows, stopCards, tourPages } from "./tour-data"
 
 // Where a reader is in a tour: the page, the way back to where they came from, the screens they've clicked through,
 // how each file shows, and what to bring into view. Views read its snapshot; it knows nothing of the page's elements,
@@ -141,7 +141,8 @@ export function createTourController(tour: Tour, preferences: Preferences, notif
     let pageCards = new Map<number, Card[]>()
     function cards(page: number) {
         let shown = pages[page]
-        let made = pageCards.get(page) ?? (shown?.kind == "stop" ? stopCards(tour, shown.stop) : shown?.kind == "all" ? allFileCards(tour) : [])
+        let made = pageCards.get(page)
+            ?? (shown?.kind == "stop" ? stopCards(tour, shown.stop) : shown?.kind == "all" ? allFileCards(tour) : documentCards(tour))
         pageCards.set(page, made)
         return made
     }

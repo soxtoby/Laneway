@@ -236,11 +236,14 @@ function AuthorSteps({ management }: { management: Management }) {
             <li>
                 <h3>Ask your agent for a tour, and to publish it here</h3>
                 <p>
-                    Ask as your agent opens a pull request, or later, giving it this address, and say whether to publish here from now on. It puts the tour's
+                    Name this instance in your prompt, as these do, and say whether to publish here from now on. Your agent publishes the tour and puts its
                     address in the pull request's description.
                     {management.github != "https://github.com" && ` This instance signs in at ${management.github}: say so when your agent asks.`}
                 </p>
-                <Command text={management.origin} />
+                <p className="manage-prompt-label">As your agent opens a pull request:</p>
+                <Command prompt text={`Open a pull request for this branch, then write a Laneway tour of it and publish the tour to ${management.origin}`} />
+                <p className="manage-prompt-label">For a pull request that's open already:</p>
+                <Command prompt text={`Write a Laneway tour of pull request #<number> and publish it to ${management.origin}`} />
             </li>
             <li>
                 <h3>Enter GitHub's code yourself</h3>
@@ -253,14 +256,15 @@ function AuthorSteps({ management }: { management: Management }) {
     )
 }
 
-function Command({ text }: { text: string }) {
+/** A command to run, or with `prompt`, what to ask an agent, with a button that copies it. */
+function Command({ text, prompt = false }: { text: string; prompt?: boolean }) {
     let copy = () =>
         void navigator.clipboard.writeText(text).then(
             () => queue.add({ title: "Copied" }, { timeout: 2000 }),
-            () => queue.add({ title: "The command couldn't be copied" }, { timeout: 4000 }),
+            () => queue.add({ title: `The ${prompt ? "prompt" : "command"} couldn't be copied` }, { timeout: 4000 }),
         )
     return (
-        <div className="manage-command">
+        <div className="manage-command" data-prompt={prompt || undefined}>
             <code>{text}</code>
             <IconButton label="Copy" small onPress={copy}>
                 <CopyIcon />

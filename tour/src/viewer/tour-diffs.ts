@@ -1,8 +1,9 @@
 import type { DiffDisplay } from "@laneway/diff-view/diff-panel"
 import { rememberImageMode } from "@laneway/diff-view/image-files"
 import type { MarkdownReader } from "@laneway/diff-view/markdown-diff"
-import { rememberMarkdownView } from "@laneway/diff-view/markdown-files"
-import type { TourFile } from "../format"
+import { type MarkdownVersions, rememberMarkdownView } from "@laneway/diff-view/markdown-files"
+import type { TourFile, TourView } from "../format"
+import { parseRows, type Row } from "../patch"
 import type { TourHost } from "./tour-context"
 import type { TourController } from "./tour-controller"
 
@@ -32,14 +33,19 @@ export function createTourDiffs(controller: TourController): DiffDisplay {
 }
 
 /**
- * What a Markdown file renders from: an unchanged file's text, which the tour holds, or a changed file's versions, which
- * its host reads; none where its host can't. Its pictures, and those from the web, come from its host too.
+ * What a Markdown file renders from: an unchanged file's text, or a changed file's versions where its view shows it
+ * whole, as a document's does, which the tour holds; or else its versions, which its host reads; none where its host
+ * can't. Its pictures, and those from the web, come from its host too, and its links within the repository lead to
+ * their files' pages beside its own.
  */
-export function markdownReader(host: TourHost, file: TourFile): MarkdownReader | undefined {
+export function markdownReader(host: TourHost, file: TourFile, view: TourView): MarkdownReader | undefined {
     let { readContext } = host
     let unread = (what: string) => Promise.reject(new Error(`${what} can't be read here.`))
+    let whole = wholeVersions(file, view)
     let versions: MarkdownReader["readMarkdown"] | undefined = file.contents != undefined
         ? async () => ({ old: file.contents, new: file.contents })
+        : whole
+        ? async () => whole
         : readContext && file.pr != undefined
         ? async (_page, signal) => {
             let read = await readContext(file, signal)
@@ -55,5 +61,22 @@ export function markdownReader(host: TourHost, file: TourFile): MarkdownReader |
         readRemoteImage: url =>
             host.readRemoteImage ? host.readRemoteImage(url) : Promise.resolve({ ok: false, reason: "Pictures from the web don't show here." }),
         openLink: host.openLink,
+        resolveLink: href => {
+            let resolved = file.url ? URL.parse(href, file.url) : undefined
+            return resolved?.protocol == "https:" ? resolved.href : undefined
+        },
+    }
+}
+
+/** A changed file's versions, rebuilt from its view's rows where the view shows every line of both. */
+function wholeVersions(file: TourFile, view: TourView): MarkdownVersions | undefined {
+    let focus = view.focus
+    if (!focus || focus.lead.hidden || focus.lead.changed || focus.gaps.length)
+        return undefined
+    let rows = parseRows(focus.patch)
+    let text = (kept: Row[]) => kept.map(row => `${row.text}\n`).join("")
+    return {
+        ...file.status == "added" ? {} : { old: text(rows.filter(row => row.type != "add")) },
+        ...file.status == "deleted" ? {} : { new: text(rows.filter(row => row.type != "del")) },
     }
 }

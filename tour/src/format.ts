@@ -54,7 +54,7 @@ let stop = z.strictObject({
     title: text,
     tier,
     pr: entry.nullish().meta({ description: "The stack entry it covers, by number, or by head for one without a pull request" }),
-    why: text.meta({ description: "Why this part exists and what changed in behaviour, behaviour first" }),
+    why: text.meta({ description: "Why this part exists and what changed in behaviour, behaviour first, then its logic as pseudo-code where it helps" }),
     points: z.array(text).optional().meta({ description: "What changed in behaviour, a point each" }),
     ui: text.optional().meta({ description: "What to look for in the app" }),
     screens: z.array(id).optional(),
@@ -104,7 +104,7 @@ let document = z.strictObject({
     title: text,
     path,
     pr: entry.nullish().meta({ description: "The stack entry that adds or changes it, by number, or by head for one without a pull request" }),
-    label: text.optional().meta({ description: "Its link's text, such as an ADR's number" }),
+    label: text.optional().meta({ description: "What it is, beside its title, such as an ADR's number" }),
 })
 
 let otherFile = z.strictObject({
@@ -140,7 +140,7 @@ export let TourSource = z.strictObject({
     }),
     stack: z.array(pullRequest).min(1).meta({ description: "The pull requests, or branches without one, from the one on the base up" }),
     overview,
-    documents: z.array(document).optional().meta({ description: "Documents shown whole on the overview, such as a decision record" }),
+    documents: z.array(document).optional().meta({ description: "Documents whose diffs show rendered on the overview, such as a decision record" }),
     lanes: z.array(lane).min(1).meta({ description: "The code map's lanes, top to bottom, such as Pages, Components, API routes" }),
     seam: seam.optional(),
     nodes: z.array(node).min(1).meta({ description: "The code map's files" }),
@@ -148,7 +148,10 @@ export let TourSource = z.strictObject({
     stops: z.array(stop).min(1),
     otherFiles: z.array(otherFile).optional().meta({ description: "Changed files outside the code map, shown under All files" }),
     screens: z.array(screen).optional(),
-}).meta({ title: "Laneway tour source" })
+}).meta({
+    title: "Laneway tour source",
+    description: "Its overview's goal, and its whys, points, ui, summaries, notes, and decisions, are GitHub Flavored Markdown",
+})
 
 export type TourSource = z.infer<typeof TourSource>
 export type FocusEntry = z.infer<typeof focusEntry>

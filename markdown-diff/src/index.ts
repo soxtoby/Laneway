@@ -38,6 +38,11 @@ export function diffMarkdown(oldSource: string | undefined, newSource: string | 
     return { rows: rows.map(toDiffRow) }
 }
 
+/** One GitHub Flavored Markdown document as it renders, as hast: the blocks a diff shows, without marks of change. */
+export function renderMarkdown(source: string): ElementContent[] {
+    return parseMarkdown(source).flatMap(toHastContent)
+}
+
 function parse(source: string | undefined) {
     return source == undefined ? [] : parseMarkdown(source)
 }

@@ -126,6 +126,18 @@ describe("DiffLines", () => {
         expect(followed).toEqual(["total@10"])
     })
 
+    test("on links, underlines a name that starts an indented line without its indentation, whether or not whitespace shows", async () => {
+        for (let showWhitespace of [false, true]) {
+            let { shadow } = await draw({ showWhitespace, links: { linked: name => name == "return", follow: () => {} } })
+
+            let links = [...shadow.querySelectorAll<HTMLElement>("[data-link]")].map(link => link.textContent)
+
+            expect(links).toEqual(["return", "return"])
+            await unmount?.()
+            unmount = undefined
+        }
+    })
+
     test("on counted separators, says how many lines a gap hides, with nothing to show them", async () => {
         let { shadow } = await draw({ separators: "counted" })
 

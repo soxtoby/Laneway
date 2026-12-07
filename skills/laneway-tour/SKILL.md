@@ -36,17 +36,17 @@ Write the source as `tour-source.json` in `laneway-tours/<repository folder's na
     - **Core** (`core`): the main behaviour.
     - **Supporting** (`supporting`): tests, wiring, and configuration.
 
-    Each stop's key files show their diffs, focused on the lines a reviewer must read, with the rest behind "lines hidden". Its other files collapse to a name and a note. Each stop has a why; give it points and decisions where they help, as [Writing a tour](#writing-a-tour) says. List stops in the order to read them; the viewer groups them by tier.
+    Each stop's key files show their diffs, focused on their skeleton. Its other files collapse to a name and a note. Each stop has a why; give it points and decisions where they help, as [Writing a tour](#writing-a-tour) says. List stops in the order to read them; the viewer groups them by tier.
 
     Done when every changed node is in a stop.
 
-5. **Write the title and overview.** The title names the stack's outcome. The overview gives its goal (for a stack of unrelated changes, each one's), its merge risk, and its issue. Decision records the stack adds show whole on the overview, as `documents`.
+5. **Write the title and overview.** The title names the stack's outcome. The overview gives its goal (for a stack of unrelated changes, each one's), its merge risk, and its issue. List the decision records the stack adds or changes as `documents`; the overview shows each one's diff, rendered.
 
 6. **Capture the app** when the change shows in an app the user can run here, as [screens.md](screens.md) says. Leave screens out otherwise.
 
 7. **Check until clean**: `laneway-tour check <tour-source.json> --repo <repository>`. Each problem names where it is. Fix it and run again until it reports no problems.
 
-8. **Build and verify**: `laneway-tour build <tour-source.json> --repo <repository>` writes the tour to `tour-source.tour/`: `tour.json` and its screenshots. A note that it links to no web pages is fine for a repository not on GitHub. `laneway-tour verify <tour folder> --repo <repository>` checks the tour against its commits. Done when it says the tour matches its commits.
+8. **Build and verify**: `laneway-tour build <tour-source.json> --repo <repository>` writes the tour to `tour-source.tour/`: `tour.json` and its screenshots. A note that it links to no web pages is fine for a repository not on GitHub. `laneway-tour verify <tour folder> --repo <repository>` checks the tour against its commits. Done when it says the tour matches its commits, and each key file's `focus.lines` holds about 20 lines at most.
 
 9. **Hand it over.** Tell the user where the tour is, and that **Open tour…** in Laneway's Command Lens opens its `tour.json` in a column of its own.
 
@@ -59,12 +59,16 @@ Write the source as `tour-source.json` in `laneway-tours/<repository folder's na
 - **Decisions.** One for each choice in the change a reviewer might question, as the choice, its rationale, and its trade-off. Take the rationale from the pull request, its issue, a decision record, or the user. When none states it, give the rationale the repository shows and set `inferred`, which shows it as "Not stated in the PR"; when the repository shows none, leave the decision out.
 
     ```json
-    { "choice": "Delete oldHelper", "why": "Nothing in the repository calls it.", "tradeoff": "Code elsewhere that did breaks.", "inferred": true }
+    { "choice": "Delete `oldHelper`", "why": "Nothing in the repository calls it.", "tradeoff": "Code elsewhere that did breaks.", "inferred": true }
     ```
 
 - **Merge risk.** `Low`, `Medium`, or `High`, then why, judged by how far the change reaches and how cleanly it reverts: "Low: nothing persists, and reverting removes it."
 - **Issue.** `<keyword> <issue>`: `Fixes` for a bug it resolves, `Completes` for other work it finishes, `Part of` for some of it, `Related to` for work it bears on. Leave it out when there's no issue.
-- **Focus.** A key file's focus picks the changed lines and what a reviewer needs beside them to follow them, such as the first line of the function each change is in: `["export function restock", "changes"]`. Unchanged files on the map show only the lines the change relies on. Each view's `focus.lines` in the built `tour.json` lists the lines it shows.
-- **Short.** A why is two or three sentences; a point, a note, or a summary is one.
+- **Focus.** A key file's focus is the change's skeleton: the signatures and interfaces other files use, the conditions that decide its behaviour, and the calls that carry it out, each as an anchor: `["export function restock", "if (shelf.count < shelf.minimum)", "orders.place("]`. Function bodies stay behind "lines hidden", a click away. `"changes"` suits a change of a few lines. An unchanged file on the map shows only the lines the change relies on. Each view's `focus.lines` in the built `tour.json` lists the lines it shows.
+- **Short.** A why is one or two sentences; a point, a note, or a summary is one. Where behaviour turns on conditions, give its logic as a few lines of pseudo-code in a fenced block after the why, in place of a point per condition:
+
+    ```json
+    { "why": "Shelves restock themselves as they run low.\n\n```\nrestock(shelf):\n    if shelf.count < shelf.minimum:\n        order(shelf.item, shelf.minimum - shelf.count)\n```" }
+    ```
 
 A tour copies its diffs. When a diff holds a secret, stop and tell the user before writing the tour.

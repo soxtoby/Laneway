@@ -63,12 +63,14 @@ export function TourViewer({ controller, host, keyScope, standing, heading = tru
     let layout = snapshot.diffs.layout
     let diffScope = useMemo(() => ({ layout, setLayout: controller.setDiffLayout }), [layout, controller])
     let page = controller.pages[snapshot.page]!
+    let last = controller.pages.length - 1
     let stop = page.kind == "stop" ? page.stop : undefined
     let inStop = new Set(stop?.nodes ?? [])
     let screen = tour.screens.find(candidate => candidate.id == snapshot.screens.screen)
 
-    // The file being read is the last whose top has passed a line a little way down the column. While another pane fills
-    // the viewer, hiding the page, it's the file last opened from the map instead.
+    // The file being read is the last whose top has passed a line a little way down the column, or, scrolled down to the
+    // end, the last whose top is in view. While another pane fills the viewer, hiding the page, it's the file last opened from
+    // the map instead.
     let frame = useRef(0)
     let spy = () => {
         cancelAnimationFrame(frame.current)
@@ -77,7 +79,8 @@ export function TourViewer({ controller, host, keyScope, standing, heading = tru
             if (!element?.clientHeight)
                 return
             let view = element.getBoundingClientRect()
-            let line = view.top + Math.min(220, view.height * 0.3)
+            let end = element.scrollTop > 0 && element.scrollTop + element.clientHeight >= element.scrollHeight - 2
+            let line = end ? view.bottom : view.top + Math.min(220, view.height * 0.3)
             let files = [...element.querySelectorAll<HTMLElement>(".tour-file[data-node]")]
             let reading = files.filter(file => file.getBoundingClientRect().top <= line).at(-1)
             let past = files.at(-1) && files.at(-1)!.getBoundingClientRect().bottom < view.top
@@ -172,7 +175,7 @@ export function TourViewer({ controller, host, keyScope, standing, heading = tru
                                     )
                                 )}
                                 <h3>Everything</h3>
-                                <NavItem index={controller.pages.length - 1} current={snapshot.page} mark="≡" tone="supporting" title="All files (full diff)" />
+                                <NavItem index={last} current={snapshot.page} mark="≡" tone="supporting" title="All files (full diff)" />
                             </nav>
                         }
                         main={
@@ -199,13 +202,16 @@ export function TourViewer({ controller, host, keyScope, standing, heading = tru
                                     <span>
                                         <kbd>J</kbd> / <kbd>K</kbd> next and previous step
                                     </span>
-                                    <Button
-                                        variant="secondary"
-                                        isDisabled={snapshot.page == controller.pages.length - 1}
-                                        onPress={() => controller.goPage(snapshot.page + 1)}
-                                    >
-                                        Next →
-                                    </Button>
+                                    {
+                                        // After the last step comes every file's full diff, which is the end.
+                                        snapshot.page < last
+                                            ? (
+                                                <Button variant="secondary" onPress={() => controller.goPage(snapshot.page + 1)}>
+                                                    {snapshot.page == last - 1 ? "All files (full diff) →" : "Next →"}
+                                                </Button>
+                                            )
+                                            : <span />
+                                    }
                                 </div>
                             </main>
                         }

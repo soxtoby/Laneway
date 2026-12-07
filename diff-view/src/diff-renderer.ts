@@ -637,14 +637,29 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         }
     }
 
-    // Pierre gives each token its own span, so a name is a span holding nothing but text that reads as one.
+    // Pierre gives each token its own span, so a name is a span holding nothing but text, and marked whitespace, that
+    // reads as one. A token can carry the whitespace around it, such as a line's indentation, which the link leaves out.
     function markLinks(links: NonNullable<DiffLinesProps["links"]>) {
         for (let row of shadow.querySelectorAll<HTMLElement>("[data-line][data-line-type]")) {
             let line = newLineOf(row)
-            for (let span of row.querySelectorAll<HTMLElement>("span")) {
+            for (let span of row.querySelectorAll<HTMLElement>("span:not([data-link])")) {
                 let name = span.textContent.trim()
-                if (!span.children.length && /^[A-Za-z_$][\w$]*$/.test(name) && links.linked(name, line))
+                let token = [...span.children].every(child => child.hasAttribute("data-whitespace"))
+                if (!token || !/^[A-Za-z_$][\w$]*$/.test(name) || !links.linked(name, line))
+                    continue
+                if (span.textContent == name) {
                     span.setAttribute("data-link", "")
+                    continue
+                }
+                let text = [...span.childNodes].find((node): node is Text => node.nodeType == Node.TEXT_NODE && (node as Text).data.includes(name))
+                if (!text)
+                    continue
+                let named = text.splitText(text.data.indexOf(name))
+                named.splitText(name.length)
+                let link = document.createElement("span")
+                link.setAttribute("data-link", "")
+                named.replaceWith(link)
+                link.append(named)
             }
         }
     }

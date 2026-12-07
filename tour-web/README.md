@@ -46,7 +46,7 @@ A tour is deleted three days after the last of its pull requests closes, 30 days
 
 ## The front page
 
-The instance's own address is its front page. Signed in with GitHub, it lists each repository you can read that the App is installed on, with its tours: who published each, when, when it was last opened, and when it'll be deleted. A tour's publisher and its repository's administrators can delete it there, with a moment to undo. Before the App reaches any of your repositories, it says how to install it and how to publish.
+The instance's own address is its front page. Signed in with GitHub, it lists each repository you can read that the App is installed on, with its tours: who published each, when, when it was last opened, and when it'll be deleted. A tour's publisher and its repository's administrators can delete it there, with a moment to undo. Before the App reaches any of your repositories, it says how to install it and how to publish. Its publishing steps give prompts to copy for an agent that name the instance, so the agent publishes there rather than to its author's default instance.
 
 ## Publishing
 
