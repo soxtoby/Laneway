@@ -233,6 +233,30 @@ describe("Working Changes and committed diff reads", () => {
         expect(committed.lines).toEqual(first.lines)
     })
 
+    test("ignoring whitespace leaves out changes to it alone and chooses no lines", async () => {
+        let { path, api, source } = await repository()
+        await writeFile(resolve(path, "file.txt"), "old heading\n    unchanged\nnew footer\n")
+        let exact = await api.startReadFileDiff({ source, path: "file.txt" }).result
+        let ignored = await api.startReadFileDiff({ source, path: "file.txt", ignoreWhitespace: true }).result
+
+        expect(changed(exact.lines)).toContainEqual(["addition", "    unchanged"])
+        expect(changed(ignored.lines)).toEqual([["deletion", "old footer"], ["addition", "new footer"]])
+        expect(ignored).toMatchObject({ ignoreWhitespace: true, selectable: false })
+        expect(exact.selectable).toBe(true)
+        let again = await api.startReadFileDiff({ source, path: "file.txt", ignoreWhitespace: true, expectedVersion: ignored.version }).result
+        expect(again.lines).toEqual(ignored.lines)
+
+        git(path, "commit", "-qam", "indent and change")
+        let commit: DiffSource = { kind: "commit", objectId: git(path, "rev-parse", "HEAD") }
+        let committed = await api.startReadFileDiff({ source: commit, path: "file.txt", ignoreWhitespace: true }).result
+        expect(changed(committed.lines)).toEqual(changed(ignored.lines))
+
+        await writeFile(resolve(path, "file.txt"), "old heading\n\tunchanged\nnew footer\n")
+        let spacing = await api.startReadFileDiff({ source, path: "file.txt", ignoreWhitespace: true }).result
+        expect(spacing.lines).toEqual([])
+        expect(spacing.summary).toEqual([])
+    })
+
     test("validates source edits even when Git normalizes them to the same displayed patch", async () => {
         let { path, api, source } = await repository()
         await writeFile(resolve(path, ".gitattributes"), "file.txt text eol=lf\n")

@@ -198,7 +198,7 @@ Files Git excludes through its ignore rules, which Laneway treats exactly as Git
 _Avoid_: Precious files, local files, excluded files
 
 **Change Selection**:
-A selection of files, hunks, or complete lines from exact Working Changes or committed content for a later Laneway Operation. Within-file selection belongs to one visible file diff, never automatically includes paired lines, and becomes invalid when its source content changes; partial-line fragments and text derived by a custom diff program are not selectable.
+A selection of files, hunks, or complete lines from exact Working Changes or committed content for a later Laneway Operation. Within-file selection belongs to one visible file diff, never automatically includes paired lines, and becomes invalid when its source content changes; partial-line fragments, text derived by a custom diff program, and the lines of diffs that ignore whitespace are not selectable.
 _Avoid_: Staging, highlighted text
 
 **Historical Edit**:

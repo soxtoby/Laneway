@@ -36,6 +36,28 @@
     display: inline-flex;
 }
 
+/* Showing whitespace and the chevron beside it for ignoring whitespace, the halves of a split button as a file's script
+   button's are. */
+.whitespace-split {
+    display: inline-flex;
+
+    > .icon-button:has(+ .whitespace-more) {
+        border-start-end-radius: 0;
+        border-end-end-radius: 0;
+    }
+
+    > .icon-button.whitespace-more {
+        width: var(--spacing-4);
+        border-start-start-radius: 0;
+        border-end-start-radius: 0;
+
+        > svg {
+            width: var(--spacing-3);
+            height: var(--spacing-3);
+        }
+    }
+}
+
 .diff-panel {
     position: relative;
     margin: 0 0 var(--spacing-1);

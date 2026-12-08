@@ -233,6 +233,8 @@ describe("TourViewer", () => {
         expect([preferences.values.get("diffLayout"), preferences.values.get("wrapLines")]).toEqual(["split", "false"])
         expect(controller.snapshot().cards["file-orders"]?.showWhitespace).toBe(true)
         expect(button(toolbar(), "Show whitespace").getAttribute("aria-pressed")).toBe("true")
+        // A tour's diffs are read already, so they can't be read again ignoring whitespace.
+        expect(toolbar().querySelector("[aria-label='Ignore whitespace']") == null).toBe(true)
         await view.unmount()
     })
 

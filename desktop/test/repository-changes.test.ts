@@ -188,7 +188,7 @@ async function answerAll(answers: Array<{ resolve(result: ChangedWorktreesResult
 }
 
 function inspected(repositoryId: string | undefined, columns: Record<string, ColumnInspection>): InspectionSnapshot {
-    return { repositoryId, columns, auxiliary: {}, wrapLines: false }
+    return { repositoryId, columns, auxiliary: {}, wrapLines: false, ignoreWhitespace: false }
 }
 
 /** A worktree's column; without files it is still reading its Working Changes. */

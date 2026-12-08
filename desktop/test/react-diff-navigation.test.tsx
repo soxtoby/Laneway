@@ -107,8 +107,10 @@ describe("Diff column navigation", () => {
         let file = column.querySelector<HTMLElement>("[data-diff-path]")!
         await settled(app, () => !!file.querySelector(".pierre-diff")?.shadowRoot?.querySelector("[data-line]"))
 
-        for (let layout of ["Unified", "Side by side"]) {
-            await app.act(() => press(button(file, layout)))
+        for (let split of [false, true]) {
+            if (split)
+                await app.act(() => press(button(file, "Side by side")))
+            expect(button(file, "Side by side").getAttribute("aria-pressed")).toBe(String(split))
             for (let old of [true, false]) {
                 let host = file.querySelector<HTMLElement>(".pierre-diff")!
                 await app.act(() => {
@@ -117,11 +119,11 @@ describe("Diff column navigation", () => {
                         host.shadowRoot!.querySelector("[data-line-type='change-deletion']")!
                             .dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, composed: true }))
                     } else {
-                        button(file, layout).focus()
+                        button(file, "Side by side").focus()
                     }
                     key(document.activeElement!, "g", { ctrlKey: true })
                 })
-                let side = layout == "Side by side" && old ? "Old" : "New"
+                let side = split && old ? "Old" : "New"
                 let input = column.querySelector<HTMLInputElement>("input[aria-label='Line number']")!
                 expect(input.placeholder).toBe(`${side} line number`)
                 expect(input.closest("[data-diff-path]") == file).toBe(true)

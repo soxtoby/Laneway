@@ -1,6 +1,6 @@
 import type { DiffLayout, DiffLine, FileDiffPage } from "@laneway/shared"
 import { expandAllNode } from "@laneway/ui/icon-nodes"
-import { canUseWASM, DEFAULT_THEMES, DiffHunksRenderer, type FileDiffLoadedChangedFiles, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, type HighlighterTypes, preloadHighlighter, wrapCoreCSS, wrapThemeCSS } from "@pierre/diffs"
+import { canUseWASM, DEFAULT_THEMES, DiffHunksRenderer, type FileDiffLoadedChangedFiles, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, type HighlighterTypes, type Hunk, preloadHighlighter, wrapCoreCSS, wrapThemeCSS } from "@pierre/diffs"
 import { contextDiff, currentLine, diffLinePosition, drawnRow, visibleDiffLines } from "./diff-context"
 import type { DiffLocation } from "./diff-navigation"
 import type { pierrePatch } from "./diff-patch"
@@ -60,6 +60,13 @@ interface HeldLine {
     top: number
 }
 
+/** A drawn line, by its number in the file as it is now, the page it was drawn from, and where its top was on screen. */
+interface ReadLine {
+    page: FileDiffPage
+    line: number
+    top: number
+}
+
 let renderers = new WeakMap<Element, ReturnType<typeof createDiffRenderer>>()
 
 /** The side last pressed or focused inside this diff's shadow root; a bare host has no preferred side. */
@@ -75,6 +82,16 @@ export function focusedDiffSide(host: Element) {
 export function holdLine(host: Element, y: number) {
     let line = renderers.get(host)?.lineAt(y)
     return line && (() => renderers.get(host)?.showLine(line) ?? 0)
+}
+
+/**
+ * Notes the line drawn at `y` on screen in the diff drawn into `host`, or the first drawn below it, for a diff about to
+ * be read again another way, as ignoring whitespace reads it. Once its new page has drawn, the returned function scrolls
+ * the diff's column to put that line back where it was, and returns how far it scrolled; until then it returns nothing.
+ */
+export function holdReadLine(host: Element, y: number) {
+    let line = renderers.get(host)?.readLineAt(y)
+    return line && (() => renderers.get(host)?.showReadLine(line) ?? 0)
 }
 
 // Rendered lines are 24px tall, unless they wrap; only those near the scrolling column's viewport are drawn.
@@ -759,6 +776,64 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         return scrollContainer.scrollTop - from
     }
 
+    // A row's line by its number in the file as it is now, which a page read another way still has: a deleted line's is
+    // the added line's a split diff draws beside it.
+    function readLineAt(y: number): ReadLine | undefined {
+        let found: { row: HTMLElement; top: number } | undefined
+        for (let row of shadow.querySelectorAll<HTMLElement>("[data-line][data-line-type]")) {
+            let { top, bottom } = row.getBoundingClientRect()
+            if (bottom > y && bottom > top && (!found || top < found.top))
+                found = { row, top }
+        }
+        if (!found)
+            return undefined
+        let number = Number(found.row.dataset.line)
+        let moved = isOldSide(found.row) && props.page.file.status != "deleted"
+        return { page: props.page, line: moved ? currentLine(props.page.lines, number) : number, top: found.top }
+    }
+
+    // Scrolls the column to put a line back where it was once the page it was held on has given way to another, and
+    // returns how far. A line the new page folds away gives way to the first line drawn after it; a page with no lines
+    // to draw puts the top of its panel, where it says so, where the line was.
+    function showReadLine(held: ReadLine) {
+        if (props.page == held.page)
+            return undefined
+        if (!scrollContainer)
+            return 0
+        // A deleted file's lines are numbered only on its old side.
+        let side = props.page.file.status == "deleted" ? "deletions" as const : "additions" as const
+        let target = diff && drawnLineFor(held.line, side)
+        let row = target == undefined ? undefined : rowOf(target, side)
+        let from = scrollContainer.scrollTop
+        for (let attempt = 0; attempt < 4; attempt++) {
+            render()
+            let element = target == undefined
+                ? undefined
+                : [...shadow.querySelectorAll<HTMLElement>(`[data-line="${target}"][data-line-type]`)]
+                    .find(candidate => isOldSide(candidate) == (side == "deletions"))
+            let top = element?.getBoundingClientRect().top
+                ?? (row == undefined
+                    ? (host.closest(".diff-panel") ?? host).getBoundingClientRect().top
+                    : host.getBoundingClientRect().top + rowsHeight(0, row))
+            if (Math.abs(top - held.top) < 1)
+                break
+            scrollContainer.scrollTop += top - held.top
+        }
+        return scrollContainer.scrollTop - from
+    }
+
+    // The line of the file that the diff draws where `line` is, on one side: itself, or where it's folded away, the
+    // first line of the next hunk, or the last line of the last.
+    function drawnLineFor(line: number, side: "additions" | "deletions") {
+        if (!diff || rowOf(line, side) != undefined)
+            return line
+        let start = (hunk: Hunk) => side == "additions" ? hunk.additionStart : hunk.deletionStart
+        let count = (hunk: Hunk) => side == "additions" ? hunk.additionCount : hunk.deletionCount
+        let next = diff.hunks.find(hunk => count(hunk) > 0 && start(hunk) > line)
+        let last = diff.hunks.findLast(hunk => count(hunk) > 0)
+        return next ? start(next) : last ? start(last) + count(last) - 1 : undefined
+    }
+
     // Draws a line and scrolls its column to put it in the middle of the view, returning the row it's drawn in. A line
     // that isn't drawn is scrolled toward by its row, counted from the page, then found where it's drawn.
     function reveal(line: number, side: "additions" | "deletions") {
@@ -844,6 +919,8 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         disconnect,
         lineAt,
         showLine,
+        readLineAt,
+        showReadLine,
         reveal,
         navigate,
         focusedSide: () => side,

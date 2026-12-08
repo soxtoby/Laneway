@@ -75,6 +75,8 @@ export interface FileDiffRequest {
     path: string
     view?: DiffView
     entireFile?: boolean
+    /** Compares lines without their whitespace, so changes to it alone don't show and its lines can't be chosen. */
+    ignoreWhitespace?: boolean
     offset?: number
     inventoryVersion?: string
     // Bypass preview snapshots and validate fresh content before using a selection or extending a page.
@@ -95,6 +97,7 @@ export interface FileDiffPage {
     file: ChangedFile
     view: DiffView
     entireFile?: boolean
+    ignoreWhitespace?: boolean
     version: string
     lines: DiffLine[]
     nextOffset?: number
@@ -211,6 +214,7 @@ export let FileDiffRequestSchema = z.object({
     path: z.string().min(1),
     view: z.enum(["combined", "staged", "unstaged", "base", "ours", "theirs"]).optional(),
     entireFile: z.boolean().optional(),
+    ignoreWhitespace: z.boolean().optional(),
     offset: z.number().int().nonnegative().optional(),
     inventoryVersion: z.string().optional(),
     expectedVersion: z.string().optional(),

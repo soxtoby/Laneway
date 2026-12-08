@@ -130,15 +130,6 @@ function DiffStroke({ children, strokeWidth = 1.25 }: { children: ReactNode; str
     )
 }
 
-export function UnifiedDiffIcon() {
-    return (
-        <DiffStroke>
-            <rect x="2" y="2" width="12" height="12" rx="1" />
-            <path d="M4 5h8M4 8h8M4 11h8" />
-        </DiffStroke>
-    )
-}
-
 export function SplitDiffIcon() {
     return (
         <DiffStroke>

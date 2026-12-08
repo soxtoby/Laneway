@@ -169,8 +169,9 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
 
     let custom = attrs.get("diff") && !["unspecified", "set"].includes(attrs.get("diff")!)
     let transformed = ["filter", "working-tree-encoding"].some(name => attrs.has(name) && !["unspecified", "unset"].includes(attrs.get(name)!))
+    // Ignoring whitespace shows lines as they compare without it, which aren't the lines a choice of them would move.
     let selectable = source.kind != "comparison" && source.kind != "refs" && ["combined", "staged", "unstaged"].includes(view) && !file.conflicted
-        && !file.oldPath
+        && !file.oldPath && !request.ignoreWhitespace
         && ![file.oldMode, file.newMode].some(mode => mode == "120000" || mode == "160000")
 
     if (file.oldMode != file.newMode && file.oldMode && file.newMode)
@@ -196,6 +197,7 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
             "--no-relative",
             "--no-prefix",
             request.entireFile ? "--unified=2147483647" : "--unified=3",
+            ...(request.ignoreWhitespace ? ["--ignore-all-space"] : []),
             "--submodule=short",
             "--ignore-submodules=none",
         ]
@@ -247,7 +249,8 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
     if (before && before.identity != (await workingIdentity(reader, cwd, file)).identity)
         throw stale()
     reader.check()
-    let version = hash(JSON.stringify(source) + JSON.stringify(file) + headId + view + attributes + JSON.stringify(evidence) + collected.digest)
+    let ignoring = request.ignoreWhitespace ? "ignore-whitespace" : ""
+    let version = hash(JSON.stringify(source) + JSON.stringify(file) + headId + view + ignoring + attributes + JSON.stringify(evidence) + collected.digest)
     if (request.expectedVersion != undefined && version != request.expectedVersion)
         throw stale()
 
@@ -265,6 +268,7 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
         file,
         view,
         ...(request.entireFile ? { entireFile: true } : {}),
+        ...(request.ignoreWhitespace ? { ignoreWhitespace: true } : {}),
         version,
         lines: collected.lines,
         ...(collected.more ? { nextOffset: (request.offset ?? 0) + collected.lines.length } : {}),

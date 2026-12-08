@@ -64,17 +64,18 @@ app.on("browser-window-created", (_event, window) => {
                 }
                 const top = (await held()).getBoundingClientRect().top;
 
-                // Switches the layout from the toolbar of below.ts, and reports how far the line with this index moved.
-                const place = async (label, split, index, top) => {
-                    file('below.ts').querySelector('[aria-label="' + label + '"]').click();
+                // Switches the layout with the Side by side toggle on the toolbar of below.ts, and reports how far the
+                // line with this index moved.
+                const place = async (split, index, top) => {
+                    file('below.ts').querySelector('[aria-label="Side by side"]').click();
                     await frames(30);
                     const line = find('below.ts', index, split);
                     return line ? Math.round(line.getBoundingClientRect().top - top) : 'not drawn';
                 };
                 const pinned = {
                     under: Math.round(top - header().bottom),
-                    split: await place('Side by side', true, index, top),
-                    unified: await place('Unified', false, index, top),
+                    split: await place(true, index, top),
+                    unified: await place(false, index, top),
                 };
 
                 // Partway down the view, under the diff of above.ts, the toolbar stays put with its first line.
@@ -84,8 +85,8 @@ app.on("browser-window-created", (_event, window) => {
                 const firstIndex = first.dataset.lineIndex;
                 const firstTop = first.getBoundingClientRect().top;
                 const partway = {
-                    split: await place('Side by side', true, firstIndex, firstTop),
-                    unified: await place('Unified', false, firstIndex, firstTop),
+                    split: await place(true, firstIndex, firstTop),
+                    unified: await place(false, firstIndex, firstTop),
                 };
                 // Both widgets leave the lines in place. Find stays with the column; Go to line follows its file's
                 // toolbar, including when that toolbar reaches the top of the view and sticks there.

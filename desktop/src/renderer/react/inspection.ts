@@ -167,6 +167,8 @@ export interface InspectionSnapshot {
     revealed?: { id: string; serial: number }
     /** Whether every diff wraps its long lines rather than scrolling them sideways. */
     wrapLines: boolean
+    /** Whether every diff compares lines without their whitespace, so changes to it alone don't show. */
+    ignoreWhitespace: boolean
 }
 
 /** A column the inspection keeps lists for, as the Workspace Columns describe it. */
@@ -270,6 +272,12 @@ export interface Inspection extends RepositoryStore<InspectionSnapshot> {
     toggleWhitespace(columnId: string, key: string): void
     /** Wraps every diff's long lines, or scrolls them sideways again, until Laneway restarts. */
     toggleWrapLines(): void
+    /**
+     * Compares every diff's lines without their whitespace, or with it again, until Laneway restarts, reading every
+     * open diff again and settling once they have all been read. While whitespace is ignored, no diff's lines can be
+     * chosen.
+     */
+    toggleIgnoreWhitespace(): Promise<void>
     /** Toggles lines together: all already chosen clears them, otherwise all become chosen. */
     selectLines(columnId: string, key: string, lineIds: number[]): void
     clearLines(columnId: string, key: string): void
@@ -376,7 +384,7 @@ interface InspectionOptions {
 
 /** The files and commits each Workspace Column shows, read from Git as the column needs them. */
 export function createInspection({ api, notify, displayOrder }: InspectionOptions): Inspection {
-    let store = createStore<InspectionSnapshot>({ columns: {}, auxiliary: {}, wrapLines: true })
+    let store = createStore<InspectionSnapshot>({ columns: {}, auxiliary: {}, wrapLines: true, ignoreWhitespace: false })
     let published = new Map<string, InspectionSnapshot>()
     let repositories = new Map<string, Map<string, ColumnState>>()
     let graphs = new Map<string, BranchGraph>()
@@ -390,6 +398,7 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
     let focused = new Map<string, NonNullable<InspectionSnapshot["focused"]>>()
     let revealed = new Map<string, NonNullable<InspectionSnapshot["revealed"]>>()
     let wrapLines = true
+    let ignoreWhitespace = false
     let diffViews = new WeakMap<FileDiffState, FileDiffState>()
     let discards = createDiscards({
         api,
@@ -433,6 +442,7 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
             focused: activeId ? focused.get(activeId) : undefined,
             revealed: activeId ? revealed.get(activeId) : undefined,
             wrapLines,
+            ignoreWhitespace,
         }
         if (activeId) {
             snapshot = sharedSnapshot(published.get(activeId), snapshot)
@@ -664,6 +674,7 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
             source: files?.source,
             inventoryVersion: files?.inventory?.version,
             entireFile: state.diffColumn?.entireFiles,
+            ...(ignoreWhitespace ? { ignoreWhitespace } : {}),
             unavailable: !!files?.error,
         }
     }
@@ -676,10 +687,9 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
         state.diffColumn?.created.delete(key)
     }
 
-    // Reading a diff another way starts it afresh, so lines chosen in the old one no longer apply.
+    // Reading a diff another way keeps it on screen until the new page arrives; lines chosen in the old one no longer apply.
     function rereadDiff(state: ColumnState, diff: FileDiffState) {
-        Object.assign(diff, { notice: diff.selection ? "Diff view changed. Change Selection cleared." : undefined, selection: undefined, page: undefined })
-        void state.session.read(diff, diffInput(state, diff.group))
+        return state.session.reread(diff, diffInput(state, diff.group))
     }
 
     // Working Changes diffs belong to the staged and unstaged views of the `working` list.
@@ -1253,7 +1263,7 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
                 return
             column.entireFiles = !column.entireFiles
             for (let diff of Object.values(column.owner.diffs))
-                rereadDiff(column.owner, diff)
+                void rereadDiff(column.owner, diff)
             publish()
         },
 
@@ -1477,6 +1487,20 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
         toggleWrapLines() {
             wrapLines = !wrapLines
             publish()
+        },
+
+        async toggleIgnoreWhitespace() {
+            ignoreWhitespace = !ignoreWhitespace
+            // Hidden repositories' diffs read again too, so none shows the other way when its repository shows again.
+            let reads: Promise<void>[] = []
+            for (let repositoryId of new Set([...repositories.keys(), ...hosts.keys()])) {
+                for (let state of allStates(repositoryId)) {
+                    for (let diff of Object.values(state.diffs))
+                        reads.push(rereadDiff(state, diff))
+                }
+            }
+            publish()
+            await Promise.all(reads)
         },
 
         selectLines(columnId, key, lineIds) {

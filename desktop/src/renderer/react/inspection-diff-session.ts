@@ -25,6 +25,7 @@ interface DiffInput {
     source?: DiffSource
     inventoryVersion?: string
     entireFile?: boolean
+    ignoreWhitespace?: boolean
     unavailable?: boolean
 }
 
@@ -41,7 +42,7 @@ interface Options {
 export function createDiffSession(options: Options) {
     let pages = new Map<string, FileDiffPage>()
 
-    return { create, read, select }
+    return { create, read, reread, select }
 
     function create(group: string, path: string, input: DiffInput): FileDiffState {
         let view: DiffView = group == "working-staged" ? "staged" : group == "working-unstaged" ? "unstaged" : "combined"
@@ -57,17 +58,34 @@ export function createDiffSession(options: Options) {
         }
     }
 
-    async function read(diff: FileDiffState, input: DiffInput, more = false, refresh = false) {
+    /** Reads a diff, or with `more` its next page; `refresh` keeps the page on screen until a different version arrives. */
+    function read(diff: FileDiffState, input: DiffInput, more = false, refresh = false) {
+        return load(diff, input, more, refresh ? "refresh" : "fresh")
+    }
+
+    /**
+     * Reads a diff another way, as showing files whole or ignoring whitespace does, in place of any read under way. Its
+     * page stays on screen until the new one arrives, so the column keeps its place; lines chosen in it no longer apply.
+     */
+    function reread(diff: FileDiffState, input: DiffInput) {
+        diff.notice = diff.selection?.lineIds.length ? viewChanged : undefined
+        diff.selection = undefined
+        return load(diff, input, false, "reread")
+    }
+
+    async function load(diff: FileDiffState, input: DiffInput, more: boolean, how: "fresh" | "refresh" | "reread") {
         let source = input.source
-        if (!source || !options.alive() || refresh && (diff.loading || diff.refreshing))
+        if (!source || !options.alive() || how == "refresh" && (diff.loading || diff.refreshing))
             return
 
         let previous = diff.page
         let generation = ++diff.generation
-        let quiet = refresh && !!previous
-        if (quiet)
+        let quiet = how != "fresh" && !!previous
+        if (quiet) {
+            // A read this one replaces finishes unheard, so its progress ends here.
+            diff.loading = false
             diff.refreshing = true
-        else {
+        } else {
             diff.loading = true
             diff.error = undefined
             options.update()
@@ -79,6 +97,7 @@ export function createDiffSession(options: Options) {
                 path: diff.path,
                 view: diff.view,
                 entireFile: input.entireFile,
+                ignoreWhitespace: input.ignoreWhitespace,
                 inventoryVersion: input.inventoryVersion,
                 ...(more && previous ? { offset: previous.nextOffset, expectedVersion: previous.version } : {}),
             })
@@ -96,13 +115,17 @@ export function createDiffSession(options: Options) {
                 }
 
                 if (previous && previous.version != page.version) {
-                    // Only a diff with lines chosen has lost anything worth reporting.
-                    diff.notice = diff.selection?.lineIds.length ? "File changed. Change Selection cleared." : undefined
+                    // Only a diff with lines chosen has lost anything worth reporting. Lines chosen in the old page while
+                    // it was read another way no longer apply either, and what was reported then still holds.
+                    if (how == "reread")
+                        diff.notice = diff.selection?.lineIds.length ? viewChanged : diff.notice
+                    else
+                        diff.notice = diff.selection?.lineIds.length ? "File changed. Change Selection cleared." : undefined
                     diff.selection = undefined
                 }
                 diff.page = more && previous
                     ? { ...page, lines: [...previous.lines, ...page.lines] }
-                    : refresh && previous?.version == page.version
+                    : quiet && previous?.version == page.version
                     ? previous
                     : page
             }
@@ -145,8 +168,10 @@ export function createDiffSession(options: Options) {
     }
 }
 
+let viewChanged = "Diff view changed. Change Selection cleared."
+
 function pageKey(input: DiffInput, path: string, view: DiffView) {
-    return JSON.stringify([input.source, input.inventoryVersion, path, view, !!input.entireFile])
+    return JSON.stringify([input.source, input.inventoryVersion, path, view, !!input.entireFile, !!input.ignoreWhitespace])
 }
 
 function textLength(page: FileDiffPage) {

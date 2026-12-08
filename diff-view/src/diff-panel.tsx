@@ -1,12 +1,13 @@
 import type { DiffLayout, FileDiffPage, FileImagePage } from "@laneway/shared"
-import { EntireFileIcon, ImageModeIcon, RenderedMarkdownIcon, SplitDiffIcon, UnifiedDiffIcon, WhitespaceIcon, WrapLinesIcon } from "@laneway/ui/icons"
+import { ChevronDownIcon, EntireFileIcon, ImageModeIcon, RenderedMarkdownIcon, SplitDiffIcon, WhitespaceIcon, WrapLinesIcon } from "@laneway/ui/icons"
 import { Button } from "@laneway/ui/kit/Button"
+import { Menu, MenuItem, MenuTrigger } from "@laneway/ui/kit/Menu"
 import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
 import { createContext, type ReactNode, type Ref, useContext, useRef, useSyncExternalStore } from "react"
-import { ToggleButton } from "react-aria-components"
+import { Button as AriaButton, ToggleButton } from "react-aria-components"
 import { DiffLines } from "./diff-lines"
-import { holdLine } from "./diff-renderer"
+import { holdLine, holdReadLine } from "./diff-renderer"
 import { ImageDiff, imageKey } from "./image-diff"
 import { type ImageDiffMode, imageModes, isComparableImage, isImagePath, preferredImageMode, visibleSummary } from "./image-files"
 import { holdBlock, MarkdownDiff, type MarkdownReader } from "./markdown-diff"
@@ -48,8 +49,8 @@ export interface DiffState {
  */
 export interface DiffController extends MarkdownReader {
     subscribe(listener: () => void): () => void
-    /** Whether every diff wraps its long lines. */
-    snapshot(): { wrapLines: boolean }
+    /** Whether every diff wraps its long lines, and whether every diff it reads compares them without whitespace. */
+    snapshot(): { wrapLines: boolean; ignoreWhitespace?: boolean }
     /** Reads the diff again, or with `more` its next page. */
     readDiff(columnId: string, key: string, more?: boolean): void
     cancelDiff(columnId: string, key: string): void
@@ -61,6 +62,11 @@ export interface DiffController extends MarkdownReader {
     setMarkdownView(columnId: string, key: string, view: MarkdownView): void
     toggleWrapLines(): void
     toggleWhitespace(columnId: string, key: string): void
+    /**
+     * Reads every diff again comparing lines without their whitespace, or with it, settling once they have all been read;
+     * absent where diffs aren't read.
+     */
+    toggleIgnoreWhitespace?(): Promise<void>
 }
 
 interface DiffProps {
@@ -72,7 +78,10 @@ interface DiffProps {
 }
 
 /** What a diff's controls change: how it shows, which a view of diffs that reads nothing itself can keep too. */
-export type DiffDisplay = Pick<DiffController, "subscribe" | "snapshot" | "setImageMode" | "setMarkdownView" | "toggleWrapLines" | "toggleWhitespace">
+export type DiffDisplay = Pick<
+    DiffController,
+    "subscribe" | "snapshot" | "setImageMode" | "setMarkdownView" | "toggleWrapLines" | "toggleWhitespace" | "toggleIgnoreWhitespace"
+>
 
 interface DiffControlsProps extends Omit<DiffProps, "controller"> {
     controller: DiffDisplay
@@ -87,17 +96,24 @@ function useWrapLines(controller: DiffDisplay) {
 }
 
 /**
- * A diff's controls in its file's row: unified or side by side, wrapping every diff's lines, and showing whitespace.
- * A Markdown file's diff can show the rendered documents instead, where wrapping and whitespace don't apply.
+ * A diff's controls in its file's row: side by side or unified, wrapping every diff's lines, and showing whitespace,
+ * with a chevron for ignoring whitespace in every diff where the controller reads diffs. A Markdown file's diff can show
+ * the rendered documents instead, where wrapping and whitespace don't apply.
  */
 export function DiffControls({ columnId, id, diff, controller, entireFiles, renders = true }: DiffControlsProps) {
     let { layout, setLayout } = useContext(DiffScopeContext)
     let wrapLines = useWrapLines(controller)
+    let ignoreWhitespace = useSyncExternalStore(controller.subscribe, () => controller.snapshot().ignoreWhitespace ?? false)
+    let toggleIgnoreWhitespace = controller.toggleIgnoreWhitespace
     let holdRow = useContext(HeldRowContext)
-    let layoutToggle = useRef<HTMLDivElement>(null)
+    let controls = useRef<HTMLDivElement>(null)
     let switchLayout = (chosen: DiffLayout) => {
         if (chosen != layout)
-            holdPlace(layoutToggle.current, () => setLayout(chosen), holdRow)
+            holdPlace(controls.current, () => setLayout(chosen), holdRow)
+    }
+    let switchIgnoreWhitespace = () => {
+        if (toggleIgnoreWhitespace)
+            holdPlace(controls.current, toggleIgnoreWhitespace, holdRow, true)
     }
     // Pictures swap the line layouts for their comparison modes; added and deleted ones have nothing to compare.
     if (isImagePath(diff.path)) {
@@ -112,21 +128,18 @@ export function DiffControls({ columnId, id, diff, controller, entireFiles, rend
     let markdown = renders && isMarkdownPath(diff.path)
     let rendered = markdown && isRendered(diff)
     return (
-        <div className="diff-controls">
-            <div ref={layoutToggle} className="diff-layout-toggle" role="group" aria-label="Diff layout">
-                <TooltipTrigger>
-                    <ToggleButton className="icon-button small" aria-label="Unified" isSelected={layout == "unified"} onChange={() => switchLayout("unified")}>
-                        <UnifiedDiffIcon />
-                    </ToggleButton>
-                    <Tooltip>Unified</Tooltip>
-                </TooltipTrigger>
-                <TooltipTrigger>
-                    <ToggleButton className="icon-button small" aria-label="Side by side" isSelected={layout == "split"} onChange={() => switchLayout("split")}>
-                        <SplitDiffIcon />
-                    </ToggleButton>
-                    <Tooltip>Side by side</Tooltip>
-                </TooltipTrigger>
-            </div>
+        <div ref={controls} className="diff-controls">
+            <TooltipTrigger>
+                <ToggleButton
+                    className="icon-button small"
+                    aria-label="Side by side"
+                    isSelected={layout == "split"}
+                    onChange={selected => switchLayout(selected ? "split" : "unified")}
+                >
+                    <SplitDiffIcon />
+                </ToggleButton>
+                <Tooltip>Side by side</Tooltip>
+            </TooltipTrigger>
             {markdown && (
                 <TooltipTrigger>
                     <ToggleButton
@@ -156,20 +169,53 @@ export function DiffControls({ columnId, id, diff, controller, entireFiles, rend
                         </ToggleButton>
                         <Tooltip>Wrap lines</Tooltip>
                     </TooltipTrigger>
-                    <TooltipTrigger>
-                        <ToggleButton
-                            className="icon-button small"
-                            aria-label="Show whitespace"
-                            isSelected={diff.showWhitespace}
-                            onChange={() => controller.toggleWhitespace(columnId, id)}
-                        >
-                            <WhitespaceIcon />
-                        </ToggleButton>
-                        <Tooltip>Show whitespace</Tooltip>
-                    </TooltipTrigger>
+                    <span className="whitespace-split">
+                        <TooltipTrigger>
+                            <ToggleButton
+                                className="icon-button small"
+                                aria-label="Show whitespace"
+                                isSelected={diff.showWhitespace}
+                                onChange={() => controller.toggleWhitespace(columnId, id)}
+                            >
+                                <WhitespaceIcon />
+                            </ToggleButton>
+                            <Tooltip>Show whitespace</Tooltip>
+                        </TooltipTrigger>
+                        {toggleIgnoreWhitespace && <IgnoreWhitespaceMenu ignored={ignoreWhitespace} toggle={switchIgnoreWhitespace} />}
+                    </span>
                 </>
             )}
         </div>
+    )
+}
+
+/**
+ * The chevron beside showing whitespace, as a split button's, with ignoring whitespace in every diff. It is on while
+ * ignoring is, since ignoring hides changes in every diff. Choosing closes the menu, so the Escape that would close it
+ * can't let go of the place ignoring whitespace holds.
+ */
+function IgnoreWhitespaceMenu({ ignored, toggle }: { ignored: boolean; toggle(): void }) {
+    return (
+        <MenuTrigger>
+            <TooltipTrigger>
+                <AriaButton className="icon-button small whitespace-more" aria-label="Whitespace options" data-selected={ignored || undefined}>
+                    <ChevronDownIcon />
+                </AriaButton>
+                <Tooltip>Whitespace options</Tooltip>
+            </TooltipTrigger>
+            <Menu
+                aria-label="Whitespace options"
+                selectionMode="multiple"
+                shouldCloseOnSelect
+                selectedKeys={ignored ? ["ignore"] : []}
+                onSelectionChange={keys => {
+                    if ((keys == "all" || keys.has("ignore")) != ignored)
+                        toggle()
+                }}
+            >
+                <MenuItem id="ignore">Ignore whitespace</MenuItem>
+            </Menu>
+        </MenuTrigger>
     )
 }
 
@@ -180,10 +226,15 @@ export function DiffControls({ columnId, id, diff, controller, entireFiles, rend
  * frame or more later, so the place is held each frame until it stays put, or until the user takes over, and the
  * list keeps the diff's row drawn meanwhile, though it may move far from the view.
  *
+ * A change that `reread`s every diff another way, as ignoring whitespace does, draws other lines once each diff's new
+ * page arrives, so the line is held by its number in the file, from when that page draws until the change settles
+ * and the line stays put. A diff with no line to hold, such as one that differs only in whitespace, holds the top of
+ * its panel.
+ *
  * The header is the controls' closest `.file-content`, `.diff-toolbar`, or `.history-row`, with the diff's panel
  * beside it, and the row a list keeps drawn is the closest with `data-row-key`.
  */
-function holdPlace(controls: Element | null, change: () => void, holdRow?: (key: string) => () => void) {
+function holdPlace(controls: Element | null, change: () => unknown, holdRow?: (key: string) => () => void, reread = false) {
     // The controls sit in the diff's header (its file's row, its toolbar in a diff column, or its history entry's row),
     // beside its panel.
     let header = controls?.closest(".file-content, .diff-toolbar, .history-row")
@@ -191,21 +242,29 @@ function holdPlace(controls: Element | null, change: () => void, holdRow?: (key:
     let y = header?.getBoundingClientRect().bottom ?? 0
     let lines = panel?.querySelector(".pierre-diff")
     let markdown = panel?.querySelector(".markdown-diff")
-    let restore = lines ? holdLine(lines, y) : markdown ? holdBlock(markdown, y) : undefined
+    let restore: (() => number | undefined) | undefined = reread
+        ? (lines ? holdReadLine(lines, y) : markdown ? holdBlock(markdown, y) : undefined) ?? (panel ? holdTop(panel) : undefined)
+        : lines
+        ? holdLine(lines, y)
+        : markdown
+        ? holdBlock(markdown, y)
+        : undefined
     if (!restore) {
-        change()
+        void change()
         return
     }
     let held = new AbortController()
     let key = header?.closest<HTMLElement>("[data-row-key]")?.dataset.rowKey
     if (key != undefined && holdRow)
         held.signal.addEventListener("abort", holdRow(key))
-    change()
+    let settled = false
+    void Promise.resolve(change()).finally(() => settled = true)
     let still = 0
     let frames = 0
     let frame = requestAnimationFrame(function hold() {
-        still = Math.abs(restore()) < 1 ? still + 1 : 0
-        if (still < settledFrames && ++frames < heldFrames)
+        let moved = restore()
+        still = moved != undefined && Math.abs(moved) < 1 ? still + 1 : 0
+        if ((!settled || still < settledFrames) && ++frames < (reread ? rereadFrames : heldFrames))
             frame = requestAnimationFrame(hold)
         else
             held.abort()
@@ -218,9 +277,26 @@ function holdPlace(controls: Element | null, change: () => void, holdRow?: (key:
     }
 }
 
-// A place held after a switch of layout is let go once it has stayed put this many frames, or after the most.
+// Keeps a diff's panel where it is in its column.
+function holdTop(panel: Element) {
+    let top = panel.getBoundingClientRect().top
+    return () => {
+        let scroller = panel.parentElement
+        while (scroller && !["auto", "scroll", "overlay"].includes(getComputedStyle(scroller).overflowY))
+            scroller = scroller.parentElement
+        if (!scroller || !panel.isConnected)
+            return 0
+        let from = scroller.scrollTop
+        scroller.scrollTop += panel.getBoundingClientRect().top - top
+        return scroller.scrollTop - from
+    }
+}
+
+// A place held after a switch of layout is let go once it has stayed put this many frames, or after the most; one held
+// while diffs are read again waits longer for them.
 let settledFrames = 4
 let heldFrames = 60
+let rereadFrames = 600
 
 /** How a changed picture compares: its versions side by side, or stacked to swipe, fade, or difference. */
 export function ImageModeToggle({ mode, onChange }: { mode: ImageDiffMode; onChange(mode: ImageDiffMode): void }) {
@@ -279,7 +355,10 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
             {page && (
                 <>
                     {summary.map(text => <p key={text} className="diff-summary">{text}</p>)}
-                    {!image && page.lines.length == 0 && page.summary.length == 0 && <p className="diff-message">No net content difference in this view.</p>}
+                    {/* A rendered document can still change where its source changed only in whitespace, as a line break does. */}
+                    {!image && !(markdown && page.ignoreWhitespace) && page.lines.length == 0 && page.summary.length == 0 && (
+                        <p className="diff-message">{page.ignoreWhitespace ? "No difference except whitespace." : "No net content difference in this view."}</p>
+                    )}
                     {image
                         ? <ImageDiff key={imageKey(page)} page={page} mode={diff.imageMode ?? preferredImageMode()} read={controller.readImage} />
                         : markdown

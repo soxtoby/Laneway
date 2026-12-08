@@ -15,7 +15,15 @@ export async function readDiffContext(
     let requestId = `diff-context:${crypto.randomUUID()}`
     let cancel = () => void api.cancelInspection(repositoryId, requestId)
     signal.addEventListener("abort", cancel, { once: true })
-    let original = { source: page.source, path: page.file.path, view: page.view, entireFile: page.entireFile, expectedVersion: page.version }
+    // The whole file is read the way the page was, so a line that changed only in whitespace reads as the page drew it.
+    let original = {
+        source: page.source,
+        path: page.file.path,
+        view: page.view,
+        entireFile: page.entireFile,
+        ignoreWhitespace: page.ignoreWhitespace,
+        expectedVersion: page.version,
+    }
 
     try {
         await read(original)

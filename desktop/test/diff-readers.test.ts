@@ -45,6 +45,19 @@ test("context expansion rejects a source edit made during the full-file read", a
     await expect(readDiffContext(api, "fixture", page, new AbortController().signal)).rejects.toThrow("source changed")
 })
 
+test("context reads a page that ignores whitespace the way it was read", async () => {
+    let { api, page, path, current } = await scenario()
+    let indented = current.replace("line 500\n", "    line 500\n")
+    await writeFile(path, indented)
+    let result = await api.readFileDiff("fixture", "ignoring", { source: page.source, path: "file.txt", ignoreWhitespace: true })
+    if (!result.ok)
+        throw new Error(result.error.message)
+
+    let files = await readDiffContext(api, "fixture", result.page, new AbortController().signal)
+    expect(files.newFile.contents).toBe(indented)
+    expect(contextDiff(result.page, files)!.hunks).toHaveLength(2)
+})
+
 test("readMarkdownVersions reads a renamed document's old version where each view keeps it", async () => {
     let requests: FileVersionRequest[] = []
     let api = {

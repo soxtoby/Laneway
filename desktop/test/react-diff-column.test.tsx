@@ -1,8 +1,8 @@
-import type { FileDiffResult } from "@laneway/shared"
+import type { FileDiffRequest, FileDiffResult, Workspace } from "@laneway/shared"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import type { Window as HappyWindow } from "happy-dom"
 import { button, doubleClick, installReactDom, press, startReactApp, stopReactApps } from "./react-dom"
-import { inspectionScenario } from "./renderer-fixtures"
+import { inspectionScenario, repositoryInfo } from "./renderer-fixtures"
 
 let browserWindow: HappyWindow
 
@@ -322,6 +322,7 @@ describe("React diff column", () => {
         await app.act(() => press(toggle()))
         expect(requests.at(-1)?.entireFile).toBe(true)
         expect(toggle().getAttribute("aria-pressed")).toBe("true")
+        expect(file(column, "src/file.txt").textContent).not.toContain("Reading diff")
         await finish()
         await settle(app)
         expect(diffRoot(file(column, "src/file.txt")).textContent).toContain("outside changes")
@@ -334,6 +335,82 @@ describe("React diff column", () => {
         await settle(app)
         expect(toggle().getAttribute("aria-pressed")).toBe("false")
         expect(diffRoot(file(column, "src/file.txt")).textContent).not.toContain("outside changes")
+    })
+
+    test("its toolbars ignore whitespace in every diff, reading them again", async () => {
+        let scenario = inspectionScenario()
+        let requests: Parameters<Window["laneway"]["readFileDiff"]>[2][] = []
+        let pending: (() => void)[] = []
+        let app = await startReactApp({
+            ...scenario.api,
+            readFileDiff: async (...args) => {
+                let request = args[2]
+                requests.push(request)
+                let result = await scenario.api.readFileDiff(...args)
+                if (request.ignoreWhitespace)
+                    await new Promise<void>(resolve => pending.push(resolve))
+                if (request.ignoreWhitespace && result.ok)
+                    result.page = { ...result.page, ignoreWhitespace: true, version: "ignoring", lines: [], selectable: false }
+                return result
+            },
+        })
+        let row = fileRows(columns()[0]!, "working-staged")[0]!
+        await app.act(() => press(openButton(row)))
+        let column = diffColumn()!
+        let ignore = async () => whitespaceItem(app, file(column, "src/file.txt"), "Ignore whitespace")
+        let shown = diffRoot(file(column, "src/file.txt")).textContent
+
+        let item = await ignore()
+        expect(item.getAttribute("aria-checked")).toBe("false")
+        await app.act(() => press(item))
+        // Choosing closes the menu, and the diff stays on screen while it's read again, so the column keeps its height
+        // and its reader's place.
+        expect(document.querySelector("[role=menu]") == null).toBe(true)
+        expect(requests.at(-1)?.ignoreWhitespace).toBe(true)
+        expect(diffRoot(file(column, "src/file.txt")).textContent).toBe(shown)
+        expect(file(column, "src/file.txt").textContent).not.toContain("Reading diff")
+        await app.act(() => pending.splice(0).forEach(resolve => resolve()))
+        await settle(app)
+        expect(button(file(column, "src/file.txt"), "Whitespace options").hasAttribute("data-selected")).toBe(true)
+        expect(file(column, "src/file.txt").textContent).toContain("No difference except whitespace.")
+
+        item = await ignore()
+        expect(item.getAttribute("aria-checked")).toBe("true")
+        await app.act(() => press(item))
+        await settle(app)
+        expect(requests.at(-1)?.ignoreWhitespace).toBeUndefined()
+        expect(file(column, "src/file.txt").textContent).not.toContain("No difference except whitespace.")
+    })
+
+    test("ignoring whitespace reads a hidden repository's diffs again too", async () => {
+        let scenario = inspectionScenario()
+        let [first] = (await scenario.api.getState()).workspace.repositories
+        let info = repositoryInfo("D:\\Source\\second")
+        let second = { ...structuredClone(first), id: info.id, path: info.mainWorktree, info }
+        let opened: Workspace = { repositories: [first, second], activeRepositoryId: first.id }
+        let requests: [string, FileDiffRequest][] = []
+        let app = await startReactApp({
+            ...scenario.api,
+            getState: async () => ({ ...await scenario.api.getState(), workspace: opened }),
+            selectRepository: async id => opened = { ...opened, activeRepositoryId: id },
+            readFileDiff: async (...args) => {
+                requests.push([args[0], args[2]])
+                return scenario.api.readFileDiff(...args)
+            },
+        })
+        await app.act(() => press(openButton(fileRows(shownColumns()[0]!, "working-staged")[0]!)))
+        await app.act(() => app.controller.selectRepository(second.id))
+        await app.act(() => press(openButton(fileRows(shownColumns()[0]!, "working-staged")[0]!)))
+        requests = []
+
+        let ignore = await whitespaceItem(app, file(shownDiffColumn(), "src/file.txt"), "Ignore whitespace")
+        await app.act(() => press(ignore))
+        await settle(app)
+
+        expect(requests.some(([repositoryId, request]) => repositoryId == first.id && request.ignoreWhitespace)).toBe(true)
+        await app.act(() => app.controller.selectRepository(first.id))
+        ignore = await whitespaceItem(app, file(shownDiffColumn(), "src/file.txt"), "Ignore whitespace")
+        expect(ignore.getAttribute("aria-checked")).toBe("true")
     })
 
     test("resizes from its own divider and keeps its width when it moves to another list, for the session only", async () => {
@@ -419,6 +496,19 @@ function columns() {
     return [...document.querySelectorAll<HTMLElement>(".column-row .column")]
 }
 
+// The active repository's, where another open repository's are kept hidden.
+function shownColumns() {
+    return columns().filter(shown)
+}
+
+function shownDiffColumn() {
+    return [...document.querySelectorAll<HTMLElement>(".diff-column")].find(shown)!
+}
+
+function shown(element: HTMLElement) {
+    return element.closest<HTMLElement>("main")?.style.display != "none"
+}
+
 function order() {
     return [...document.querySelectorAll(".column-group > *")].map(node => node.classList[0])
 }
@@ -486,6 +576,15 @@ async function settle(app: { act(action: () => unknown): Promise<void> }) {
 
 function diffRoot(scope: Element) {
     return scope.querySelector(".pierre-diff")!.shadowRoot!
+}
+
+/** Opens the menu under a diff's whitespace chevron, giving one of its items. */
+async function whitespaceItem(app: { act(action: () => unknown): Promise<void> }, scope: HTMLElement, label: string) {
+    await app.act(() => press(button(scope, "Whitespace options")))
+    let item = [...document.querySelectorAll<HTMLElement>("[role=menu] [role=menuitemcheckbox]")].find(candidate => candidate.textContent == label)
+    if (!item)
+        throw new Error(`No ${label} item in the Whitespace options menu`)
+    return item
 }
 
 function gutter(scope: Element, label: string) {
