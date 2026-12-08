@@ -1,4 +1,5 @@
 import type { ChangedFile, DiscardRequest, FileListView, LocalActionResult, LocalPreview, LocalRequest } from "@laneway/shared"
+import { gitLockfileMessage } from "@laneway/shared"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import type { Window as HappyWindow } from "happy-dom"
 import { button, installReactDom, press, startReactApp, stopReactApps, type } from "./react-dom"
@@ -358,6 +359,33 @@ describe("React Working Changes", () => {
         expect(input("Commit title").value).toBe("Saved draft")
     })
 
+    test("an amend a Git lockfile stops offers to remove it, then says to try again", async () => {
+        let scenario = inspectionScenario()
+        let removed: { gitDirectory: string; lockfiles: string[] }[] = []
+        let failure = gitLockfileMessage("D:\\Source\\inspection\\.git", [{ path: "refs/heads/feature/laneway.lock", ageMs: 6 * 3_600_000 }])
+        let app = await startReactApp({
+            ...scenario.api,
+            localOperation: async (_id, _request, token) =>
+                token
+                    ? { ok: false, error: { code: "operation.precondition-failed", message: failure } }
+                    : previewResult({ lastCommit: { objectId: "4".repeat(40), title: "Last subject", message: "" } }),
+            removeGitLockfiles: async (gitDirectory, lockfiles) => {
+                removed.push({ gitDirectory, lockfiles })
+                return { ok: true }
+            },
+        })
+        await app.act(() => press(button(workingChanges(), "More commit actions")))
+        await app.act(() => press(menuItem("Amend last commit…")))
+        await app.act(() => press(button(workingChanges(), "Amend with staged (2)")))
+        let notice = workingChanges().querySelector<HTMLElement>(".commit-notice")!
+        expect(notice.textContent).toContain("refs/heads/feature/laneway.lock (6 hours old)")
+
+        await app.act(() => press(link(notice, "Remove it")))
+
+        expect(removed).toEqual([{ gitDirectory: "D:\\Source\\inspection\\.git", lockfiles: ["refs/heads/feature/laneway.lock"] }])
+        expect(notice.textContent).toContain("Removed it. Try again.")
+    })
+
     test("a commit whose hooks change files waits for Continue, which accepts them", async () => {
         let scenario = inspectionScenario()
         let commits: LocalRequest[] = []
@@ -590,6 +618,13 @@ function selectionSummary() {
 
 function toast() {
     return document.querySelector<HTMLElement>("[role=alertdialog]")
+}
+
+function link(container: Element, label: string) {
+    let found = [...container.querySelectorAll<HTMLElement>("[role=link]")].find(element => element.textContent == label)
+    if (!found)
+        throw new Error(`No ${label} link in: ${container.textContent}`)
+    return found
 }
 
 function openContextMenu(row: HTMLElement) {

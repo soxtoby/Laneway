@@ -11,6 +11,7 @@ import { type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } 
 import { Button as AriaButton } from "react-aria-components"
 import { type Conflicts, type ConflictSides, conflictSides, type ConflictView, type ConflictViewFile, type ResolutionAction, resolutionReview, subjectKey } from "./conflicts"
 import { useRowMenu } from "./dense-row"
+import { FailureText } from "./failure-text"
 import { FileLabel } from "./file-tree"
 import { errorMessage } from "./notice"
 import { useSnapshot } from "./use-snapshot"
@@ -48,7 +49,9 @@ export function ConflictResolution({ conflicts, repositoryId, subject, path, fil
             {!view && !state?.error && <p className="column-placeholder" role="status">Loading conflict…</p>}
             {state?.error && (
                 <div className="resolution-error" role="alert">
-                    <span>{state.error}</span>
+                    <span>
+                        <FailureText message={state.error} />
+                    </span>
                     <Button variant="quiet" isDisabled={busy} onPress={() => void conflicts.inspect(repositoryId, subject)}>Reload</Button>
                 </div>
             )}

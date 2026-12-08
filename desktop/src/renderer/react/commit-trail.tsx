@@ -18,6 +18,7 @@ import { ConflictResolution } from "./conflict-resolution"
 import type { Conflicts } from "./conflicts"
 import { useRowMenu } from "./dense-row"
 import { EditableName } from "./editable-name"
+import { FailureText } from "./failure-text"
 import { copyText } from "./file-paths"
 import { branchStack, type ColumnInspection, type Inspection } from "./inspection"
 import { movableBase, moveIntoBaseLabel } from "./local-branches"
@@ -571,7 +572,11 @@ function RewordForm({ branch, commit, reword, close }: StackBranchProps & { comm
             )}
             <RemovedCommits preview={composition} />
             {!!composition?.branches.length && <p>Affected: {composition.branches.join(", ")}</p>}
-            {state.error && <p role="status">{state.error}</p>}
+            {state.error && (
+                <p role="status">
+                    <FailureText message={state.error} />
+                </p>
+            )}
             <div className="commit-actions">
                 <Button variant="secondary" isDisabled={state.busy} onPress={close}>Cancel</Button>
                 {state.preview

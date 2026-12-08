@@ -1,4 +1,4 @@
-import type { Workspace } from "@laneway/shared"
+import { gitLockfileMessage, type Workspace } from "@laneway/shared"
 import { describe, expect, test } from "bun:test"
 import { type AppSnapshot, createAppController } from "../src/renderer/react/app-controller"
 import type { Notice } from "../src/renderer/react/notice"
@@ -178,6 +178,24 @@ describe("app controller", () => {
 
         controller.dismissNotice(discarded!)
         expect(ready(controller.snapshot()).notice?.message).toBe("Published two.")
+    })
+
+    test("a notice of a failure Git lockfiles caused removes them on request, then says to try again", async () => {
+        let removed: { gitDirectory: string; lockfiles: string[] }[] = []
+        let controller = await started(fakeLaneway({
+            removeGitLockfiles: async (gitDirectory, lockfiles) => {
+                removed.push({ gitDirectory, lockfiles })
+                return { ok: true }
+            },
+        }))
+        let failure = gitLockfileMessage("D:\\Source\\app\\.git", [{ path: "refs/heads/topic.lock", ageMs: 6 * 3_600_000 }])
+
+        controller.notify({ code: "rebase.failed", message: `Couldn't rebase topic: ${failure}` })
+        ready(controller.snapshot()).notice?.action?.run()
+        await settle()
+
+        expect(removed).toEqual([{ gitDirectory: "D:\\Source\\app\\.git", lockfiles: ["refs/heads/topic.lock"] }])
+        expect(ready(controller.snapshot()).notice).toMatchObject({ message: "Removed the lockfile. Try again.", transient: true })
     })
 
     test("cancelling the open dialog leaves no notice, and an opened repository is confirmed", async () => {

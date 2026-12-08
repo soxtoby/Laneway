@@ -1,5 +1,5 @@
 import { isText, normalize, previewWorktree, readRegisteredWorktrees } from "@laneway/git"
-import { CommitDraftSchema, type ConflictActionResult, ConflictRequestSchema, DiscardRequestSchema, type DiscardResult, type DiscardUndoResult, type FetchActionResult, FetchRequestSchema, type FetchResult, type HistoricalEditActionResult, HistoricalEditRequestSchema, type LocalActionResult, LocalRequestSchema, type PublishActionResult, type PublishProgress, type PublishRequest, PublishRequestSchema, type PullActionResult, type PullProgress, PullRequestSchema, type RecoveryActionResult, RecoveryRequestSchema, type WorktreeActionResult, type WorktreePreviewResult, WorktreeRequestSchema } from "@laneway/shared"
+import { CommitDraftSchema, type ConflictActionResult, ConflictRequestSchema, DiscardRequestSchema, type DiscardResult, type DiscardUndoResult, type FetchActionResult, FetchRequestSchema, type FetchResult, type GitLockfileRemovalResult, type HistoricalEditActionResult, HistoricalEditRequestSchema, type LocalActionResult, LocalRequestSchema, type PublishActionResult, type PublishProgress, type PublishRequest, PublishRequestSchema, type PullActionResult, type PullProgress, PullRequestSchema, type RecoveryActionResult, RecoveryRequestSchema, type WorktreeActionResult, type WorktreePreviewResult, WorktreeRequestSchema } from "@laneway/shared"
 import { ipcMain, type WebContents } from "electron"
 import { mkdtemp, rm, rmdir, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -7,6 +7,7 @@ import { join } from "node:path"
 import type { CommitDrafts } from "../commit-drafts"
 import { WorkingDiscards } from "../discard"
 import { type EngineCommandResult, runEngineCommand } from "../engine"
+import { removeGitLockfiles } from "../git-lockfiles"
 import { runPublish } from "../publish"
 import type { OpenRepositories } from "../repositories"
 
@@ -28,6 +29,7 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
     registerDiscardHandlers()
     registerWorktreeHandlers()
     registerHistoricalEditHandlers()
+    registerLockfileHandlers()
 
     // Discards bypass the engine: they are renames plus one Git call, and stay outside the Operation History.
     function registerDiscardHandlers() {
@@ -449,6 +451,20 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
                 if (result.exitCode)
                     throw new Error(result.messages.find(message => message.type == "error")?.message ?? result.diagnostics)
 
+                return { ok: true }
+            } catch (error) {
+                return { ok: false, error: { message: error instanceof Error ? error.message : String(error) } }
+            }
+        })
+    }
+
+    // A failure Git lockfiles caused names them, and the user removes those they judge left behind.
+    function registerLockfileHandlers() {
+        ipcMain.handle("git:remove-lockfiles", async (_event, gitDirectory: unknown, lockfiles: unknown): Promise<GitLockfileRemovalResult> => {
+            try {
+                if (typeof gitDirectory != "string" || !Array.isArray(lockfiles) || !lockfiles.every(path => typeof path == "string"))
+                    throw new Error("Choose the lockfiles to remove.")
+                await removeGitLockfiles(repositories.list().map(repository => repository.commonDirectory), gitDirectory, lockfiles)
                 return { ok: true }
             } catch (error) {
                 return { ok: false, error: { message: error instanceof Error ? error.message : String(error) } }

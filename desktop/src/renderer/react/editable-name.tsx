@@ -1,6 +1,7 @@
 import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import { type KeyboardEvent, useEffect, useRef, useState } from "react"
 import { Button as AriaButton } from "react-aria-components"
+import { FailureText } from "./failure-text"
 import { errorMessage } from "./notice"
 
 interface EditableNameProps {
@@ -96,7 +97,11 @@ export function EditableName({ name, label, isDisabled, onCommit, saveOnBlur }: 
                             cancel()
                     }}
                 />
-                {error && <small role="alert">{error}</small>}
+                {error && (
+                    <small role="alert">
+                        <FailureText message={error} />
+                    </small>
+                )}
             </span>
         )
     }

@@ -40,6 +40,7 @@ contextBridge.exposeInMainWorld("laneway", {
     executeWorktree: (repositoryId: string, request: WorktreeRequest, token?: string) => ipcRenderer.invoke("worktree:execute", repositoryId, request, token),
     transitionOperation: (repositoryId: string, action: "undo" | "redo", basename?: string) =>
         ipcRenderer.invoke("worktree:history", repositoryId, action, basename),
+    removeGitLockfiles: (gitDirectory: string, lockfiles: string[]) => ipcRenderer.invoke("git:remove-lockfiles", gitDirectory, lockfiles),
     readChanges: (repositoryId: string, requestId: string, request: ChangesRequest) => ipcRenderer.invoke("changes:read", repositoryId, requestId, request),
     readChangedWorktrees: (repositoryId: string) => ipcRenderer.invoke("changes:worktrees", repositoryId),
     readFileHistory: (repositoryId: string, requestId: string, request: FileHistoryRequest) =>

@@ -231,6 +231,7 @@ export function fakeLaneway(overrides: Partial<Window["laneway"]> = {}): Window[
         previewWorktree: async () => ({ ok: false, error: { message: "Worktree operations unavailable" } }),
         executeWorktree: async () => ({ ok: false, error: { message: "Worktree operations unavailable" } }),
         transitionOperation: async () => ({ ok: true }),
+        removeGitLockfiles: async () => ({ ok: true }),
         readChanges: async () => ({ ok: false, error: { code: "git.command-failed", message: "Changes unavailable" } }),
         readChangedWorktrees: async () => ({ ok: true, changes: { count: 0, version: "clean" } }),
         markChangesSeen: async () => {},

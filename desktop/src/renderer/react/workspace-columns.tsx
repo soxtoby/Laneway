@@ -19,6 +19,7 @@ import { ColumnFilter } from "./column-filter"
 import { navigationKeyDown } from "./column-navigation"
 import { ComparisonWorkingChanges } from "./comparison-working-changes"
 import { DiffColumn, minimumDiffColumnWidth } from "./diff-column"
+import { FailureText } from "./failure-text"
 import { CommitDiffColumn, FileHistoryColumn, HostedDiffScope } from "./file-history"
 import { type AuxiliaryView, type CommitDiffView, type FileHistoryView, hostedView, type Inspection, type InspectionSnapshot } from "./inspection"
 import { type Publish, publishBranches } from "./publish"
@@ -744,7 +745,11 @@ function RecoveryPanel({ recovery, busy, error, onResolve }: {
             <p className="recovery-help">Recover restores the saved worktree and backs up leftover files.</p>
             <p className="recovery-help">Remove deletes leftover files and keeps only the saved Git state for Undo.</p>
             {busy && <p role="status">Resolving worktree removal…</p>}
-            {error && <p className="recovery-error" role="alert">{error}</p>}
+            {error && (
+                <p className="recovery-error" role="alert">
+                    <FailureText message={error} />
+                </p>
+            )}
             <details>
                 <summary>Details</summary>
                 <p>Operation: {recovery.operationId}</p>

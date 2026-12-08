@@ -1,7 +1,8 @@
+import { findGitLockfileFailure } from "@laneway/shared"
 import { describe, expect, test } from "bun:test"
 import { mkdir, open, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { resolve } from "node:path"
+import { dirname, resolve } from "node:path"
 import { createRepository, enginePath, parseNdjson, runEngineAt, runGitAt, waitForFile } from "./engine-fixture"
 
 describe("Laneway Engine executable", () => {
@@ -67,12 +68,12 @@ describe("Laneway Engine executable", () => {
         }
     })
 
-    test("a Git lockfile blocks a Laneway mutation before refs change", async () => {
+    test.each(["index.lock", "refs/heads/topic.lock"])("a Git lockfile at %s blocks a Laneway mutation before refs change, naming it", async path => {
         let repository = await createRepository()
         let testEnvironment = { LANEWAY_ENABLE_TEST_COMMANDS: "1" }
 
         try {
-            await writeFile(resolve(repository, ".git", "index.lock"), "external Git owns this lock")
+            await writeFile(resolve(repository, ".git", path), "external Git owns this lock")
             let mutation = await runEngineAt(
                 repository,
                 ["test-mutation", "--value", "blocked", "--json"],
@@ -80,23 +81,26 @@ describe("Laneway Engine executable", () => {
             )
 
             expect(mutation.exitCode).toBe(1)
-            expect(parseNdjson(mutation.stdout).at(-1)).toMatchObject({
+            let failure = parseNdjson(mutation.stdout).at(-1) as { message: string }
+            expect(failure).toMatchObject({
                 type: "error",
                 code: "operation.precondition-failed",
-                details: { reason: "git-lockfile-present" },
+                details: { reason: "git-lockfile-present", lockfiles: [path] },
             })
+            expect(findGitLockfileFailure(failure.message)?.lockfiles).toEqual([path])
             expect(runGitAt(repository, "rev-parse", "--verify", "--quiet", "refs/laneway/test/fixture").exitCode).toBe(1)
         } finally {
             await rm(repository, { recursive: true, force: true })
         }
     })
 
-    test("an unrelated .lock file in the Git directory does not block a Laneway mutation", async () => {
+    test.each(["project.lock", "refs/remotes/origin/HEAD.lock"])("a .lock file at %s, which no Laneway mutation changes, does not block one", async path => {
         let repository = await createRepository()
         let testEnvironment = { LANEWAY_ENABLE_TEST_COMMANDS: "1" }
 
         try {
-            await writeFile(resolve(repository, ".git", "project.lock"), "")
+            await mkdir(dirname(resolve(repository, ".git", path)), { recursive: true })
+            await writeFile(resolve(repository, ".git", path), "")
             let mutation = await runEngineAt(
                 repository,
                 ["test-mutation", "--value", "allowed", "--json"],

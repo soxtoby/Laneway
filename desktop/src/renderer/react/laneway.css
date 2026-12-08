@@ -2732,6 +2732,23 @@
     overflow-wrap: anywhere;
 }
 
+/* An action within a sentence, such as a failure's offer to remove the Git lockfiles that caused it. */
+.inline-action {
+    color: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+
+    &[data-disabled] {
+        cursor: default;
+        text-decoration: none;
+    }
+
+    &[data-focus-visible] {
+        outline: 2px solid var(--focus-ring-color);
+        outline-offset: 2px;
+    }
+}
+
 .field-with-action {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

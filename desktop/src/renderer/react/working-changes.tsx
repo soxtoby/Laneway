@@ -16,6 +16,7 @@ import { type ComparisonColumnNode, comparisonHistorySource } from "./comparison
 import type { Landing, TransferSelection } from "./composition"
 import { ColumnDiffPanel } from "./diff-panel"
 import { EditableName } from "./editable-name"
+import { FailureText } from "./failure-text"
 import { fileListViewOptions } from "./file-list-view"
 import { type FileInspection, FileRowsLayout, FileTree, revealRow } from "./file-tree"
 import { applySelection } from "./historical-edit"
@@ -283,7 +284,11 @@ export function WorkingChanges({ column, path, inspected, inspection, createComp
                             </>
                         )}
                         {list("working-unstaged", "Working Changes files")}
-                        {state.error && <p className="commit-notice" role="status">{state.error}</p>}
+                        {state.error && (
+                            <p className="commit-notice" role="status">
+                                <FailureText message={state.error} />
+                            </p>
+                        )}
                     </div>
                 )}
             </div>

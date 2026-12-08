@@ -9,7 +9,8 @@ import type { BranchGraphReadOptions, FetchRequest, FetchResult, PublishRequest,
 import type { RecoveryRequest, RecoveryStatusResult, WorktreeRecovery } from "@laneway/shared"
 import type { HistoricalEditRequest, HistoricalEditResult } from "@laneway/shared"
 import type { GitResult } from "@laneway/shared"
-import { lstat, readdir, readFile, readlink, rename, rm } from "node:fs/promises"
+import { blockingGitLockfiles, type GitLockfile, gitLockfileMessage } from "@laneway/shared"
+import { lstat, readdir, readFile, readlink, rename, rm, stat } from "node:fs/promises"
 import { dirname, join, resolve, sep } from "node:path"
 import { isFileExtraction } from "../composition/file-extraction"
 import { conflictMutation, conflictPaths, executeConflict, suspendWorkingConflicts } from "../conflicts/conflict-operations"
@@ -327,9 +328,7 @@ class OperationRuntime {
         mutate: (recorder: ChangeRecorder, operationId: string) => Promise<void>,
         { crashAfter, recorded = true, removing, holdAfterIntentMs }: RecordOptions = {},
     ): Promise<StoredOperation> {
-        let locks = await findGitLockfiles(this.repository.descriptor.commonDirectory)
-        if (locks.length)
-            throw gitLockfileError(locks)
+        await refuseGitLockfiles(this.repository.descriptor.commonDirectory)
 
         let before = await captureSnapshot(this.repository)
         let projection = await this.store.readHistory()
@@ -420,9 +419,7 @@ class OperationRuntime {
 
     /** Undoes or redoes a recorded operation by applying its changes in the chosen direction, and records what that did. */
     private async transition(operation: StoredOperation, action: "undo" | "redo", crashAfter?: JournalPhase, basename?: string) {
-        let locks = await findGitLockfiles(this.repository.descriptor.commonDirectory)
-        if (locks.length)
-            throw gitLockfileError(locks)
+        await refuseGitLockfiles(this.repository.descriptor.commonDirectory)
 
         let changes = operation.changes!
         if (basename) {
@@ -640,9 +637,7 @@ class OperationRuntime {
 
         try {
             if (operation.changes) {
-                let lockfiles = await findGitLockfiles(this.repository.descriptor.commonDirectory)
-                if (lockfiles.length)
-                    throw gitLockfileError(lockfiles)
+                await refuseGitLockfiles(this.repository.descriptor.commonDirectory)
                 await this.verifyRefs(action == "undo" ? invertChanges(operation.changes) : operation.changes, action)
             } else {
                 await validatePreconditions(this.repository, operation, action)
@@ -711,9 +706,7 @@ class OperationRuntime {
         let worktree = operation.removing
         if (normalize(worktree.path) == normalize(this.repository.descriptor.mainWorktree))
             throw new OperationRuntimeError("operation.precondition-failed", "The Main Worktree cannot be removed or replaced.")
-        let locks = await findGitLockfiles(this.repository.descriptor.commonDirectory)
-        if (locks.length)
-            throw gitLockfileError(locks)
+        await refuseGitLockfiles(this.repository.descriptor.commonDirectory)
 
         let registrations = await readRegisteredWorktrees(this.repository)
         let registered = registrations.find(w => normalize(w.path) == normalize(worktree.path))
@@ -1348,8 +1341,8 @@ async function validatePreconditions(repository: RepositoryGit, operation: Store
         return validateNativeUndo(repository, operation.nativeUndo, action == "undo" ? "undo" : "redo")
 
     let gitLockfiles = await findGitLockfiles(operation.gitCommonDirectory)
-    if (!sameStrings(gitLockfiles, operation.expectedGitLockfiles))
-        throw gitLockfileError(gitLockfiles)
+    if (!sameStrings(gitLockfiles.map(lockfile => lockfile.path), operation.expectedGitLockfiles))
+        throw gitLockfileError(operation.gitCommonDirectory, gitLockfiles)
 
     if (operation.checkpoint) {
         if (!await checkpointMatches(repository, operation.checkpoint.expected)) {
@@ -1412,32 +1405,40 @@ async function validatePreconditions(repository: RepositoryGit, operation: Store
     }
 }
 
+/** Refuses an operation while Git lockfiles could stop it partway. */
+async function refuseGitLockfiles(commonDirectory: string) {
+    let lockfiles = await findGitLockfiles(commonDirectory)
+    if (lockfiles.length)
+        throw gitLockfileError(commonDirectory, lockfiles)
+}
+
+/** The lockfiles that could stop a Laneway Operation, ignoring those on what no operation changes. */
 async function findGitLockfiles(commonDirectory: string) {
-    let lockfiles: string[] = []
-    let commonLockfiles = new Set(["config.lock", "gc.log.lock", "HEAD.lock", "index.lock", "packed-refs.lock", "shallow.lock"])
+    let nested = await Promise.all(blockingGitLockfiles.directories.map(directory => filesUnder(commonDirectory, directory)))
+    let paths = [...blockingGitLockfiles.files, ...nested.flat().filter(path => path.endsWith(".lock"))]
+    let lockfiles = await Promise.all(paths.map(path => readLockfile(commonDirectory, path)))
+    return lockfiles.filter(lockfile => lockfile != undefined).sort((left, right) => left.path < right.path ? -1 : 1)
+}
 
-    await visit(commonDirectory, "", false)
-    for (let subtree of ["refs", "logs", "worktrees"])
-        await visit(resolve(commonDirectory, subtree), subtree, true)
-    return lockfiles.sort()
+async function filesUnder(commonDirectory: string, directory: string) {
+    try {
+        let entries = await readdir(resolve(commonDirectory, directory), { recursive: true })
+        return entries.map(entry => `${directory}/${entry.replaceAll("\\", "/")}`)
+    } catch (error) {
+        if (error instanceof Error && "code" in error && error.code == "ENOENT")
+            return []
+        throw error
+    }
+}
 
-    async function visit(directory: string, relativeDirectory: string, recursive: boolean) {
-        let entries
-        try {
-            entries = await readdir(directory, { withFileTypes: true })
-        } catch (error) {
-            if (error instanceof Error && "code" in error && error.code == "ENOENT")
-                return
-            throw error
-        }
-
-        for (let entry of entries) {
-            let relativePath = relativeDirectory ? `${relativeDirectory}/${entry.name}` : entry.name
-            if (recursive && entry.isDirectory())
-                await visit(resolve(directory, entry.name), relativePath, true)
-            else if (entry.isFile() && entry.name.endsWith(".lock") && (relativeDirectory || commonLockfiles.has(entry.name)))
-                lockfiles.push(relativePath)
-        }
+async function readLockfile(commonDirectory: string, path: string): Promise<GitLockfile | undefined> {
+    try {
+        let file = await stat(resolve(commonDirectory, path))
+        return file.isFile() ? { path, ageMs: Date.now() - file.mtimeMs } : undefined
+    } catch (error) {
+        if (error instanceof Error && "code" in error && error.code == "ENOENT")
+            return undefined
+        throw error
     }
 }
 
@@ -1445,11 +1446,11 @@ function sameStrings(left: string[], right: string[]) {
     return left.length == right.length && left.every((value, index) => value == right[index])
 }
 
-function gitLockfileError(lockfiles: string[]) {
+function gitLockfileError(commonDirectory: string, lockfiles: GitLockfile[]) {
     return new OperationRuntimeError(
         "operation.precondition-failed",
-        `Git lockfiles prevent the Laneway Operation: ${lockfiles.join(", ")}.`,
-        { reason: "git-lockfile-present", lockfiles },
+        gitLockfileMessage(commonDirectory, lockfiles),
+        { reason: "git-lockfile-present", lockfiles: lockfiles.map(lockfile => lockfile.path) },
     )
 }
 

@@ -11,6 +11,7 @@ import { CommandLensDialog } from "./command-lens-dialog"
 import { CommitAgesShown } from "./commit-age"
 import { ComparisonPickerDialog } from "./comparison-picker-dialog"
 import { ContextMenuHost } from "./context-menu"
+import { GitLockfileRemoval } from "./failure-text"
 import { FileScriptsScope } from "./file-scripts"
 import { GitSettingsDialog } from "./git-settings-dialog"
 import { ReturnDialog } from "./historical-edit-banner"
@@ -44,9 +45,11 @@ export function App({ api, controller }: { api: IconImageApi; controller: AppCon
         return <StartupFailed error={snapshot.error} onRetry={() => void controller.start()} />
     return (
         <FileScriptsScope value={controller}>
-            <ContextMenuHost>
-                <Shell api={api} controller={controller} snapshot={snapshot} />
-            </ContextMenuHost>
+            <GitLockfileRemoval value={controller.removeGitLockfiles}>
+                <ContextMenuHost>
+                    <Shell api={api} controller={controller} snapshot={snapshot} />
+                </ContextMenuHost>
+            </GitLockfileRemoval>
         </FileScriptsScope>
     )
 }

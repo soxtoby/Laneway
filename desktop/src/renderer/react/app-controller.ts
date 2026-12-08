@@ -1,5 +1,5 @@
-import type { Appearance, BranchHistoryCommit, FileListView, OpenRepository, RepositoryIdentity, Workspace, WorkspaceColumn } from "@laneway/shared"
-import { defaultFileListView } from "@laneway/shared"
+import type { Appearance, BranchHistoryCommit, FileListView, GitLockfileFailure, OpenRepository, RepositoryIdentity, Workspace, WorkspaceColumn } from "@laneway/shared"
+import { defaultFileListView, findGitLockfileFailure } from "@laneway/shared"
 import { type BackgroundFetch, createBackgroundFetch } from "./background-fetch"
 import { type BranchRebase, createBranchRebase } from "./branch-rebase"
 import { type BranchWorkspace, createBranchWorkspace } from "./branch-workspace"
@@ -120,6 +120,8 @@ export interface AppController extends Store<AppSnapshot> {
     resetWorkspace(): Promise<void>
     /** Quits, installs the downloaded update, and starts the new version. */
     installUpdate(): void
+    /** Removes the lockfiles a failure named, which the user judged left behind. */
+    removeGitLockfiles(failure: GitLockfileFailure): Promise<void>
     /** Shows a notice in place of the current one; the returned function withdraws it if it is still showing. */
     notify(notice: Notice): () => void
     dismissNotice(notice: Notice): void
@@ -179,10 +181,38 @@ export function createAppController(api: Api): AppController {
     }
 
     function notify(notice: Notice) {
+        let shown = offeringLockfileRemoval(notice)
         let replaced = ready()?.notice
-        update({ notice })
+        update({ notice: shown })
         replaced?.closed?.()
-        return () => controller.dismissNotice(notice)
+        return () => controller.dismissNotice(shown)
+    }
+
+    // Any failure Git lockfiles caused offers to remove them, unless it offers something else.
+    function offeringLockfileRemoval(notice: Notice): Notice {
+        let failure = notice.action ? undefined : findGitLockfileFailure(notice.message)
+        return failure
+            ? {
+                ...notice,
+                action: { label: failure.lockfiles.length == 1 ? "Remove lockfile" : "Remove lockfiles", run: () => void removeNoticedLockfiles(failure) },
+            }
+            : notice
+    }
+
+    async function removeNoticedLockfiles(failure: GitLockfileFailure) {
+        let lockfiles = failure.lockfiles.length == 1 ? "the lockfile" : "the lockfiles"
+        try {
+            await removeGitLockfiles(failure)
+            notify({ code: "git.lockfiles-removed", message: `Removed ${lockfiles}. Try again.`, transient: true })
+        } catch (error) {
+            notify({ code: "git.lockfiles-remove-failed", message: `Couldn't remove ${lockfiles}: ${errorMessage(error)}` })
+        }
+    }
+
+    async function removeGitLockfiles(failure: GitLockfileFailure) {
+        let result = await api.removeGitLockfiles(failure.gitDirectory, failure.lockfiles)
+        if (!result.ok)
+            throw new Error(result.error.message)
     }
 
     let entry = createRepositoryEntry({ api, notify, workspaceOpened: showWorkspace, openRepository: () => controller.openRepository() })
@@ -678,6 +708,8 @@ export function createAppController(api: Api): AppController {
         installUpdate() {
             void api.installUpdate()
         },
+
+        removeGitLockfiles,
 
         notify,
 

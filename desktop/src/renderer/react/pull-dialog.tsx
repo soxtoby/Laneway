@@ -5,6 +5,7 @@ import { Disclosure, DisclosureHeader, DisclosurePanel } from "@laneway/ui/kit/D
 import { Modal } from "@laneway/ui/kit/Modal"
 import { useState } from "react"
 import { DialogHeader } from "./dialog-header"
+import { FailureText } from "./failure-text"
 import type { PullLatest } from "./pull-latest"
 import { useSnapshot } from "./use-snapshot"
 
@@ -39,7 +40,11 @@ export function PullDialog({ pull, onResolve }: { pull: PullLatest; onResolve(re
                     <Heading slot="title">Pull latest</Heading>
                 </DialogHeader>
                 <div className="pull-outcome-body">
-                    {outcome?.error && <p className="pull-error" role="alert">{outcome.error}</p>}
+                    {outcome?.error && (
+                        <p className="pull-error" role="alert">
+                            <FailureText message={outcome.error} />
+                        </p>
+                    )}
                     {result && (
                         <>
                             <p className="pull-summary">{result.message}</p>

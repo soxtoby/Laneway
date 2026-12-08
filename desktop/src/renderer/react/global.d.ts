@@ -9,6 +9,7 @@ import type { FetchActionResult, FetchRequest, PullActionResult, PullProgress, P
 import type { PublishActionResult, PublishProgress, PublishRequest } from "@laneway/shared"
 import type { RecoveryActionResult, RecoveryRequest } from "@laneway/shared"
 import type { HistoricalEditActionResult, HistoricalEditRequest } from "@laneway/shared"
+import type { GitLockfileRemovalResult } from "@laneway/shared"
 
 interface EngineStatusReady {
     state: "ready"
@@ -76,6 +77,8 @@ declare global {
             /** A checkout may go without a review's token, as the engine reviews it as it starts. */
             executeWorktree(repositoryId: string, request: WorktreeRequest, token?: string): Promise<WorktreeActionResult>
             transitionOperation(repositoryId: string, action: "undo" | "redo", basename?: string): Promise<WorktreeActionResult>
+            /** Removes lockfiles a failure named from an open repository's Git directory, once the user judges them left behind. */
+            removeGitLockfiles(gitDirectory: string, lockfiles: string[]): Promise<GitLockfileRemovalResult>
             readChanges(repositoryId: string, requestId: string, request: ChangesRequest): Promise<ChangesResult>
             /** How many of a repository's worktrees have Working Changes, read without holding up Git elsewhere. */
             readChangedWorktrees(repositoryId: string): Promise<ChangedWorktreesResult>
