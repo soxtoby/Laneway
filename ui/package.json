@@ -8,7 +8,8 @@
         "./theme.css": "./src/theme.css",
         "./controls": "./src/controls.tsx",
         "./icons": "./src/icons.tsx",
-        "./icon-nodes": "./src/icon-nodes.ts"
+        "./icon-nodes": "./src/icon-nodes.ts",
+        "./selection": "./src/selection.ts"
     },
     "dependencies": {
         "@tabler/icons-react": "^3.50.0",

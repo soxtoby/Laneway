@@ -425,6 +425,7 @@
     font-size: var(--font-size);
     line-height: 1.5;
     overflow-wrap: anywhere;
+    user-select: text;
 
     &[data-layout="split"] {
         display: grid;
@@ -436,9 +437,27 @@
         }
     }
 
+    /* Each side spans every row, and lays its blocks out on the rows of the diff, so they align with the other side's. */
+    > .markdown-side {
+        min-width: 0;
+        display: grid;
+        grid-row: 1 / -1;
+        grid-template-rows: subgrid;
+        grid-template-columns: minmax(0, 1fr);
+
+        &[data-side="deletions"] {
+            grid-column: 1;
+        }
+
+        &[data-side="additions"] {
+            grid-column: 2;
+        }
+    }
+
     > .markdown-gap {
         display: block;
         height: var(--spacing-6);
+        user-select: none;
         margin: var(--spacing-1) 0 var(--spacing-1) var(--spacing-3);
         color: var(--text-color-placeholder);
         font-size: var(--font-size-sm);

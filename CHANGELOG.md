@@ -36,6 +36,7 @@
 
 ### Fixed
 
+- Select and copy text in rendered Markdown diffs in diff columns and File History, as in code diffs. A selection stays within its file, and side by side, on the side you start it on.
 - Turning **Show entire files** on or off keeps each diff on screen until it has been read again, rather than replacing it with "Reading diff…" meanwhile.
 - Undoing the discard of a partly staged file puts back what was staged, rather than staging the whole file.
 - Undoing a discard always brings the file back into Working Changes. Before, a file discarded within a second of being edited could come back without showing as changed, so committing all changes would leave it out.

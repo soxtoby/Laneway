@@ -3,6 +3,7 @@ import type { DiffLayout, FileDiffPage, FileVersion, RemoteImageResult } from "@
 import { Hint } from "@laneway/ui/controls"
 import { BrokenPictureIcon, CautionIcon, DangerIcon, ImportantIcon, NoteIcon, TipIcon, WarningIcon } from "@laneway/ui/icons"
 import { Button } from "@laneway/ui/kit/Button"
+import { holdSelection } from "@laneway/ui/selection"
 import type { ElementContent } from "hast"
 import { type Components, toJsxRuntime } from "hast-util-to-jsx-runtime"
 import { type ComponentProps, type ComponentType, createContext, Fragment, type ReactNode, useContext, useEffect, useEffectEvent, useRef, useState } from "react"
@@ -32,9 +33,15 @@ interface MarkdownDiffProps {
     reader: MarkdownReader
 }
 
-type Item = { kind: "row"; row: DiffRow; index: number } | { kind: "gap"; start: number; count: number }
+type RowItem = { kind: "row"; row: DiffRow; index: number }
+type GapItem = { kind: "gap"; start: number; count: number }
+type Item = RowItem | GapItem
+
+type MarkdownCell = ReturnType<typeof markdownCells>[number]
 
 type Side = "old" | "new"
+
+let sides = ["deletions", "additions"] as const
 
 let MarkdownContext = createContext<{ page?: FileDiffPage; reader?: MarkdownReader }>({})
 
@@ -89,6 +96,25 @@ export function MarkdownDiff({ page, layout, reader }: MarkdownDiffProps) {
     let split = layout == "split" && !single
     let items = single || page.entireFile ? diff.rows.map((row, index): Item => ({ kind: "row", row, index })) : collapse(diff.rows, expanded, active?.block)
     let unchanged = !single && diff.rows.every(row => row.change == "unchanged")
+    let cell = (item: RowItem, { nodes, side }: MarkdownCell) => (
+        <div key={`${item.index}-${side}`} className="markdown-cell" data-change={item.row.change} data-row={item.index} data-side={side}>
+            {render(
+                markMarkdown(nodes, query ?? "", active?.block == item.index && active.side == side ? active.offset : undefined),
+                side == "deletions" ? "old" : "new",
+            )}
+        </div>
+    )
+    let gap = (item: GapItem, row?: number) => (
+        <Button
+            key={`gap-${item.start}`}
+            variant="quiet"
+            className="markdown-gap"
+            style={row == undefined ? undefined : { gridRow: row }}
+            onPress={() => setExpanded(new Set([...expanded, item.start]))}
+        >
+            Show {item.count} unchanged blocks
+        </Button>
+    )
     return (
         <MarkdownContext value={{ page, reader }}>
             {unchanged && <p className="diff-message">The rendered document is unchanged.</p>}
@@ -99,36 +125,27 @@ export function MarkdownDiff({ page, layout, reader }: MarkdownDiffProps) {
                 tabIndex={0}
                 data-layout={split ? "split" : "unified"}
                 data-whole={single || undefined}
+                style={split ? { gridTemplateRows: `repeat(${items.length}, auto)` } : undefined}
+                onPointerDown={split ? undefined : holdSelection}
             >
-                {items.map(item =>
-                    item.kind == "gap"
-                        ? (
-                            <Button
-                                key={`gap-${item.start}`}
-                                variant="quiet"
-                                className="markdown-gap"
-                                onPress={() => setExpanded(new Set([...expanded, item.start]))}
-                            >
-                                Show {item.count} unchanged blocks
-                            </Button>
-                        )
-                        : (
-                            <Fragment key={item.index}>
-                                {markdownCells(item.row, split).map(cell => (
-                                    <div key={cell.side} className="markdown-cell" data-change={item.row.change} data-row={item.index} data-side={cell.side}>
-                                        {render(
-                                            markMarkdown(
-                                                cell.nodes,
-                                                query ?? "",
-                                                active?.block == item.index && active.side == cell.side ? active.offset : undefined,
-                                            ),
-                                            cell.side == "deletions" ? "old" : "new",
-                                        )}
-                                    </div>
-                                ))}
-                            </Fragment>
-                        )
-                )}
+                {split
+                    ? (
+                        // Each side is a column of its own, which holds a selection made in it, with its blocks in the
+                        // rows they share with the other side's, and room left in its column for the gaps across both.
+                        <>
+                            {sides.map(side => (
+                                <div key={side} className="markdown-side" data-side={side} onPointerDown={holdSelection}>
+                                    {items.flatMap(item =>
+                                        item.kind == "gap"
+                                            ? [<div key={`gap-${item.start}`} />]
+                                            : markdownCells(item.row, true).filter(each => each.side == side).map(each => cell(item, each))
+                                    )}
+                                </div>
+                            ))}
+                            {items.map((item, index) => item.kind == "gap" && gap(item, index + 1))}
+                        </>
+                    )
+                    : items.flatMap(item => item.kind == "gap" ? [gap(item)] : markdownCells(item.row, false).map(each => cell(item, each)))}
             </div>
         </MarkdownContext>
     )
