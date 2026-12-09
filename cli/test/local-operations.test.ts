@@ -171,6 +171,40 @@ test("stash apply consumes stash, undo restores it, conflicts keep stash and mar
     expect(marked).toContain(">>>>>>> Stashed changes (")
     expect(git(path, "rev-parse", "refs/stash")).toBe(objectId)
 }, 60_000)
+test("moving a stash gives it to another branch or none, and undo gives it back; a rename takes it along, and a delete leaves it on none", async () => {
+    let path = await fixture()
+    git(path, "branch", "other")
+    await writeFile(join(path, "a.txt"), "stashed\n")
+    await perform(path, { action: "stash-create", path, label: "saved" })
+    let objectId = git(path, "rev-parse", "refs/stash")
+    let owner = async () => (await preview(path, { action: "stage", path, unstage: false })).stashes.find(stash => stash.objectId == objectId)?.branch
+
+    expect(await owner()).toBe("main")
+    expect((await perform(path, { action: "stash-move", objectId, branch: "other" })).status).toBe("performed")
+    expect(await owner()).toBe("other")
+    expect(git(path, "rev-parse", "refs/stash")).toBe(objectId)
+    expect(git(path, "status", "--porcelain")).toBe("")
+
+    await transition(path, "undo")
+    expect(await owner()).toBe("main")
+    await transition(path, "redo")
+    expect(await owner()).toBe("other")
+
+    await perform(path, { action: "branch-rename", name: "other", newName: "renamed" })
+    expect(await owner()).toBe("renamed")
+    await perform(path, { action: "stash-move", objectId, branch: null })
+    expect(await owner()).toBeNull()
+    await perform(path, { action: "stash-move", objectId, branch: "renamed" })
+    await perform(path, { action: "branch-delete", name: "renamed", confirmed: true })
+    expect(await owner()).toBeNull()
+
+    expect(await perform(path, { action: "stash-move", objectId, branch: "missing" })).toMatchObject({
+        status: "failed",
+        message: "Choose a local branch for the stash.",
+    })
+    expect(await owner()).toBeNull()
+}, 60_000)
+
 test("hook changes request review; failed hooks preserve draft content without creating a commit", async () => {
     let path = await fixture()
     let hook = join(path, ".git", "hooks", "pre-commit")

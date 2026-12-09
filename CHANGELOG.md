@@ -18,6 +18,8 @@
 - Ignore whitespace in diffs: choose **Ignore whitespace** from the chevron beside **Show whitespace** on any file's diff, which stays highlighted while it's on. Lines that differ only in whitespace, such as indentation, show as unchanged in every diff until you turn it off again or Laneway restarts. While it's on, you can't choose lines in a diff.
 - Open a file in your editor from its diff. In a diff column, the chevron beside a file's copy button saves a **file script**, such as `code --goto {file}[:{line}]`, for every repository unless you untick that. The button then runs your last file script, and a file's menu lists them all, in file lists too. Right-click a line in a diff column to run one at that line, or to copy the path with the line.
 - A test file's diff lists the tests it adds, removes, and modifies, each marked with an icon, in the file's order. Press a test to see its lines, and again to hide them. A button below them lists the unchanged tests, and where lines outside the tests changed too, a note says so, with **Show all lines** to see them. Turn off **Show tests** in the diff's toolbar to see the file's lines; test files' diffs you open after that show their lines too, until you turn it back on or Laneway restarts. Test files are recognized in JavaScript, TypeScript, Python, Go, Rust, Java, Kotlin, C#, and Ruby.
+- Open a stash in a column of its own to see everything in it before you apply or drop it: press its marker in the Branch Graph, or choose **Open in a column** from the ⋯ menu on its card above Working Changes. The column lists every file the stash holds, untracked files included, compared with the commit it was made on. Its files open in a diff column like a branch's. **Apply** restores the stash to its branch's worktree, or to another from the chevron, and **Drop** removes it; Undo brings it back, with its column.
+- Move a stash to another branch, or to no branch, with **Move to…** in its column or **Move to** in its card's ⋯ menu. The stash shows on that branch from then on; its changes stay as they are until you apply it. Undo moves it back.
 
 ### Changed
 
@@ -34,6 +36,8 @@
 - A diff column closes once it has no files left to show, such as when you commit or discard every change it was showing.
 - A file's diff has one **Side by side** toggle in place of the **Unified** and **Side by side** buttons. Turn it off for the unified layout.
 - A diff column doesn't show generated files' diffs by default, such as lock files, minified bundles, and source maps, the files **Group by file kind** puts under Generated. Each says so, with **Show diff** to show it. Double-clicking a generated file, or opening it with Enter or its **Open in diff column** button, shows its diff straight away.
+- The header's **Stashes** button and its dialog are gone. Open a stash's column from its marker in the Branch Graph or its card above Working Changes; a stash on no branch lists below the Branch Graph.
+- A branch's stashes can be dropped from its column when no worktree has the branch checked out.
 
 ### Fixed
 

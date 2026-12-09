@@ -1,5 +1,5 @@
 import { DiffScopeContext } from "@laneway/diff-view/diff-panel"
-import type { BranchGraph, DiffLayout, FileListView } from "@laneway/shared"
+import type { BranchGraph, BranchGraphMarker, DiffLayout, FileListView } from "@laneway/shared"
 import { type ReactNode, useMemo } from "react"
 import type { AppController } from "./app-controller"
 import type { ColumnView } from "./branch-workspace"
@@ -7,6 +7,7 @@ import { CommitTrail } from "./commit-trail"
 import { ConflictControls } from "./conflict-resolution"
 import { HistoricalEditBanner } from "./historical-edit-banner"
 import type { ColumnInspection } from "./inspection"
+import { StashCardItems, StashColumnBody } from "./stash-column"
 import { TransferScopeContext } from "./transfer"
 import { FileList, StashedChanges, WorkingChanges } from "./working-changes"
 import { allWorktrees } from "./worktree-columns"
@@ -54,8 +55,29 @@ export function ColumnBody({ controller, repositoryId, graph, column, inspected,
             </ColumnScopes>
         )
     }
+    if (column.kind == "stash") {
+        return (
+            <ColumnScopes controller={controller} repositoryId={repositoryId} graph={graph} column={column}>
+                <div className="column-body">
+                    <StashColumnBody
+                        controller={controller}
+                        repositoryId={repositoryId}
+                        graph={graph}
+                        column={column}
+                        inspected={inspected}
+                        busy={busy || blocked}
+                        view={view}
+                    />
+                </div>
+            </ColumnScopes>
+        )
+    }
     let path = columnRoot(column)
     let edit = path ? column.worktree?.historicalEdit : undefined
+    let sessionStashes = allWorktrees(graph).flatMap(worktree => worktree.historicalEdit?.stash ?? [])
+    let stashItems = (stash: BranchGraphMarker) => (
+        <StashCardItems controller={controller} repositoryId={repositoryId} graph={graph} columnId={column.id} stash={stash} />
+    )
     return (
         <ColumnScopes controller={controller} repositoryId={repositoryId} graph={graph} column={column}>
             <div className="column-body">
@@ -75,13 +97,23 @@ export function ColumnBody({ controller, repositoryId, graph, column, inspected,
                             inspection={inspection}
                             createComposer={() => controller.composer(repositoryId, column.id, path, blocked)}
                             blocked={blocked}
-                            sessionStashes={allWorktrees(graph).flatMap(worktree => worktree.historicalEdit?.stash ?? [])}
+                            sessionStashes={sessionStashes}
+                            stashItems={stashItems}
                             view={view}
                             onViewChange={onViewChange}
                         />
                     )
                     : column.kind == "branch" && column.branch.markers.length > 0 && (
-                        <StashedChanges column={column} inspected={inspected} inspection={inspection} view={view} />
+                        <StashedChanges
+                            column={column}
+                            inspected={inspected}
+                            inspection={inspection}
+                            view={view}
+                            sessionStashes={sessionStashes}
+                            stashItems={stashItems}
+                            disabled={busy || blocked}
+                            drop={stash => void controller.stashes.drop(repositoryId, stash)}
+                        />
                     )}
                 {column.kind == "branch" && (
                     <CommitTrail

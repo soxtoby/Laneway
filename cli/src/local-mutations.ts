@@ -271,6 +271,16 @@ export async function mutateLocal(
         delete data.stashes[request.objectId]
 
         await saveMetadata(repository, data)
+    } else if (request.action == "stash-move") {
+        if (!preview.stashes.some(stash => stash.objectId == request.objectId))
+            throw new Error("The stash no longer exists.")
+        if (request.branch != null && !await repository.resolveRef(`refs/heads/${request.branch}`))
+            throw new Error("Choose a local branch for the stash.")
+
+        // Only the branch it shows on changes, so nothing can conflict until it is applied.
+        data.stashes[request.objectId] = request.branch
+
+        await saveMetadata(repository, data)
     } else if (request.action == "commit") {
         if (!preview.branch)
             throw new Error("Create a branch for this worktree before committing.")

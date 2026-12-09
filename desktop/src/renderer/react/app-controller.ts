@@ -23,7 +23,7 @@ import { createRepositoryEntry, type RepositoryEntry } from "./repository-entry"
 import { createRepositoryIdentityEditor, type RepositoryIdentityEditor } from "./repository-identity"
 import { createRepositoryScripts, type RepositoryScriptsController } from "./repository-scripts"
 import { createReword, type Reword } from "./reword"
-import { createStashes, type Stashes } from "./stashes"
+import { createStashes, graphStashes, type Stashes } from "./stashes"
 import { createStore, type Store } from "./store"
 import { createTours, type Tours } from "./tours"
 import { createWorktreeActions, type WorktreeActions } from "./worktree-actions"
@@ -71,7 +71,7 @@ export interface AppController extends Store<AppSnapshot> {
     readonly branches: LocalBranches
     /** Worktree operations, and undoing and redoing the Operation History. */
     readonly worktrees: WorktreeActions
-    /** Every stash in the repository, applied or dropped. */
+    /** Applying, moving, and dropping a stash from its Stash Column or its card. */
     readonly stashes: Stashes
     /** Rebasing branches from the Branch Graph. */
     readonly rebase: BranchRebase
@@ -450,10 +450,18 @@ export function createAppController(api: Api): AppController {
 
     let stashes = createStashes({
         api,
+        notify,
         mutating,
-        completed: async () => {
+        offerUndo,
+        completed: async (_repositoryId, request) => {
             await columns.refresh(false)
             inspection.refreshWorking()
+            let { graph, columns: open } = columns.snapshot()
+            // The worktree a stash went into shows what it brought, or the conflict it left.
+            let destination = request.action == "stash-apply" ? open.find(column => column.worktree?.path == request.path) : undefined
+            if (destination)
+                columns.open(destination.id)
+            return "objectId" in request && graph != undefined && graphStashes(graph).some(stash => stash.objectId == request.objectId)
         },
     })
 

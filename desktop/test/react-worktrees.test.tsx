@@ -1,4 +1,4 @@
-import type { LocalActionResult, LocalPreview, LocalRequest, TrackingBranch, WorktreePreview, WorktreeRequest } from "@laneway/shared"
+import type { LocalRequest, TrackingBranch, WorktreePreview, WorktreeRequest } from "@laneway/shared"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import type { Window as HappyWindow } from "happy-dom"
 import { button, installReactDom, press, startReactApp, stopReactApps, type } from "./react-dom"
@@ -372,42 +372,137 @@ describe("React worktree actions", () => {
         expect(transitions.at(-1)).toEqual(["undo", "inspection-restored"])
     })
 
-    test("the Stashes dialog applies a stash to a chosen worktree and drops another", async () => {
+    test("a stash's column lists its files against the commit it was made on, and applies, moves, and drops it", async () => {
         let scenario = inspectionScenario()
-        let requests: { request: LocalRequest; token?: string }[] = []
-        let stashes: LocalPreview["stashes"] = [{ objectId: "a".repeat(40), label: "stash@{0}", branch: "feature/laneway" }, {
-            objectId: "b".repeat(40),
-            label: "stash@{1}",
-            branch: null,
-        }]
-        let worktrees = [{ path: "D:\\Source\\inspection", name: "inspection", branch: "feature/laneway" }, { path: "D:\\Source\\other", name: "other" }]
+        let [, feature, other] = scenario.graph.branches
+        let parked = {
+            id: "stash-0",
+            kind: "stash" as const,
+            label: "stash@{0}",
+            objectId: "a".repeat(40),
+            tooltip: "On feature/laneway: Half a fix",
+            branchName: "feature/laneway",
+            madeOn: "feature/laneway",
+            baseId: feature!.tip,
+        }
+        feature!.markers = [parked]
+        feature!.checkedOut[0]!.branchRef = "refs/heads/feature/laneway"
+        other!.checkedOut = [{ path: "D:\\Source\\other", name: "other", head: other!.tip, main: false, branchRef: "refs/heads/other/team" }]
+        let requests: LocalRequest[] = []
+        let sources: unknown[] = []
         let app = await startReactApp({
             ...scenario.api,
+            comparisonCommitDetails: async (_id, objectIds) =>
+                Object.fromEntries(objectIds.map(id => [id, { subject: "Inspect changes", authorName: "Developer", authoredAt: 1788566400 }])),
+            readChanges: (...args) => {
+                sources.push(args[2].source)
+                return scenario.api.readChanges(...args)
+            },
             localOperation: async (id, request, token) => {
-                if (token) {
-                    requests.push({ request, token })
-                    return { ok: true, result: { type: "result", command: "local", status: "performed" } }
-                }
-                let preview = (await scenario.api.localOperation(id, request)) as Extract<LocalActionResult, { ok: true }>
-                return { ok: true, result: { ...preview.result, preview: { ...preview.result.preview!, token: "stashes", stashes, worktrees } } }
+                if (!token)
+                    return scenario.api.localOperation(id, request)
+                requests.push(request)
+                // Dropping a stash takes it from the Branch Graph.
+                if (request.action == "stash-drop")
+                    feature!.markers = []
+                return { ok: true, result: { type: "result", command: "local", status: "performed" } }
             },
         })
 
-        await app.act(() => press(button(document.body, "Stashes")))
-        let entries = () => [...dialog().querySelectorAll<HTMLElement>(".stash-entry")]
-        expect(entries().map(entry => entry.querySelector(".stash-entry-label")?.textContent)).toEqual(["stash@{0}feature/laneway", "stash@{1}Unassigned"])
-        await app.act(() => press(button(entries()[0]!, "Apply…")))
-        await app.act(() => press(dialog().querySelector<HTMLElement>(".react-aria-Select button")!))
-        await app.act(() => press(option("detached · other")))
-        await app.act(() => press(button(dialog(), "Apply stash")))
-        await app.act(() => press(button(entries()[1]!, "Drop")))
+        await app.act(() => press(button(columnElement(feature!.id), "Actions for stash stash@{0}")))
+        await app.act(() => press(menuItem("Open in a column")))
+        let column = () => columnElement(`stash:${parked.objectId}`)
 
-        expect(requests).toEqual([{ request: { action: "stash-apply", path: "D:\\Source\\other", objectId: "a".repeat(40) }, token: "stashes" }, {
-            request: { action: "stash-drop", objectId: "b".repeat(40) },
-            token: "stashes",
-        }])
-        await app.act(() => press(button(dialog(), "Close")))
+        expect(sources).toContainEqual({ kind: "stash", objectId: parked.objectId })
+        expect(column().querySelector(".stash-summary")?.textContent).toContain("Changes since “Inspect changes”")
+        expect(column().querySelector("[aria-label='Files in stash Half a fix']")?.textContent).toContain("file.txt")
+
+        await app.act(() => press(button(column(), "Apply")))
+        await app.act(() => press(button(column(), "Apply to another worktree")))
+        expect(menuItems()).toEqual(["other/team · other"])
+        await app.act(() => press(menuItem("other/team · other")))
+        await app.act(() => press(button(column(), "Move to…")))
+        expect(menuItems()).toEqual(["main", "other/team", "No branch"])
+        await app.act(() => press(menuItem("other/team")))
+        expect(document.querySelector("[role=alertdialog]")?.textContent).toContain("Moved “Half a fix” to other/team.")
+        await app.act(() => press(button(column(), "Drop")))
+
+        expect(requests).toEqual([
+            { action: "stash-apply", path: "D:\\Source\\inspection", objectId: parked.objectId },
+            { action: "stash-apply", path: "D:\\Source\\other", objectId: parked.objectId },
+            { action: "stash-move", objectId: parked.objectId, branch: "other/team" },
+            { action: "stash-drop", objectId: parked.objectId },
+        ])
+        // The column goes with its stash, and the notice can bring both back.
+        expect(column() == null).toBe(true)
+        expect(document.body.textContent).toContain("Dropped stash “Half a fix”.")
         expect(document.querySelector("[role=dialog]") == null).toBe(true)
+    })
+
+    test("a stash's card opens its column beside the worktree's, and moves it to another branch", async () => {
+        let scenario = inspectionScenario()
+        let feature = scenario.graph.branches[1]!
+        let objectId = "a".repeat(40)
+        feature.markers = [{
+            id: "stash-0",
+            kind: "stash",
+            label: "stash@{0}",
+            objectId,
+            tooltip: "On feature/laneway: Half a fix",
+            branchName: "feature/laneway",
+        }]
+        let requests: LocalRequest[] = []
+        let app = await startReactApp({
+            ...scenario.api,
+            localOperation: async (id, request, token) => {
+                if (!token)
+                    return scenario.api.localOperation(id, request)
+                requests.push(request)
+                return { ok: true, result: { type: "result", command: "local", status: "performed" } }
+            },
+        })
+        let worktree = columnElement(feature.id)
+
+        await app.act(() => press(button(worktree, "Actions for stash stash@{0}")))
+        await app.act(() => press(menuItem("Move to")))
+        await app.act(() => press(menuItem("other/team")))
+        expect(requests).toEqual([{ action: "stash-move", objectId, branch: "other/team" }])
+
+        await app.act(() => press(button(worktree, "Actions for stash stash@{0}")))
+        await app.act(() => press(menuItem("Open in a column")))
+        expect([...document.querySelectorAll("[data-column-id]")].map(column => column.getAttribute("data-column-id"))).toEqual([
+            feature.id,
+            `stash:${objectId}`,
+        ])
+    })
+
+    test("a stash on a branch no worktree has checked out drops from the branch's column, with Undo in the notice", async () => {
+        let scenario = inspectionScenario()
+        let other = scenario.graph.branches[2]!
+        let objectId = "b".repeat(40)
+        other.markers = [{ id: "stash-0", kind: "stash", label: "stash@{0}", objectId, tooltip: "On other/team: Set aside", branchName: "other/team" }]
+        let saved = scenario.saved()
+        saved.repositories[0]!.columns.push({ kind: "branch", id: other.id, ref: other.preferredRef, lastSeenObjectId: other.tip, width: 380 })
+        await scenario.api.updateWorkspace(saved)
+        let requests: LocalRequest[] = []
+        let app = await startReactApp({
+            ...scenario.api,
+            localOperation: async (id, request, token) => {
+                if (!token)
+                    return scenario.api.localOperation(id, request)
+                requests.push(request)
+                other.markers = []
+                return { ok: true, result: { type: "result", command: "local", status: "performed" } }
+            },
+        })
+        let stashed = columnElement(other.id).querySelector<HTMLElement>("[aria-label='Stashed Working Changes']")!
+        expect(stashed.querySelector("[aria-label='Apply stash stash@{0}']") == null).toBe(true)
+
+        await app.act(() => press(button(stashed, "Drop stash stash@{0}")))
+
+        expect(requests).toEqual([{ action: "stash-drop", objectId }])
+        expect(document.querySelector("[role=alertdialog]")?.textContent).toContain("Dropped stash “Set aside”.")
+        expect(columnElement(other.id).querySelector("[aria-label='Stashed Working Changes']") == null).toBe(true)
     })
 })
 
@@ -475,12 +570,5 @@ function menuItem(label: string) {
     let item = [...document.querySelectorAll<HTMLElement>("[role=menu] [role=menuitem]")].find(item => item.textContent == label)
     if (!item)
         throw new Error(`No ${label} menu item in: ${menuItems().join(", ")}`)
-    return item
-}
-
-function option(label: string) {
-    let item = [...document.querySelectorAll<HTMLElement>("[role=listbox] [role=option]")].find(item => item.textContent == label)
-    if (!item)
-        throw new Error(`No ${label} option`)
     return item
 }

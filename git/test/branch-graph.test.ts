@@ -63,6 +63,7 @@ describe("Branch Graph and lazy history", () => {
             expect(tipNode.involvement).toBe("involved")
             expect(tipNode.markers).toHaveLength(1)
             expect(tipNode.markers[0].tooltip).toBe("WIP on feature/tip: Second tip commit")
+            expect(tipNode.markers[0]).toMatchObject({ branchName: "feature/tip", madeOn: "feature/tip", baseId: tip })
             expect(graph.primaryBranch).toMatchObject({ status: "known", remote: "upstream", ref: "refs/remotes/upstream/main" })
             expect(graph.virtualBranches).toContainEqual(
                 expect.objectContaining({ name: basename(detached), objectId: mainTip, tooltip: "Detached at “Initial”" }),
@@ -415,6 +416,35 @@ describe("Branch Graph and lazy history", () => {
         let incoming = Object.fromEntries(graph.branches.filter(branch => !branch.remoteOnly).map(branch => [branch.name, branch.upstreamIncoming]))
 
         expect(incoming).toEqual({ main: false, behind: true, restacked: false, moved: true })
+    })
+
+    test("a stash whose branch is gone belongs to the one branch at its commit, or to none", async () => {
+        let repository = await temporaryDirectory("laneway-graph-stashes-")
+        expect(runGit(repository, "init", "--initial-branch=main", "--quiet").exitCode).toBe(0)
+        expect(runGit(repository, "config", "user.name", "Laneway Test").exitCode).toBe(0)
+        expect(runGit(repository, "config", "user.email", "laneway@example.invalid").exitCode).toBe(0)
+        await commitFile(repository, "README.md", "initial\n", "Initial")
+        for (let [branch, message] of [["beside", "Left at main"], ["ahead", "Left behind"]] as const) {
+            expect(runGit(repository, "checkout", "-q", "-b", branch, "main").exitCode).toBe(0)
+            if (branch == "ahead")
+                await commitFile(repository, "ahead.txt", "ahead\n", "Ahead")
+            await writeFile(resolve(repository, "README.md"), `${branch}\n`)
+            expect(runGit(repository, "stash", "push", "-m", message).exitCode).toBe(0)
+            expect(runGit(repository, "checkout", "-q", "main").exitCode).toBe(0)
+            expect(runGit(repository, "branch", "-D", branch).exitCode).toBe(0)
+        }
+
+        let graph = await (await openRepository(repository)).startReadBranchGraph({
+            authorIdentities: { primary: "laneway@example.invalid", secondary: [] },
+            remotePatterns: [],
+        }).result
+
+        expect(graph.branches.find(branch => branch.name == "main")!.markers).toMatchObject([{
+            tooltip: "On beside: Left at main",
+            branchName: "main",
+            madeOn: "beside",
+        }])
+        expect(graph.unassignedStashes).toMatchObject([{ tooltip: "On ahead: Left behind", branchName: null, madeOn: "ahead" }])
     })
 
     test("keeps the Primary Branch as Base for a branch it has moved past", async () => {

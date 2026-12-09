@@ -1,111 +1,113 @@
-import type { LocalPreview, LocalRequest } from "@laneway/shared"
-import { errorMessage } from "./notice"
+import type { BranchGraph, BranchGraphMarker, LocalRequest } from "@laneway/shared"
+import { errorMessage, type Notice } from "./notice"
 import { createStore, type Store } from "./store"
 
 type Api = Window["laneway"]
 
-export interface StashesSnapshot {
-    repositoryId?: string
-    open: boolean
-    /** Every stash and worktree, from the engine's review of the main worktree. */
-    preview?: LocalPreview
-    /** The stash chosen to apply, by object ID, and the worktree it goes to. */
-    chosen?: { objectId: string; destination: string }
-    busy: boolean
-    error?: string
+/** A Stash Column's ID, from its stash's object ID: a stash's place in Git's list shifts as others come and go. */
+export function stashColumnId(objectId: string) {
+    return `stash:${objectId}`
 }
 
-/** The repository's stashes, wherever they were made: applying one to a chosen worktree, or dropping it. */
+/** The stash a column ID names, when it is a Stash Column's. */
+export function stashObjectId(columnId: string) {
+    return columnId.startsWith("stash:") ? columnId.slice("stash:".length) : undefined
+}
+
+/** Every stash in the repository: those on the branches the Branch Graph shows, then the rest. */
+export function graphStashes(graph: BranchGraph) {
+    let stashes = [...graph.branches.flatMap(branch => branch.markers), ...graph.unassignedStashes]
+    return stashes.filter((stash, index) => stashes.findIndex(other => other.objectId == stash.objectId) == index)
+}
+
+/** The stash's own message, without Git's "On <branch>:" prefix, which names where it was made rather than where it is. */
+export function stashMessage(stash: BranchGraphMarker) {
+    return stash.tooltip.replace(/^(?:WIP on|On) [^:]+:\s*/, "") || stash.label
+}
+
+/** The local branches a stash can move to: every one but its own. */
+export function stashDestinations(graph: BranchGraph, stash: BranchGraphMarker) {
+    return graph.branches.flatMap(branch => branch.localRefs.map(ref => ref.slice("refs/heads/".length))).filter(name => name != stash.branchName).sort((
+        a,
+        b,
+    ) => a.localeCompare(b))
+}
+
+export interface StashesSnapshot {
+    busy: boolean
+}
+
+/**
+ * What a stash can do from anywhere it shows: go into a worktree, to another branch, or away. Each goes at once, and
+ * its notice offers Undo.
+ */
 export interface Stashes extends Store<StashesSnapshot> {
-    /** Lists the stashes; `objectId` chooses one to apply. */
-    open(repositoryId: string, mainWorktree: string, objectId?: string): Promise<void>
-    choose(objectId: string): void
-    setDestination(path: string): void
-    apply(): Promise<void>
-    drop(objectId: string): Promise<void>
-    close(): void
+    /** Restores a stash's changes into a worktree, which consumes it unless they conflict there. */
+    apply(repositoryId: string, stash: BranchGraphMarker, worktree: { path: string; name: string }): Promise<void>
+    drop(repositoryId: string, stash: BranchGraphMarker): Promise<void>
+    /** Gives a stash to another local branch, or to none; its changes stay as they are. */
+    move(repositoryId: string, stash: BranchGraphMarker, branch: string | null): Promise<void>
 }
 
 interface StashesOptions {
     api: Api
-    completed(repositoryId: string): Promise<void>
+    notify(notice: Notice): void
     mutating(busy: boolean): void
+    /** Reads the repository again; resolves to whether the stash is still there. */
+    completed(repositoryId: string, request: LocalRequest): Promise<boolean>
+    offerUndo(repositoryId: string, code: string, message: string): void
 }
 
-export function createStashes({ api, completed, mutating }: StashesOptions): Stashes {
-    let store = createStore<StashesSnapshot>({ open: false, busy: false })
-    let state = store.snapshot
-    let set = (change: Partial<StashesSnapshot>) => store.publish({ ...state(), ...change })
-    let mainWorktree = ""
+export function createStashes({ api, notify, mutating, completed, offerUndo }: StashesOptions): Stashes {
+    let store = createStore<StashesSnapshot>({ busy: false })
 
-    async function review(repositoryId: string, request: LocalRequest) {
-        let response = await api.localOperation(repositoryId, request)
-        if (!response.ok)
-            throw new Error(response.error.message)
-        return response.result.preview!
-    }
-
-    async function act(request: LocalRequest) {
-        let { repositoryId, busy } = state()
-        if (!repositoryId || busy)
+    async function run(repositoryId: string, request: LocalRequest, failure: string, done: (remains: boolean) => string | undefined) {
+        if (store.snapshot().busy)
             return
-        set({ busy: true, error: undefined })
+        store.publish({ busy: true })
         mutating(true)
         try {
-            let { token } = await review(repositoryId, request)
-            let response = await api.localOperation(repositoryId, request, token)
+            let review = await api.localOperation(repositoryId, request)
+            if (!review.ok)
+                throw new Error(review.error.message)
+            let response = await api.localOperation(repositoryId, request, review.result.preview!.token)
             if (!response.ok)
                 throw new Error(response.error.message)
             if (response.result.status == "failed")
                 throw new Error(response.result.message)
-            await completed(repositoryId)
-            set({ preview: await review(repositoryId, { action: "stage", path: mainWorktree, unstage: false }), chosen: undefined })
+            let message = done(await completed(repositoryId, request))
+            if (message)
+                offerUndo(repositoryId, request.action, message)
         } catch (error) {
-            set({ error: errorMessage(error) })
+            notify({ code: failure, message: errorMessage(error) })
         } finally {
-            set({ busy: false })
+            store.publish({ busy: false })
             mutating(false)
         }
-    }
-
-    function chooseIn(preview: LocalPreview | undefined, objectId: string) {
-        let destination = preview?.worktrees.find(worktree => worktree.path == mainWorktree)?.path ?? preview?.worktrees[0]?.path ?? mainWorktree
-        return { objectId, destination }
     }
 
     return {
         subscribe: store.subscribe,
         snapshot: store.snapshot,
 
-        async open(repositoryId, main, objectId) {
-            mainWorktree = main
-            store.publish({ repositoryId, open: true, busy: false })
-            try {
-                let preview = await review(repositoryId, { action: "stage", path: main, unstage: false })
-                set({ preview, chosen: objectId ? chooseIn(preview, objectId) : undefined })
-            } catch (error) {
-                set({ error: errorMessage(error) })
-            }
-        },
+        // A stash that conflicts stays, and its changes show as a Working Changes Conflict in the worktree's column.
+        apply: (repositoryId, stash, worktree) =>
+            run(
+                repositoryId,
+                { action: "stash-apply", path: worktree.path, objectId: stash.objectId },
+                "stash.apply.failed",
+                remains => remains ? undefined : `Applied “${stashMessage(stash)}” to ${worktree.name}.`,
+            ),
 
-        choose: objectId => set({ chosen: chooseIn(state().preview, objectId) }),
+        drop: (repositoryId, stash) =>
+            run(repositoryId, { action: "stash-drop", objectId: stash.objectId }, "stash.drop.failed", () => `Dropped stash “${stashMessage(stash)}”.`),
 
-        setDestination(path) {
-            let chosen = state().chosen
-            if (chosen)
-                set({ chosen: { ...chosen, destination: path } })
-        },
-
-        apply() {
-            let chosen = state().chosen
-            return chosen ? act({ action: "stash-apply", path: chosen.destination, objectId: chosen.objectId }) : Promise.resolve()
-        },
-
-        drop: objectId => act({ action: "stash-drop", objectId }),
-
-        close() {
-            if (!state().busy)
-                store.publish({ open: false, busy: false })
-        },
+        move: (repositoryId, stash, branch) =>
+            run(
+                repositoryId,
+                { action: "stash-move", objectId: stash.objectId, branch },
+                "stash.move.failed",
+                () => branch ? `Moved “${stashMessage(stash)}” to ${branch}.` : `“${stashMessage(stash)}” no longer belongs to a branch.`,
+            ),
     }
 }

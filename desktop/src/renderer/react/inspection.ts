@@ -17,7 +17,7 @@ import { createStore, type RepositoryStore } from "./store"
 
 type Api = Window["laneway"]
 
-/** One list of files a column shows: its Working Changes, a stash, or a commit. */
+/** One list of files a column shows: its Working Changes, a stash, a commit, a comparison, or a Stash Column's stash. */
 export interface FilesState {
     source: DiffSource
     inventory?: ChangesInventory
@@ -47,7 +47,10 @@ export interface HistoryState {
 
 export interface ColumnInspection {
     worktreePath?: string
-    /** Lists by group: `working`, its `working-staged` and `working-unstaged` views, and stash or commit object IDs. */
+    /**
+     * Lists by group: `working`, its `working-staged` and `working-unstaged` views, stash or commit object IDs, a
+     * comparison's `comparison`, and a Stash Column's `stash`.
+     */
     files: Record<string, FilesState>
     /** Whole files chosen for a bulk action, as `group:path`; they all belong to one list. */
     selected: string[]
@@ -183,6 +186,8 @@ export interface InspectedColumn {
     branch?: BranchGraphBranchNode
     /** A Branch Comparison Column's ends, whose differences it lists, and the worktree whose files `to` ends at, if any. */
     comparison?: { from: ComparisonRef; to: ComparisonRef; fromWorktreePath?: string; worktreePath?: string }
+    /** A Stash Column's stash, whose changes it lists, untracked files among them. */
+    stash?: string
 }
 
 export interface Inspection extends RepositoryStore<InspectionSnapshot> {
@@ -771,7 +776,8 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
         else
             revealAuxiliary(column.id)
         publish()
-        if (!state.files[group]?.inventory && !group.startsWith("working"))
+        // A commit's or a stash's list is named for its object, and may not have been unfolded yet.
+        if (!state.files[group]?.inventory && !group.startsWith("working") && group != "comparison" && group != "stash")
             await read(state.repositoryId, state, group, { kind: "commit", objectId: group })
         if (state.diffColumn == column) {
             populate(state, column)
@@ -1060,6 +1066,9 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
                     void readWorkingFor(repositoryId, state, false)
                     if (column.branch)
                         void readHistory(repositoryId, state, column.branch)
+                    // A stash never changes, so its one read lasts as long as its column.
+                    if (column.stash)
+                        void read(repositoryId, state, "stash", { kind: "stash", objectId: column.stash })
                 }
                 state.branchId = column.branch?.id
                 // A moved branch at either end, or Working Changes included or left out, changes the comparison; its list

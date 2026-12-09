@@ -1,9 +1,10 @@
-import type { BranchGraph, BranchGraphBranchNode, BranchGraphMarker, BranchGraphWorktree, ComparisonRef, DiffLayout, RecoveryRequest, RepositoryGraphSettings, Workspace, WorkspaceColumn, WorktreeRecovery } from "@laneway/shared"
+import type { BranchGraph, BranchGraphBranchNode, BranchGraphMarker, BranchGraphWorktree, CommitDetails, ComparisonRef, DiffLayout, RecoveryRequest, RepositoryGraphSettings, Workspace, WorkspaceColumn, WorktreeRecovery } from "@laneway/shared"
 import { type Comparison, type ComparisonColumnNode, comparisonNode, findComparisonId, includedWorktreePath, renameComparisonRef } from "./comparison-columns"
 import type { ColumnInspection, Inspection } from "./inspection"
 import { errorMessage, type Notice } from "./notice"
 import { baseName } from "./repositories"
 import { sharedSnapshot } from "./shared-snapshot"
+import { graphStashes, stashColumnId, stashMessage, stashObjectId } from "./stashes"
 import { createStore, type RepositoryStore } from "./store"
 import { branchNodeFor, columnWorktree, reconcileWorktreeColumns, recoveryColumnId, recoveryWorkspaceColumn, shortBranchRef, workspaceGraph } from "./worktree-columns"
 
@@ -13,15 +14,22 @@ type VirtualBranch = BranchGraph["virtualBranches"][number]
 export let defaultColumnWidth = 380
 export let minimumColumnWidth = 310
 
-/** What a column shows: a branch, a detached worktree, an interrupted removal, or a comparison. */
+/** A Stash Column's stash, and the commit it was made on once that is read. */
+export interface StashColumnNode {
+    stash: BranchGraphMarker
+    base?: CommitDetails
+}
+
+/** What a column shows: a branch, a detached worktree, an interrupted removal, a comparison, or a stash. */
 export type ColumnNode =
     | { kind: "branch"; branch: BranchGraphBranchNode }
     | { kind: "virtual"; branch: VirtualBranch }
     | { kind: "recovery"; recovery: WorktreeRecovery }
     | { kind: "comparison"; comparison: ComparisonColumnNode }
+    | ({ kind: "stash" } & StashColumnNode)
 
 /** What a column is, which picks its icon; `description` is the icon's tooltip. */
-export type ColumnIdentity = "main" | "worktree" | "branch" | "recovery" | "comparison"
+export type ColumnIdentity = "main" | "worktree" | "branch" | "recovery" | "comparison" | "stash"
 
 export type ColumnView = ColumnNode & {
     id: string
@@ -66,8 +74,6 @@ export interface GraphView {
     selectedId?: string
     /** Branch Nodes whose stacks are folded, hiding the branches built on them. */
     foldedIds: string[]
-    /** The stash marker whose details show. */
-    marker?: BranchGraphMarker
     /** The node the graph scrolls to and focuses once it shows; `serial` tells repeats apart. */
     revealed?: { id: string; serial: number }
 }
@@ -93,8 +99,8 @@ export interface BranchWorkspace extends RepositoryStore<ColumnsSnapshot> {
     select(nodeId?: string): void
     /** Folds a Branch Node's stack, hiding the branches built on it, or unfolds it. */
     fold(nodeId: string, folded: boolean): void
-    /** Shows a stash marker's details beside the branch it belongs to, or hides them. */
-    showMarker(marker?: BranchGraphMarker, branchId?: string): void
+    /** Opens a stash's Stash Column beside `sourceId`, or after the last column, or brings the open one into view. */
+    openStash(objectId: string, sourceId?: string): void
     /** Saves the active repository's remote and extra remote branches, then reads its Branch Graph with them. */
     applyGraphSettings(settings: RepositoryGraphSettings): Promise<void>
     /**
@@ -160,6 +166,10 @@ interface RepositoryColumns {
     focusedId?: string
     diffLayouts: Record<string, DiffLayout>
     comparisons: Record<string, Comparison>
+    /** Stash Columns that closed when their stash went, and where each was, so Undo bringing the stash back reopens it. */
+    goneStashes: Record<string, number>
+    /** The commits stashes were made on, by object ID, read as their columns open. */
+    stashBases: Record<string, CommitDetails>
     /** The order before a header drag began, restored if it ends without a drop. */
     dragOrigin?: string[]
     /** The remote's default branch has been asked for once, after the first read. */
@@ -169,7 +179,6 @@ interface RepositoryColumns {
     graphShown: boolean
     selectedId?: string
     foldedIds: string[]
-    marker?: BranchGraphMarker
     graphRevealed?: { id: string; serial: number }
     /** A node to reveal once the graph shows it. */
     pendingReveal?: string
@@ -232,6 +241,8 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
                             : []
                     ),
                 ),
+                goneStashes: {},
+                stashBases: {},
                 remoteRefreshed: false,
                 showAll: false,
                 graphShown: false,
@@ -260,6 +271,7 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
                     worktreeMissing: view.worktree?.missing,
                     branch: view.kind == "branch" ? view.branch : undefined,
                     comparison: view.kind == "comparison" ? inspectedComparison(view.comparison) : undefined,
+                    stash: view.kind == "stash" ? view.stash.objectId : undefined,
                 })),
                 workspaceGraph(state.graph),
             )
@@ -291,7 +303,6 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
                     showAll: state.showAll,
                     selectedId: state.selectedId,
                     foldedIds: state.foldedIds,
-                    marker: state.marker,
                     revealed: state.graphRevealed,
                 },
             }
@@ -310,7 +321,7 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
             let node = columnNode(graph, state, id)
             if (!node)
                 return []
-            let worktree = node.kind == "recovery" || node.kind == "comparison" ? undefined : columnWorktree(node.branch, backingPath(repositoryId, state, id))
+            let worktree = node.kind == "branch" || node.kind == "virtual" ? columnWorktree(node.branch, backingPath(repositoryId, state, id)) : undefined
             return [{
                 ...node,
                 ...identity(node, worktree),
@@ -334,7 +345,7 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
             return virtual.worktree.path
         let branch = state.graph && workspaceGraph(state.graph).branches.find(candidate => candidate.id == columnId)
         let column = savedRepository(repositoryId)?.columns.find(candidate => candidate.id == columnId)
-        let saved = column?.kind == "comparison" ? undefined : column?.worktreePath
+        let saved = column?.kind == "branch" || column?.kind == "virtual" ? column.worktreePath : undefined
         return branch?.checkedOut.find(worktree => worktree.path == saved)?.path ?? (branch?.checkedOut.length == 1 ? branch.checkedOut[0]!.path : undefined)
     }
 
@@ -360,7 +371,7 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
                 let id = rename(column.id)
                 if (column.kind == "comparison")
                     return { ...column, ...state.comparisons[id] }
-                if (id == column.id)
+                if (column.kind == "stash" || id == column.id)
                     return column
                 if (column.kind == "branch")
                     return { ...column, id, ref: newRef }
@@ -410,7 +421,10 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
                 }]
             }
             let comparison = state.comparisons[id]
-            return comparison ? [{ kind: "comparison", id, ...comparison, ...common(id) }] : []
+            if (comparison)
+                return [{ kind: "comparison", id, ...comparison, ...common(id) }]
+            let objectId = stashObjectId(id)
+            return objectId ? [{ kind: "stash", id, objectId, ...common(id) }] : []
         })
         await saveColumns(repositoryId, { columns, focusedColumnId: state.focusedId, layoutInitialized })
     }
@@ -461,6 +475,7 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
                 changed ||= JSON.stringify(state.graph) != JSON.stringify(result.graph) || JSON.stringify(state.recoveries) != JSON.stringify(recoveries)
                 let layoutInitialized = applyGraph(repositoryId, state, result.graph, recoveries)
                 revealPending(state)
+                void readStashBases(repositoryId)
                 await persist(repositoryId, layoutInitialized)
             } else if (result.error.code != "git.cancelled") {
                 changed = true
@@ -486,8 +501,14 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
         state.recoveries = recoveries
         let identities = workspaceGraph(graph)
         let nodes = [...identities.branches, ...identities.virtualBranches]
-        let valid = new Set([...nodes.map(node => node.id), ...recoveries.map(recoveryColumnId), ...Object.keys(state.comparisons)])
-        let removed = state.openedIds.filter(id => !valid.has(id) && !id.startsWith("recovery:"))
+        let stashes = new Set(graphStashes(graph).map(stash => stashColumnId(stash.objectId)))
+        let valid = new Set([...nodes.map(node => node.id), ...recoveries.map(recoveryColumnId), ...Object.keys(state.comparisons), ...stashes])
+        // A Stash Column closes with its stash, as when it is applied or dropped, which needs no notice.
+        let removed = state.openedIds.filter(id => !valid.has(id) && !id.startsWith("recovery:") && !stashObjectId(id))
+        state.openedIds.forEach((id, index) => {
+            if (stashObjectId(id) && !stashes.has(id))
+                state.goneStashes[id] = index
+        })
         state.graph = graph
         state.openedIds = state.openedIds.filter(id => valid.has(id))
 
@@ -495,7 +516,9 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
         let layoutInitialized = saved?.layoutInitialized ?? true
         if (saved) {
             let reconciled = reconcileWorktreeColumns(saved.columns, graph, saved.focusedColumnId, recoveries)
+            // The saved layout may still name a Stash Column whose stash has gone.
             state.openedIds = [...reconciled.columns.map(column => column.id), ...state.openedIds.filter(id => !saved.columns.some(column => column.id == id))]
+                .filter(id => valid.has(id))
             for (let column of reconciled.columns) {
                 state.widths[column.id] = column.width
                 state.diffLayouts[column.id] = column.diffLayout ?? "unified"
@@ -522,6 +545,14 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
             let worktrees = node.kind == "branch" ? node.checkedOut : [node.worktree]
             if (!state.openedIds.includes(node.id) && !worktrees.some(worktree => recoveries.some(item => item.path == worktree.path)))
                 state.openedIds.push(node.id)
+        }
+        // A stash that Undo brought back shows in its column again, where it was.
+        for (let [id, index] of Object.entries(state.goneStashes)) {
+            if (!stashes.has(id))
+                continue
+            delete state.goneStashes[id]
+            if (!state.openedIds.includes(id))
+                state.openedIds.splice(Math.min(index, state.openedIds.length), 0, id)
         }
         state.openedIds = [...new Set(state.openedIds)]
         // A header drag under way keeps the order it shows; its drop saves that order.
@@ -565,7 +596,6 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
         state.foldedIds = state.foldedIds.filter(id => !below.has(id))
         state.pendingReveal = undefined
         state.selectedId = nodeId
-        state.marker = undefined
         state.graphRevealed = { id: nodeId, serial: (state.graphRevealed?.serial ?? 0) + 1 }
     }
 
@@ -583,6 +613,24 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
         await read(repositoryId, state.graph != undefined)
         if (state.graph && !state.remoteRefreshed)
             await read(repositoryId, true, true)
+    }
+
+    // Each open Stash Column names the commit its stash was made on, which the Branch Graph doesn't read.
+    async function readStashBases(repositoryId: string) {
+        let state = stateFor(repositoryId)
+        let graph = state.graph
+        if (!graph)
+            return
+        let open = graphStashes(graph).filter(stash => state.openedIds.includes(stashColumnId(stash.objectId)))
+        let missing = [...new Set(open.flatMap(stash => stash.baseId && !state.stashBases[stash.baseId] ? [stash.baseId] : []))]
+        if (!missing.length)
+            return
+        let details = await api.comparisonCommitDetails(repositoryId, missing).catch(() => undefined)
+        if (!details)
+            return
+        Object.assign(state.stashBases, details)
+        if (repositoryId == activeId)
+            publish()
     }
 
     function toggleCollapsed(id: string) {
@@ -660,7 +708,6 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
         select(nodeId) {
             change(activeId, state => {
                 state.selectedId = nodeId
-                state.marker = undefined
                 state.pendingReveal = undefined
             }, false)
         },
@@ -682,12 +729,18 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
                 state.foldedIds = folded ? [...new Set([...state.foldedIds, nodeId])] : state.foldedIds.filter(id => id != nodeId)
             }, false)
         },
-        showMarker(marker, branchId) {
+        openStash(objectId, sourceId) {
+            let id = stashColumnId(objectId)
             change(activeId, state => {
-                state.marker = marker
-                if (branchId)
-                    state.selectedId = branchId
-            }, false)
+                if (!state.graph || !graphStashes(state.graph).some(stash => stash.objectId == objectId))
+                    return
+                let source = sourceId ? state.openedIds.indexOf(sourceId) : -1
+                if (!state.openedIds.includes(id))
+                    state.openedIds.splice(source < 0 ? state.openedIds.length : source + 1, 0, id)
+                revealColumn(state, id)
+            })
+            if (activeId)
+                void readStashBases(activeId)
         },
         async applyGraphSettings(settings) {
             let repositoryId = activeId
@@ -740,8 +793,8 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
             let destination = saved?.columns.find(column => column.id == columnId)
             if (!activeId || !saved || destination?.kind != "branch" || destination.worktreePath)
                 return
-            let source = saved.columns.find(column => column.kind != "comparison" && column.worktreePath == worktreePath)
-            let worktreeId = source && source.kind != "comparison" ? source.worktreeId : undefined
+            let source = saved.columns.find(column => (column.kind == "branch" || column.kind == "virtual") && column.worktreePath == worktreePath)
+            let worktreeId = source?.kind == "branch" || source?.kind == "virtual" ? source.worktreeId : undefined
             let columns = saved.columns.map((column): WorkspaceColumn => {
                 if (column.kind != "branch")
                     return column
@@ -777,6 +830,7 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
                 let index = state.openedIds.indexOf(id)
                 state.openedIds = state.openedIds.filter(candidate => candidate != id)
                 delete state.comparisons[id]
+                delete state.goneStashes[id]
                 if (state.maximizedId == id)
                     state.maximizedId = undefined
                 if (state.focusedId == id)
@@ -895,7 +949,14 @@ function columnNode(graph: BranchGraph, state: RepositoryColumns, id: string): C
     if (recovery)
         return { kind: "recovery", recovery }
     let comparison = state.comparisons[id]
-    return comparison && { kind: "comparison", comparison: comparisonNode(id, comparison, graph) }
+    if (comparison)
+        return { kind: "comparison", comparison: comparisonNode(id, comparison, graph) }
+    let objectId = stashObjectId(id)
+    let stash = objectId ? graphStashes(graph).find(candidate => candidate.objectId == objectId) : undefined
+    if (!stash)
+        return undefined
+    let base = stash.baseId ? state.stashBases[stash.baseId] : undefined
+    return { kind: "stash", stash, ...(base ? { base } : {}) }
 }
 
 /** Names a column whose branch or virtual worktree is gone, from its id alone. */
@@ -912,6 +973,13 @@ function identity(node: ColumnNode, worktree?: BranchGraphWorktree): { name: str
         return { name: baseName(node.recovery.path), description: "Worktree recovery", identity: "recovery" }
     if (node.kind == "comparison")
         return { name: node.comparison.name, description: node.comparison.description, identity: "comparison" }
+    if (node.kind == "stash") {
+        return {
+            name: stashMessage(node.stash),
+            description: node.stash.branchName ? `Stash on ${node.stash.branchName}` : "Unassigned stash",
+            identity: "stash",
+        }
+    }
     if (worktree) {
         let name = node.kind == "virtual" ? worktree.name : node.branch.name
         return worktree.main
@@ -928,6 +996,8 @@ export function workingSummary(column: ColumnView, inspected?: ColumnInspection)
         return "Recovery required"
     if (column.kind == "comparison")
         return "Comparison"
+    if (column.kind == "stash")
+        return "Stash"
     if (!column.worktree)
         return "Branch"
     if (column.worktree.missing)

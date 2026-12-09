@@ -177,6 +177,13 @@ describe("React Historical Edit", () => {
         expect(branch.textContent).toContain("stash@{0}")
         expect(branch.querySelector("[aria-label='Apply stash stash@{0}']") == null).toBe(true)
         expect(branch.querySelector("[aria-label='Drop stash stash@{0}']") == null).toBe(true)
+        // Its own column shows what it holds, and can't apply, move, or drop it either.
+        await app.act(() => press(button(branch, "Actions for stash stash@{0}")))
+        expect(menuItems()).toEqual(["Open in a column"])
+        await app.act(() => press(menuItem("Open in a column")))
+        let summary = columnElement(`stash:${"3".repeat(40)}`).querySelector(".stash-summary")!
+        expect(summary.textContent).toContain("This stash returns to its worktree when its Historical Edit does.")
+        expect(summary.querySelectorAll("button").length).toBe(0)
 
         await app.act(() => press(button(session, "Worktree actions")))
 

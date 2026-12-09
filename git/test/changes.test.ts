@@ -488,6 +488,44 @@ describe("Working Changes and committed diff reads", () => {
         await expect(api.startReadChanges({ source: { kind: "commit", objectId, parentId: root } }).result).rejects.toThrow("not a parent")
     })
 
+    test("lists a stash's changes with its untracked files, each read from the commit that holds it", async () => {
+        let { path, api } = await repository()
+        await writeFile(resolve(path, "file.txt"), "new heading\nunchanged\nold footer\n")
+        await writeFile(resolve(path, "notes.md"), "# Notes\n")
+        await writeFile(resolve(path, "pixel.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]))
+        git(path, "stash", "push", "--include-untracked", "-m", "saved")
+        let source = { kind: "stash" as const, objectId: git(path, "rev-parse", "refs/stash") }
+
+        let inventory = await api.startReadChanges({ source }).result
+        expect(inventory.source).toEqual(source)
+        expect(inventory.files.map(file => [file.path, file.status, file.untracked])).toEqual([["file.txt", "modified", false], ["notes.md", "added", true], [
+            "pixel.png",
+            "added",
+            true,
+        ]])
+
+        let tracked = await api.startReadFileDiff({ source, path: "file.txt", inventoryVersion: inventory.version }).result
+        expect(changed(tracked.lines)).toEqual([["deletion", "old heading"], ["addition", "new heading"]])
+        expect(tracked.selectable).toBe(false)
+        let untracked = await api.startReadFileDiff({ source, path: "notes.md", inventoryVersion: inventory.version }).result
+        expect(changed(untracked.lines)).toEqual([["addition", "# Notes"]])
+
+        let picture = await api.startReadFileImage({ source, path: "pixel.png" }).result
+        expect(picture.old).toBeUndefined()
+        expect(picture.new).toMatchObject({ state: "ready", size: 8 })
+        expect(await api.startReadFileVersion({ source, path: "notes.md", side: "new" }).result).toMatchObject({ state: "ready" })
+        expect(await api.startReadFileVersion({ source, path: "notes.md", side: "old" }).result).toEqual({ state: "missing" })
+        let before = await api.startReadFileVersion({ source, path: "file.txt", side: "old" }).result
+        expect(before.state == "ready" && Buffer.from(before.bytes).toString()).toBe("old heading\nunchanged\nold footer\n")
+
+        // A stash without untracked files has no commit for them.
+        await writeFile(resolve(path, "file.txt"), "another heading\nunchanged\nold footer\n")
+        git(path, "stash", "push", "-m", "tracked only")
+        let plain = { kind: "stash" as const, objectId: git(path, "rev-parse", "refs/stash") }
+        expect((await api.startReadChanges({ source: plain }).result).files.map(file => file.path)).toEqual(["file.txt"])
+        expect(await api.startReadFileVersion({ source: plain, path: "notes.md", side: "new" }).result).toEqual({ state: "missing" })
+    })
+
     test("reads conflict versions without resolving the index", async () => {
         let { path, api, source } = await repository()
         git(path, "checkout", "-qb", "other")

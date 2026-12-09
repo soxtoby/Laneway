@@ -256,6 +256,37 @@ describe("React Branch Graph", () => {
         expect(localRequests).toEqual([{ action: "branch-create", name: "unchecked", commit: main.tip }])
     })
 
+    test("a stash's marker, and a stash on no branch, each open its Stash Column", async () => {
+        let repository = repositoryInfo("D:\\Source\\graph-stashes")
+        let graph: BranchGraph = branchGraph(repository.id)
+        let feature = graph.branches[1]!
+        let stash = (objectId: string, message: string, branchName: string | null) => ({
+            id: `stash:${objectId}`,
+            kind: "stash" as const,
+            label: "stash@{0}",
+            objectId,
+            tooltip: `On feature/laneway: ${message}`,
+            branchName,
+        })
+        feature.markers = [stash("a".repeat(40), "Half a fix", "feature/laneway")]
+        graph.unassignedStashes = [stash("b".repeat(40), "Loose ends", null)]
+        let app = await startReactApp(fakeLaneway({
+            getState: async () => ({ ...appState(), workspace: openedWorkspace(repository) }),
+            readBranchGraph: async () => ({ ok: true, graph }),
+        }))
+        let stashColumns = () =>
+            [...document.querySelectorAll("[data-column-id^='stash:']")].map(column => column.querySelector(".stash-summary-title")?.textContent)
+
+        await app.act(() => press(button(document.body, "Show Branch Graph")))
+        await app.act(() => press(button(row(feature.id), "Stash Half a fix")))
+        expect(stashColumns()).toEqual(["Half a fix"])
+        expect(row(feature.id).getAttribute("aria-selected")).toBe("true")
+
+        expect(panel()!.querySelector(".unassigned-stashes summary")?.textContent).toBe("1 unassigned stash")
+        await app.act(() => press(button(panel()!, "Loose ends")))
+        expect(stashColumns()).toEqual(["Half a fix", "Loose ends"])
+    })
+
     test("a tag's name copies from its Tag Node's menu, or from the menu of the Branch Node it sits on", async () => {
         let repository = repositoryInfo("D:\\Source\\graph-tags")
         let graph = branchGraph(repository.id)

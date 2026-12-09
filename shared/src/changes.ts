@@ -39,6 +39,8 @@ export type DiffSource =
      */
     | { kind: "refs"; from: ComparisonRef; to: ComparisonRef; fromWorktreePath?: string; worktreePath?: string }
     | { kind: "comparison"; fromObjectId: string; toObjectId: string }
+    /** A stash's changes since the commit it was made on, with the untracked files it holds listed among them as added. */
+    | { kind: "stash"; objectId: string }
 
 export interface ChangedFile {
     path: string
@@ -196,6 +198,7 @@ export let DiffSourceSchema = z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("comparison"), fromObjectId: objectIdSchema, toObjectId: objectIdSchema }),
     z.object({ kind: z.literal("working"), worktreePath: z.string().min(1) }),
     z.object({ kind: z.literal("commit"), objectId: objectIdSchema, parentId: objectIdSchema.optional() }),
+    z.object({ kind: z.literal("stash"), objectId: objectIdSchema }),
 ])
 
 export let FileListViewSchema = z.object({

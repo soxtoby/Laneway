@@ -26,6 +26,8 @@ export let LocalRequestSchema = z.discriminatedUnion("action", [
     z.object({ action: z.literal("stash-create"), path: z.string(), label: z.string().default("") }),
     z.object({ action: z.literal("stash-apply"), path: z.string(), objectId: oid }),
     z.object({ action: z.literal("stash-drop"), objectId: oid }),
+    /** Gives a stash to another local branch, or to none; the stash itself, and the commit it was made on, stay as they are. */
+    z.object({ action: z.literal("stash-move"), objectId: oid, branch: z.string().min(1).nullable() }),
 ])
 export type LocalRequest = z.infer<typeof LocalRequestSchema>
 

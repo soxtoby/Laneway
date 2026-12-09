@@ -1,6 +1,6 @@
 import type { BranchGraph, BranchGraphBranchNode, BranchGraphMarker } from "@laneway/shared"
-import { Hint, IconButton } from "@laneway/ui/controls"
-import { ArchiveIcon, CloseIcon, FolderIcon, TagIcon } from "@laneway/ui/icons"
+import { Hint } from "@laneway/ui/controls"
+import { ArchiveIcon, FolderIcon, TagIcon } from "@laneway/ui/icons"
 import { Button } from "@laneway/ui/kit/Button"
 import { GripVertical } from "@laneway/ui/kit/icons"
 import { MenuItem, Separator } from "@laneway/ui/kit/Menu"
@@ -17,6 +17,7 @@ import { useRowMenu } from "./dense-row"
 import { copyText } from "./file-paths"
 import { GraphSettings } from "./graph-settings"
 import { movableBase, moveIntoBaseLabel } from "./local-branches"
+import { stashMessage } from "./stashes"
 import { useSnapshot } from "./use-snapshot"
 import { branchNodeFor, localIdentities, shortBranchRef, workspaceGraph } from "./worktree-columns"
 import { GraphCheckout } from "./worktree-controls"
@@ -30,8 +31,6 @@ let minimumGraphWidth = 260
 interface GraphPanelProps {
     controller: AppController
     repositoryId: string
-    /** The repository's main worktree, where its stashes apply from. */
-    mainWorktree: string
 }
 
 /**
@@ -61,7 +60,7 @@ export function BranchGraphPanel({ snapshot, width, onResize, ...props }: GraphP
     )
 }
 
-function GraphPanel({ controller, repositoryId, mainWorktree, snapshot, width }: GraphPanelProps & { snapshot: ColumnsSnapshot; width: number }) {
+function GraphPanel({ controller, repositoryId, snapshot, width }: GraphPanelProps & { snapshot: ColumnsSnapshot; width: number }) {
     let { columns } = controller
     let { graph, graphView: view } = snapshot
     let rows = useMemo(() => graph && graphRows(graph, view.foldedIds), [graph, view.foldedIds])
@@ -99,24 +98,26 @@ function GraphPanel({ controller, repositoryId, mainWorktree, snapshot, width }:
                         <span>{graph.primaryBranch.status == "known" ? `Primary · ${shortBranchRef(graph.primaryBranch.ref!)}` : "Primary unresolved"}</span>
                         <span>{graph.selectedRemote ? `Remote · ${graph.selectedRemote}` : "Remote unresolved"}</span>
                     </p>
-                    <GraphRows controller={controller} repositoryId={repositoryId} mainWorktree={mainWorktree} graph={graph} rows={rows.rows} view={view} />
+                    <GraphRows controller={controller} repositoryId={repositoryId} graph={graph} rows={rows.rows} view={view} />
+                    {/* Stashes on no branch, or on one the graph leaves out; each opens its Stash Column. */}
                     {graph.unassignedStashes.length > 0 && (
                         <details className="unassigned-stashes">
-                            <summary>{graph.unassignedStashes.length} unassigned stashes</summary>
+                            <summary>
+                                {graph.unassignedStashes.length == 1 ? "1 unassigned stash" : `${graph.unassignedStashes.length} unassigned stashes`}
+                            </summary>
                             {graph.unassignedStashes.map(marker => (
                                 <AriaButton
                                     key={marker.id}
                                     className="unassigned-stash"
-                                    onPress={() => columns.showMarker(marker)}
+                                    onPress={() => columns.openStash(marker.objectId)}
                                 >
                                     <Hint text={marker.tooltip}>
-                                        <span>{marker.label}</span>
+                                        <span>{stashMessage(marker)}</span>
                                     </Hint>
                                 </AriaButton>
                             ))}
                         </details>
                     )}
-                    {view.marker && <MarkerDetails marker={view.marker} onClose={() => columns.showMarker(undefined)} />}
                 </>
             )}
         </aside>
@@ -124,7 +125,7 @@ function GraphPanel({ controller, repositoryId, mainWorktree, snapshot, width }:
 }
 
 function GraphRows(
-    { controller, repositoryId, mainWorktree, graph, rows, view }: GraphPanelProps & { graph: BranchGraph; rows: GraphRowLayout[]; view: GraphView },
+    { controller, repositoryId, graph, rows, view }: GraphPanelProps & { graph: BranchGraph; rows: GraphRowLayout[]; view: GraphView },
 ) {
     let { columns, branches, rebase, worktrees } = controller
     let identities = useMemo(() => workspaceGraph(graph), [graph])
@@ -286,8 +287,8 @@ function GraphRows(
                                         ? "target"
                                         : undefined}
                                     onMarker={marker => {
-                                        columns.showMarker(marker, branch.id)
-                                        void controller.stashes.open(repositoryId, mainWorktree, marker.objectId)
+                                        columns.select(branch.id)
+                                        columns.openStash(marker.objectId, branch.id)
                                     }}
                                     menu={() => (
                                         <>
@@ -422,10 +423,10 @@ function BranchRow({ row, branch, rebase, onMarker, menu }: {
                             )}
                             {branch.markers.map(marker => (
                                 <TooltipTrigger key={marker.id}>
-                                    <AriaButton className="graph-marker" aria-label={`Stash ${marker.label}`} onPress={() => onMarker(marker)}>
+                                    <AriaButton className="graph-marker" aria-label={`Stash ${stashMessage(marker)}`} onPress={() => onMarker(marker)}>
                                         <ArchiveIcon />
                                     </AriaButton>
-                                    <Tooltip>{`Stash ${marker.label}`}</Tooltip>
+                                    <Tooltip>{`Stash “${stashMessage(marker)}”`}</Tooltip>
                                 </TooltipTrigger>
                             ))}
                             {(branch.ahead > 0 || branch.behind > 0) && (
@@ -504,19 +505,6 @@ function GraphRail({ row }: { row: GraphRowLayout }) {
                 )
                 : <circle className="graph-node" data-lane={lane(color)} cx={x} cy={20} r={4} />}
         </svg>
-    )
-}
-
-function MarkerDetails({ marker, onClose }: { marker: BranchGraphMarker; onClose(): void }) {
-    return (
-        <aside className="marker-details" aria-label={`Stash ${marker.label}`}>
-            <span className="marker-kind">Stash</span>
-            <strong>{marker.label}</strong>
-            <IconButton label="Close marker details" small onPress={onClose}>
-                <CloseIcon />
-            </IconButton>
-            <p>{marker.tooltip}</p>
-        </aside>
     )
 }
 

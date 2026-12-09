@@ -1,5 +1,5 @@
 import type { AvailableOpenRepository, FileListView } from "@laneway/shared"
-import { ArchiveIcon, BrandMark, GraphIcon, MoonIcon, RedoIcon, SearchIcon, SettingsIcon, SunIcon, UndoIcon, UpdateIcon } from "@laneway/ui/icons"
+import { BrandMark, GraphIcon, MoonIcon, RedoIcon, SearchIcon, SettingsIcon, SunIcon, UndoIcon, UpdateIcon } from "@laneway/ui/icons"
 import { Button } from "@laneway/ui/kit/Button"
 import { ToggleButton } from "@laneway/ui/kit/ToggleButton"
 import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
@@ -28,7 +28,6 @@ import { RepositoryIdentityDialog } from "./repository-identity-dialog"
 import { RepositoryPanel } from "./repository-panel"
 import { ScriptDialog } from "./script-dialog"
 import { Starting, StartupFailed, WorkspaceRecovery } from "./startup"
-import { StashesDialog } from "./stashes-dialog"
 import { RepositoryScope, useRepositorySnapshot, useSnapshot } from "./use-snapshot"
 import { Welcome } from "./welcome"
 import { ColumnTabs, WorkspaceColumns } from "./workspace-columns"
@@ -56,7 +55,7 @@ export function App({ api, controller }: { api: IconImageApi; controller: AppCon
 
 function Shell({ api, controller, snapshot }: { api: IconImageApi; controller: AppController; snapshot: Extract<AppSnapshot, { status: "ready" }> }) {
     let { workspace, appearance, notice } = snapshot
-    let { entry, gitSettings, identity, columns, worktrees, branches, stashes } = controller
+    let { entry, gitSettings, identity, columns, worktrees, branches } = controller
     let entering = useSnapshot(entry).operation != "idle"
     // Repository operations wait for any other that is under way.
     let { busy: columnsBusy, graphView, graph } = useSnapshot(columns)
@@ -78,7 +77,6 @@ function Shell({ api, controller, snapshot }: { api: IconImageApi; controller: A
                     ? {
                         busy: operating,
                         fetch: { fetching: controller.fetching, repositoryId: active.id, remotes: graph && graph.availableRemotes.length > 0 },
-                        stashes: () => void stashes.open(active.id, active.info.mainWorktree),
                         undo: () => void worktrees.transition(active.id, "undo"),
                         redo: () => void worktrees.transition(active.id, "redo"),
                     }
@@ -147,7 +145,6 @@ function Shell({ api, controller, snapshot }: { api: IconImageApi; controller: A
             <GitSettingsDialog gitSettings={gitSettings} />
             <LocalBranchDialog branches={branches} />
             <WorktreeDialog worktrees={worktrees} />
-            <StashesDialog stashes={stashes} />
             <RebaseDialog rebase={controller.rebase} />
             <ReturnDialog edits={controller.edits} />
             <PublishConfirmation publish={controller.publish} />
@@ -183,7 +180,6 @@ function RepositoryWork({ controller, repository, graphWidth, fileListView, show
                 <BranchGraphPanel
                     controller={controller}
                     repositoryId={repository.id}
-                    mainWorktree={repository.info.mainWorktree}
                     snapshot={snapshot}
                     width={graphWidth}
                     onResize={width => void controller.setGraphWidth(width)}
@@ -210,7 +206,7 @@ interface HeaderProps {
     graph?: { shown: boolean; toggle(): void }
     tabs: ReactNode
     /** The open repository's operations; absent when none is open. */
-    actions?: { busy: boolean; fetch: { fetching: BackgroundFetch; repositoryId: string; remotes?: boolean }; stashes(): void; undo(): void; redo(): void }
+    actions?: { busy: boolean; fetch: { fetching: BackgroundFetch; repositoryId: string; remotes?: boolean }; undo(): void; redo(): void }
     /** A newer Laneway, downloaded; it can't restart into it while an operation is under way. */
     update?: { version: string; busy: boolean; install(): void }
     appearance: "light" | "dark"
@@ -248,10 +244,6 @@ function Header({ onOpenLens, graph, tabs, actions, update, appearance, busy, on
             {actions && (
                 <>
                     <FetchButton {...actions.fetch} />
-                    <Button variant="secondary" isDisabled={actions.busy} onPress={actions.stashes}>
-                        <ArchiveIcon />
-                        Stashes
-                    </Button>
                     <span className="header-divider" />
                     <HeaderButton label="Undo last operation" tooltip="Undo (Ctrl+Z)" isDisabled={actions.busy} onPress={actions.undo}>
                         <UndoIcon />

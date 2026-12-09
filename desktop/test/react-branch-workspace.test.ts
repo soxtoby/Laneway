@@ -82,12 +82,90 @@ describe("branch workspace", () => {
 
         expect(saved().repositories[0]!.columns).toMatchObject([{ id: "branch:refs/heads/feature/laneway", collapsed: true }])
     })
+
+    test("a stash opens in its own column beside the one it was opened from, which closes quietly when the stash goes and returns with it", async () => {
+        let notices: Notice[] = []
+        let stash = "a".repeat(40)
+        let gone = false
+        let { columns, saved } = setUp(
+            graph => {
+                if (!gone) {
+                    graph.branches[1]!.markers = [{
+                        id: `stash:${stash}`,
+                        kind: "stash",
+                        label: "stash@{0}",
+                        objectId: stash,
+                        tooltip: "On feature/laneway: Half a fix",
+                        branchName: "feature/laneway",
+                        madeOn: "feature/laneway",
+                        baseId: graph.branches[1]!.tip,
+                    }]
+                }
+            },
+            { columns: [branchColumn("feature/laneway"), branchColumn("other/team")] },
+            notices,
+            {
+                comparisonCommitDetails: async (_id, objectIds) =>
+                    Object.fromEntries(objectIds.map(id => [id, { subject: "Inspect changes", authorName: "Developer", authoredAt: 1788566400 }])),
+            },
+        )
+        await activate(columns)
+
+        columns.openStash("b".repeat(40))
+        columns.openStash(stash, "branch:refs/heads/feature/laneway")
+        await settle()
+
+        let opened = columns.snapshot().columns[1]!
+        expect(opened).toMatchObject({ kind: "stash", name: "Half a fix", description: "Stash on feature/laneway", base: { subject: "Inspect changes" } })
+        expect(saved().repositories[0]!.columns[1]).toMatchObject({ kind: "stash", id: opened.id, objectId: stash })
+
+        // Applying or dropping the stash takes it from the graph; undoing that brings it back.
+        gone = true
+        await columns.refresh()
+        expect(savedIds(saved())).toEqual(["branch:refs/heads/feature/laneway", "branch:refs/heads/other/team"])
+        expect(notices).toEqual([])
+
+        gone = false
+        await columns.refresh()
+        expect(savedIds(saved())).toEqual(["branch:refs/heads/feature/laneway", opened.id, "branch:refs/heads/other/team"])
+    })
+
+    test("a saved Stash Column returns with its stash, and one whose stash went while Laneway was closed doesn't", async () => {
+        let notices: Notice[] = []
+        let [kept, lost] = ["a".repeat(40), "b".repeat(40)]
+        let stashColumn = (objectId: string): WorkspaceColumn => ({ kind: "stash", id: `stash:${objectId}`, objectId, width: 420 })
+        let { columns, saved } = setUp(
+            graph => {
+                graph.unassignedStashes = [{
+                    id: "stash-0",
+                    kind: "stash",
+                    label: "stash@{0}",
+                    objectId: kept,
+                    tooltip: "On gone: Loose ends",
+                    branchName: null,
+                }]
+            },
+            { columns: [stashColumn(lost), branchColumn("other/team"), stashColumn(kept)] },
+            notices,
+        )
+
+        await activate(columns)
+
+        expect(columns.snapshot().columns.map(column => [column.kind, column.name, column.description])).toEqual([["branch", "other/team", expect.anything()], [
+            "stash",
+            "Loose ends",
+            "Unassigned stash",
+        ]])
+        expect(saved().repositories[0]!.columns.at(-1)).toMatchObject({ kind: "stash", objectId: kept, width: 420 })
+        expect(notices).toEqual([])
+    })
 })
 
 function setUp(
     adjust: (graph: BranchGraph) => void,
     repository: { selectedWorktree?: string; columns?: WorkspaceColumn[] } = {},
     notices: Notice[] = [],
+    overrides: Partial<Window["laneway"]> = {},
 ) {
     let info = { ...repositoryInfo("D:\\Source\\project"), ...repository.selectedWorktree ? { selectedWorktree: repository.selectedWorktree } : {} }
     let opened = openedWorkspace(info)
@@ -96,6 +174,7 @@ function setUp(
         repositories: [{ ...opened.repositories[0]!, columns: repository.columns ?? [], layoutInitialized: repository.columns != undefined }],
     }
     let api = fakeLaneway({
+        ...overrides,
         readBranchGraph: async () => {
             let graph = branchGraph(info.id)
             adjust(graph)

@@ -223,7 +223,7 @@ export class WorkspaceManager {
             lastScriptId: repository.lastScriptId,
             lastFileScriptId: repository.lastFileScriptId,
             open: true,
-            anchors: [...new Set(repository.columns.flatMap(column => column.kind == "comparison" ? [] : [column.lastSeenObjectId]))],
+            anchors: [...new Set(repository.columns.flatMap(column => column.kind == "branch" || column.kind == "virtual" ? [column.lastSeenObjectId] : []))],
         }))
         for (let stored of this.stored.repositories.filter(repository => !openIds.has(repository.id)))
             ordered.push({ ...stored, open: false })

@@ -18,7 +18,9 @@ export function reconcileWorktreeColumns(columns: WorkspaceColumn[], graph: Bran
     let nodes = [...graph.branches, ...graph.virtualBranches]
     let replacements = new Map<string, string | undefined>()
     let retained = new Set<string>()
-    let backed = columns.filter((column): column is Exclude<WorkspaceColumn, { kind: "comparison" }> => column.kind != "comparison" && !!column.worktreePath)
+    let backed = columns.filter((column): column is Extract<WorkspaceColumn, { kind: "branch" | "virtual" }> =>
+        (column.kind == "branch" || column.kind == "virtual") && !!column.worktreePath
+    )
     for (let column of backed) {
         let current = nodes.find(node => {
             let worktrees = node.kind == "branch" ? node.checkedOut : [node.worktree]
@@ -40,8 +42,8 @@ export function reconcileWorktreeColumns(columns: WorkspaceColumn[], graph: Bran
     for (let column of columns) {
         if (!replacements.has(column.id) && retained.has(column.id))
             continue
-        // Comparison columns name refs, not worktrees, so they pass through untouched.
-        if (column.kind == "comparison") {
+        // Comparison and Stash Columns name refs and stashes, not worktrees, so they pass through untouched.
+        if (column.kind == "comparison" || column.kind == "stash") {
             result.push(column)
             continue
         }

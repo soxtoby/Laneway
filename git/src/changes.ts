@@ -153,6 +153,7 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
     if (source.kind != "working" && view != "combined" || stage && !file.conflicted)
         throw new GitError("git.command-failed", "This comparison is unavailable for the selected file.")
 
+    let commit = commitSides(snapshot, file)
     let before = request.expectedVersion != undefined && source.kind == "working" ? await workingIdentity(reader, cwd, file) : undefined
     if (before && (before.headId != headId || before.attributes != attributes))
         throw stale()
@@ -170,8 +171,9 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
     let custom = attrs.get("diff") && !["unspecified", "set"].includes(attrs.get("diff")!)
     let transformed = ["filter", "working-tree-encoding"].some(name => attrs.has(name) && !["unspecified", "unset"].includes(attrs.get(name)!))
     // Ignoring whitespace shows lines as they compare without it, which aren't the lines a choice of them would move.
-    let selectable = source.kind != "comparison" && source.kind != "refs" && ["combined", "staged", "unstaged"].includes(view) && !file.conflicted
-        && !file.oldPath && !request.ignoreWhitespace
+    // A stash only shows what it holds: applying it restores all of it.
+    let selectable = source.kind != "comparison" && source.kind != "refs" && source.kind != "stash" && ["combined", "staged", "unstaged"].includes(view)
+        && !file.conflicted && !file.oldPath && !request.ignoreWhitespace
         && ![file.oldMode, file.newMode].some(mode => mode == "120000" || mode == "160000")
 
     if (file.oldMode != file.newMode && file.oldMode && file.newMode)
@@ -179,7 +181,7 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
     if (file.oldPath)
         summary.push(`Renamed ${file.oldPath} → ${file.path}`)
 
-    if (custom || file.untracked && transformed) {
+    if (custom || source.kind == "working" && file.untracked && transformed) {
         summary.push("Binary or custom-filter file. Text conversion and external diff programs are disabled.")
         selectable = false
     } else if (stage) {
@@ -208,7 +210,7 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
                 ["diff-tree", "--no-commit-id", "-r", "-p", "-M", ...flags, source.fromObjectId, source.toObjectId, "--", ...paths],
                 collector.write,
             )
-        } else if (source.kind == "commit") {
+        } else if (commit) {
             await reader.run(cwd, [
                 "diff-tree",
                 "--no-commit-id",
@@ -217,7 +219,7 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
                 "-p",
                 "-M",
                 ...flags,
-                ...(source.parentId ? [source.parentId, source.objectId] : [source.objectId]),
+                ...(commit.parentId ? [commit.parentId, commit.objectId] : [commit.objectId]),
                 "--",
                 ...paths,
             ], collector.write)
@@ -296,6 +298,7 @@ async function fileImage(
         throw new GitError("git.command-failed", "This comparison is unavailable for the selected file.")
 
     let oldPath = file.oldPath ?? file.path
+    let commit = commitSides(snapshot, file)
     let store: BlobStore = { reader, cwd, commonDirectory: descriptor.commonDirectory, limit, fetchLfs: request.fetchLfs == true, noun: "image" }
     let blob = (object: string, path: string) => readBlob(store, object, path)
     let worktree = () => readWorktreeFile(store, file.path)
@@ -304,9 +307,9 @@ async function fileImage(
     if (source.kind == "comparison") {
         sides.old = file.oldMode != "000000" ? await blob(`${source.fromObjectId}:${oldPath}`, oldPath) : undefined
         sides.new = file.newMode != "000000" ? await blob(`${source.toObjectId}:${file.path}`, file.path) : undefined
-    } else if (source.kind == "commit") {
-        sides.old = source.parentId && file.oldMode != "000000" ? await blob(`${source.parentId}:${oldPath}`, oldPath) : undefined
-        sides.new = file.newMode != "000000" ? await blob(`${source.objectId}:${file.path}`, file.path) : undefined
+    } else if (commit) {
+        sides.old = commit.parentId && file.oldMode != "000000" ? await blob(`${commit.parentId}:${oldPath}`, oldPath) : undefined
+        sides.new = file.newMode != "000000" ? await blob(`${commit.objectId}:${file.path}`, file.path) : undefined
     } else {
         let inHead = Boolean(headId) && !file.untracked && file.oldMode != "000000"
         let inWorktree = file.untracked || file.newMode != "000000"
@@ -349,7 +352,23 @@ async function fileVersion(descriptor: RepositoryDescriptor, reader: Reader, req
     // A conflict stage holds only the conflicted files, so the others come from the index; a conflicted file has no
     // stage 0, so one missing from its stage stays missing.
     let content = await unlessMissing(read(revision)) ?? (/^:[1-3]$/.test(revision) ? await unlessMissing(read(":0")) : undefined)
+    // A stash's untracked files are in a commit of their own, its third parent, which a stash without any doesn't have.
+    if (!content && request.source.kind == "stash" && request.side == "new")
+        content = await unlessMissing(read(`${request.source.objectId}^3`))
     return content ?? { state: "missing" }
+}
+
+/**
+ * The commit a file's diff reads, and the parent it compares with. A stash's tracked files compare it with the commit
+ * it was made on; its untracked files are whole in a commit of their own, its third parent, which has no parent.
+ */
+function commitSides({ inventory }: ChangesSnapshot, file: ChangedFile): { objectId: string; parentId?: string } | undefined {
+    let { source, parents } = inventory
+    if (source.kind == "commit")
+        return source
+    if (source.kind == "stash")
+        return file.untracked ? { objectId: parents[2]! } : { objectId: source.objectId, parentId: parents[0] }
+    return undefined
 }
 
 /** The revision a side of a comparison reads from: an object, `HEAD`, an index stage such as `:0`, or the worktree. */
@@ -359,6 +378,8 @@ function sideRevision(source: DiffSource, view: DiffView, side: "old" | "new") {
         return side == "old" ? source.fromObjectId : source.toObjectId
     if (source.kind == "commit")
         return side == "old" ? source.parentId : source.objectId
+    if (source.kind == "stash")
+        return side == "old" ? `${source.objectId}^1` : source.objectId
     if (source.kind == "refs")
         return undefined
     if (stage)
@@ -560,25 +581,30 @@ async function readSnapshot(descriptor: RepositoryDescriptor, reader: Reader, re
 
     let commit = request.source.objectId
     let parents = (await reader.run(cwd, ["show", "-s", "--format=%P", commit, "--"])).trim().split(" ").filter(Boolean)
+    if (request.source.kind == "stash") {
+        let source = request.source
+        let [base, , untracked] = parents
+        if (!base)
+            throw new GitError("git.command-failed", "This stash is unavailable.")
+        let [changed, added] = await Promise.all([rawChanges(reader, cwd, [base, commit]), untracked ? rawChanges(reader, cwd, [untracked]) : ""])
+        let untrackedFiles = parseRaw(added).map(file => ({ ...file, untracked: true }))
+        // A file taken out of the index and left on disk is in both; restoring the stash leaves it untracked.
+        let files = [...parseRaw(changed).filter(file => !untrackedFiles.some(other => other.path == file.path)), ...untrackedFiles]
+            .sort((left, right) => left.path.localeCompare(right.path))
+        let attributes = await readAttributes(reader, cwd, source, files)
+        return {
+            inventory: { source, version: hash(JSON.stringify(source) + changed + added + JSON.stringify([...attributes])), parents, files },
+            cwd,
+            headId: "",
+            attributes,
+        }
+    }
     let parentId = request.source.parentId ?? parents[0]
     if (parentId && !parents.includes(parentId))
         throw new GitError("git.command-failed", "The selected comparison is not a parent of this commit.")
 
     let source: DiffSource = { kind: "commit", objectId: commit, ...(parentId ? { parentId } : {}) }
-    let output = await reader.run(cwd, [
-        "diff-tree",
-        "--no-commit-id",
-        "--root",
-        "-r",
-        "--raw",
-        "-z",
-        "--no-abbrev",
-        "--no-ext-diff",
-        "--no-textconv",
-        "-M",
-        ...(parentId ? [parentId, commit] : [commit]),
-        "--",
-    ])
+    let output = await rawChanges(reader, cwd, parentId ? [parentId, commit] : [commit])
     let files = parseRaw(output)
     let attributes = await readAttributes(reader, cwd, source, files)
     return {
@@ -589,6 +615,24 @@ async function readSnapshot(descriptor: RepositoryDescriptor, reader: Reader, re
     }
 }
 
+/** The files a commit changed from its parent, or from nothing for a commit given alone. */
+function rawChanges(reader: Reader, cwd: string, revisions: string[]) {
+    return reader.run(cwd, [
+        "diff-tree",
+        "--no-commit-id",
+        "--root",
+        "-r",
+        "--raw",
+        "-z",
+        "--no-abbrev",
+        "--no-ext-diff",
+        "--no-textconv",
+        "-M",
+        ...revisions,
+        "--",
+    ])
+}
+
 async function directory(descriptor: RepositoryDescriptor, reader: Reader, source: DiffSource) {
     if (source.kind == "refs" || source.kind == "comparison") {
         if (source.kind == "comparison") {
@@ -597,9 +641,9 @@ async function directory(descriptor: RepositoryDescriptor, reader: Reader, sourc
         }
         return descriptor.selectedWorktree
     }
-    if (source.kind == "commit") {
+    if (source.kind == "commit" || source.kind == "stash") {
         oid(descriptor, source.objectId)
-        if (source.parentId)
+        if (source.kind == "commit" && source.parentId)
             oid(descriptor, source.parentId)
         return descriptor.selectedWorktree
     }
@@ -655,7 +699,11 @@ async function readAttributes(reader: Reader, cwd: string, source: DiffSource, f
         [
             "check-attr",
             "-z",
-            ...(source.kind == "commit" ? [`--source=${source.objectId}`] : source.kind == "comparison" ? [`--source=${source.toObjectId}`] : []),
+            ...(source.kind == "commit" || source.kind == "stash"
+                ? [`--source=${source.objectId}`]
+                : source.kind == "comparison"
+                ? [`--source=${source.toObjectId}`]
+                : []),
             "--all",
             "--stdin",
         ],

@@ -60,7 +60,17 @@ export interface ComparisonWorkspaceColumn {
     width: number
 }
 
-export type WorkspaceColumn = BranchWorkspaceColumn | VirtualBranchWorkspaceColumn | ComparisonWorkspaceColumn
+/** A Stash Column. A stash's object ID stays its own while its place in Git's stash list shifts. */
+export interface StashWorkspaceColumn {
+    collapsed?: boolean
+    diffLayout?: DiffLayout
+    kind: "stash"
+    id: string
+    objectId: string
+    width: number
+}
+
+export type WorkspaceColumn = BranchWorkspaceColumn | VirtualBranchWorkspaceColumn | ComparisonWorkspaceColumn | StashWorkspaceColumn
 
 export interface AvailableOpenRepository extends RepositoryIdentity, RepositoryScripts {
     status: "available"

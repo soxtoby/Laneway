@@ -443,7 +443,7 @@ async function buildGraph(
             history,
             tags: tagNodes.filter(tag => !tag.parentBranchId || visibleBranches.some(branch => branch.id == tag.parentBranchId)),
             virtualBranches,
-            unassignedStashes: unassignedStashes(visibleBranches, evidence.stashes),
+            unassignedStashes: unassignedStashes(visibleBranches, branches, evidence.stashes),
             remoteTips,
             limited: [
                 ...(evidence.context.shallow ? ["shallow" as const] : []),
@@ -787,14 +787,18 @@ function attachStashes(branches: MutableBranch[], stashes: StashRecord[]) {
         let exactParents = parent ? branches.filter(branch => branch.tip == parent) : []
         let owner = named ?? (stash.branch === undefined && exactParents.length == 1 ? exactParents[0] : undefined)
 
+        // A stash on the tip of the one branch there belongs to it, whatever branch its message names.
         if (owner)
-            owner.markers.push(stashMarker(stash))
+            owner.markers.push(named ? stashMarker(stash) : { ...stashMarker(stash), branchName: shortRef(owner.preferredRef) })
     }
 }
 
-function unassignedStashes(branches: MutableBranch[], stashes: StashRecord[]) {
-    let assigned = new Set(branches.flatMap(branch => branch.markers.map(marker => marker.id)))
-    return stashes.map(stashMarker).filter(marker => !assigned.has(marker.id))
+/** The stashes no shown branch holds. One naming a branch that is gone belongs to none. */
+function unassignedStashes(shown: MutableBranch[], branches: MutableBranch[], stashes: StashRecord[]) {
+    let assigned = new Set(shown.flatMap(branch => branch.markers.map(marker => marker.id)))
+    return stashes.map(stashMarker).filter(marker => !assigned.has(marker.id)).map(marker =>
+        marker.branchName && !branches.some(branch => branch.aliases.includes(marker.branchName!)) ? { ...marker, branchName: null } : marker
+    )
 }
 
 function placeTags(refs: RefRecord[], branches: MutableBranch[], topology: GraphTopology) {
@@ -1056,8 +1060,11 @@ export function stashLabel(message: string, parent?: string) {
 }
 
 function stashMarker(stash: StashRecord): BranchGraphMarker {
+    let madeOn = /^(?:WIP on|On) ([^:]+):/.exec(stash.subject)?.[1]
     return {
-        branchName: stash.branch === undefined ? /^(?:WIP on|On) ([^:]+):/.exec(stash.subject)?.[1] : stash.branch,
+        branchName: stash.branch === undefined ? madeOn : stash.branch,
+        ...(madeOn ? { madeOn } : {}),
+        ...(stash.parentIds[0] ? { baseId: stash.parentIds[0] } : {}),
         id: `stash:${stash.selector}`,
         kind: "stash",
         label: stash.selector,

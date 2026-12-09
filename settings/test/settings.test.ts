@@ -36,7 +36,7 @@ describe("Workspace State", () => {
                     width: 420,
                     collapsed: true,
                     diffLayout: "split",
-                }],
+                }, { kind: "stash", id: `stash:${"2".repeat(40)}`, objectId: "2".repeat(40), width: 380 }],
             }],
             activeRepositoryId: "repository-1",
         }, path)
@@ -48,7 +48,7 @@ describe("Workspace State", () => {
         expect((await readWorkspace(path)).workspace.repositories[0]).toMatchObject({
             id: "repository-1",
             layoutInitialized: true,
-            columns: [{ width: 420, diffLayout: "split" }],
+            columns: [{ width: 420, diffLayout: "split" }, { kind: "stash", objectId: "2".repeat(40), width: 380 }],
         })
     })
 

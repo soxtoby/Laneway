@@ -18,7 +18,12 @@ export interface BranchGraphWorktree {
 }
 
 export interface BranchGraphMarker {
+    /** The branch the stash belongs to: the one chosen for it, or else the one it was made on; none when it is unassigned. */
     branchName?: string | null
+    /** The branch the stash was made on, as its message names it. */
+    madeOn?: string
+    /** The commit the stash was made on, which its changes are read against. */
+    baseId?: string
     id: string
     kind: "stash"
     label: string

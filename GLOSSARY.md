@@ -33,7 +33,7 @@ The global keyboard-first search and navigation surface. Selecting a branch loca
 _Avoid_: Command palette, branch switcher
 
 **Workspace Column**:
-A resizable view of an Active Stack ending at one branch, or a Branch Comparison Column. A stack column may be branch-only, or worktree-backed with Working Changes, and is named for its branch, or, backed by a detached worktree, for the worktree's directory. Every Registered Worktree retains a column that can be collapsed in place; branch-only and comparison columns can be closed. Removing a worktree removes its column. Collapsing preserves column order and expanded width.
+A resizable view of an Active Stack ending at one branch, a Branch Comparison Column, or a Stash Column. A stack column may be branch-only, or worktree-backed with Working Changes, and is named for its branch, or, backed by a detached worktree, for the worktree's directory. Every Registered Worktree retains a column that can be collapsed in place; branch-only, comparison, and stash columns can be closed. Removing a worktree removes its column. Collapsing preserves column order and expanded width.
 _Avoid_: Worktree column
 
 **Workspace State**:
@@ -150,8 +150,16 @@ One line of work combining its local and upstream tips while exposing their dive
 _Avoid_: Local branch node, remote branch node
 
 **Branch Marker**:
-Non-structural state attached to a branch in the graph, including pull-request state, ordinary stashes, and kept Historical Working Changes labelled with their historical base. Unassigned stashes are accessed outside the graph.
+Non-structural state attached to a branch in the graph, including pull-request state, ordinary stashes, and kept Historical Working Changes labelled with their historical base. A stash belongs to the branch it was made on until a Stash Move gives it to another. Pressing a stash's marker opens its Stash Column. Unassigned stashes, which belong to no branch or to one the graph leaves out, list below the graph.
 _Avoid_: Branch node, decoration
+
+**Stash Column**:
+A read-only Workspace Column showing one stash: its message, its branch, the commit it was made on, and one list of every file it holds, untracked files among them as added, each diffed against that commit. Its files open in a diff column like any Workspace Column's, but none can be chosen to move. It applies the stash to a worktree, moves it to another branch, or drops it, each at once with Undo. It opens from the stash's Branch Marker, its card above Working Changes, or the unassigned stashes below the graph. It is identified by the stash's object ID, persists in Workspace State, and closes when its stash is applied or dropped; undoing that reopens it in its place. A Historical Edit's own stash shows its files but offers none of the three.
+_Avoid_: Stashes dialog, Stash inspector
+
+**Stash Move**:
+Giving a stash to another local branch, or to none, so that it shows as that branch's Branch Marker. It only reassigns the association Laneway keeps for the stash: the stash's changes, and the commit they are read against, stay as they are, so nothing can conflict until the stash is applied. It is a Laneway Operation. A later rename of the branch takes the stash along, and deleting the branch leaves it unassigned, as for any stash.
+_Avoid_: Rebasing a stash, Reapplying a stash
 
 **Tag Node**:
 A tag occupying its commit's position as a history waypoint when that commit is not a branch head; it is never a Target Branch. A tag on a branch head is shown on that Branch Node. Creating a tag, at a Branch Node's tip or at a commit from its menu, makes it locally and on the Branch Graph's remote together, annotated when it has a message; a tag the remote refuses isn't kept locally either. Undo removes only the local tag.

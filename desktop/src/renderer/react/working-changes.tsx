@@ -1,6 +1,6 @@
 import { DiffControls } from "@laneway/diff-view/diff-panel"
 import type { BranchGraphMarker, ChangedFile, DiffSource, FileHistorySource, FileListView } from "@laneway/shared"
-import { Hint, IconButton } from "@laneway/ui/controls"
+import { Hint, IconButton, MoreMenu } from "@laneway/ui/controls"
 import { ArchiveIcon, ChevronDownIcon, CloseIcon, DetachedIcon, FolderIcon, OpenColumnIcon, StagedAboveIcon, TreeIcon } from "@laneway/ui/icons"
 import { Button } from "@laneway/ui/kit/Button"
 import { ChevronRight } from "@laneway/ui/kit/icons"
@@ -22,6 +22,7 @@ import { type FileInspection, FileRowsLayout, FileTree, revealRow } from "./file
 import { applySelection } from "./historical-edit"
 import { applyTarget } from "./historical-edit-banner"
 import { type ColumnInspection, diffKey, discardable, type FilesState, hostedView, type Inspection, matchesFilter } from "./inspection"
+import { stashMessage } from "./stashes"
 import { TransferGrip, TransferReview, transferSource, useTransferScope, useTransferTarget } from "./transfer"
 import { useScopedSnapshotValue, useSnapshot } from "./use-snapshot"
 
@@ -36,6 +37,8 @@ interface WorkingChangesProps {
     blocked: boolean
     /** Every Historical Edit's stash, in any worktree. */
     sessionStashes: string[]
+    /** What a stash's card offers in its menu. */
+    stashItems(stash: BranchGraphMarker): ReactNode
     view: FileListView
     onViewChange(view: FileListView): void
 }
@@ -45,7 +48,9 @@ interface WorkingChangesProps {
  * it; a clean worktree folds to one quiet row. A detached worktree also shows the branch its next
  * commit creates. In a Historical Edit, the changes apply to the edited commit instead of committing.
  */
-export function WorkingChanges({ column, path, inspected, inspection, createComposer, blocked, sessionStashes, view, onViewChange }: WorkingChangesProps) {
+export function WorkingChanges(
+    { column, path, inspected, inspection, createComposer, blocked, sessionStashes, stashItems, view, onViewChange }: WorkingChangesProps,
+) {
     let [composer] = useState(createComposer)
     useEffect(() => void composer.start(), [composer])
     let state = useSnapshot(composer)
@@ -121,6 +126,7 @@ export function WorkingChanges({ column, path, inspected, inspection, createComp
                         inspection={inspection}
                         view={view}
                         root={path}
+                        menu={stashItems(stash)}
                         // A Historical Edit's own stash comes back when it returns, so it stays as it is until then,
                         // including on a branch another worktree checked out meanwhile.
                         actions={sessionStashes.includes(stash.objectId)
@@ -321,18 +327,33 @@ function ApplyButton({ disabled, selection, apply }: { disabled: boolean; select
     )
 }
 
-/** A branch's stashes when no worktree has it checked out: their files, without a worktree to apply them to. */
-export function StashedChanges({ column, inspected, inspection, view, root }: {
+/** A branch's stashes when no worktree has it checked out: their files, without a worktree here to apply them to. */
+export function StashedChanges({ column, inspected, inspection, view, root, sessionStashes, stashItems, disabled, drop }: {
     column: Extract<ColumnView, { kind: "branch" }>
     inspected?: ColumnInspection
     inspection: Inspection
     view: FileListView
     root?: string
+    /** Every Historical Edit's stash, in any worktree. */
+    sessionStashes: string[]
+    stashItems(stash: BranchGraphMarker): ReactNode
+    disabled: boolean
+    drop(stash: BranchGraphMarker): void
 }) {
     return (
         <section className="working-changes" aria-label="Stashed Working Changes">
             {column.branch.markers.map(stash => (
-                <StashCard key={stash.id} columnId={column.id} stash={stash} inspected={inspected} inspection={inspection} view={view} root={root} />
+                <StashCard
+                    key={stash.id}
+                    columnId={column.id}
+                    stash={stash}
+                    inspected={inspected}
+                    inspection={inspection}
+                    view={view}
+                    root={root}
+                    menu={stashItems(stash)}
+                    actions={sessionStashes.includes(stash.objectId) ? undefined : { disabled, drop: () => drop(stash) }}
+                />
             ))}
         </section>
     )
@@ -345,12 +366,14 @@ interface StashCardProps {
     inspection: Inspection
     view: FileListView
     root?: string
-    /** Applying and dropping, which need the column's worktree. */
-    actions?: { disabled: boolean; apply(): void; drop(): void }
+    /** Its menu's items: opening it in its own column, and moving it to another branch. */
+    menu: ReactNode
+    /** Applying, which needs the column's worktree, and dropping; a Historical Edit's own stash has neither. */
+    actions?: { disabled: boolean; apply?(): void; drop(): void }
 }
 
 /** A stash as a card that unfolds to its files; its untracked files, kept on the stash's third parent, list after them. */
-function StashCard({ columnId, stash, inspected, inspection, view, root, actions }: StashCardProps) {
+function StashCard({ columnId, stash, inspected, inspection, view, root, menu, actions }: StashCardProps) {
     let files = inspected?.files[stash.objectId]
     let open = files?.open ?? false
     let untracked = files?.inventory?.parents[2]
@@ -386,11 +409,14 @@ function StashCard({ columnId, stash, inspected, inspection, view, root, actions
                     </Hint>
                     <small>{stash.label}</small>
                 </AriaButton>
+                {actions?.apply && (
+                    <Button variant="secondary" aria-label={`Apply stash ${stash.label}`} isDisabled={actions.disabled} onPress={actions.apply}>
+                        Apply
+                    </Button>
+                )}
+                <MoreMenu label={`Actions for stash ${stash.label}`}>{menu}</MoreMenu>
                 {actions && (
                     <>
-                        <Button variant="secondary" aria-label={`Apply stash ${stash.label}`} isDisabled={actions.disabled} onPress={actions.apply}>
-                            Apply
-                        </Button>
                         <IconButton label={`Drop stash ${stash.label}`} small isDisabled={actions.disabled} onPress={actions.drop}>
                             <CloseIcon />
                         </IconButton>
@@ -539,7 +565,8 @@ export const FileList = memo(function FileList(
                 ),
                 path: file.path,
             }]
-            : history
+            // A stash's untracked files have no history: they are in a commit of their own.
+            : history && !(files.source.kind == "stash" && file.untracked)
             ? [{ label: "File history", source: history, path: file.path }]
             : []
     let items = (file: ChangedFile) => {
@@ -658,11 +685,11 @@ function discardItem(columnId: string, group: string, file: ChangedFile, inspect
     return target && <MenuItem onAction={() => void inspection.discard(columnId, group, file)}>{target.label}</MenuItem>
 }
 
-/** Where a list's file history reads from: a worktree's Working Changes or a commit. */
+/** Where a list's file history reads from: a worktree's Working Changes, or a commit or stash. */
 function historySource(source: DiffSource): FileHistorySource | undefined {
     if (source.kind == "working")
         return { kind: "worktree", worktreePath: source.worktreePath }
-    if (source.kind == "commit")
+    if (source.kind == "commit" || source.kind == "stash")
         return { kind: "commit", objectId: source.objectId }
     return undefined
 }
@@ -696,9 +723,4 @@ export function FileListViewMenu({ label, view, small, onChange }: { label: stri
             </Menu>
         </MenuTrigger>
     )
-}
-
-/** The stash's own message, without Git's "On <branch>:" prefix that the column already implies. */
-function stashMessage(stash: BranchGraphMarker) {
-    return stash.tooltip.replace(/^(?:WIP on|On) [^:]+:\s*/, "") || stash.label
 }

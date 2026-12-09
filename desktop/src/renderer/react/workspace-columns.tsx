@@ -1,6 +1,6 @@
 import type { BranchGraph, FileListView, WorktreeRecovery, WorktreeRequest } from "@laneway/shared"
 import { Hint, IconButton } from "@laneway/ui/controls"
-import { BranchIcon, ChevronDownIcon, CloseIcon, CollapseColumnIcon, CompareIcon, ExpandColumnIcon, FolderIcon, MaximizeIcon, OpenColumnIcon, RestoreIcon, SearchIcon, SwapIcon, TourIcon, WarningIcon } from "@laneway/ui/icons"
+import { ArchiveIcon, BranchIcon, ChevronDownIcon, CloseIcon, CollapseColumnIcon, CompareIcon, ExpandColumnIcon, FolderIcon, MaximizeIcon, OpenColumnIcon, RestoreIcon, SearchIcon, SwapIcon, TourIcon, WarningIcon } from "@laneway/ui/icons"
 import { Button } from "@laneway/ui/kit/Button"
 import { Menu, MenuItem, MenuTrigger, Text } from "@laneway/ui/kit/Menu"
 import { Tab, TabList, Tabs } from "@laneway/ui/kit/Tabs"
@@ -270,6 +270,8 @@ function ColumnFrame({ column, snapshot, inspected, graph, controller, fileListV
     let filterButton = useRef<HTMLButtonElement>(null)
     let filterInput = useRef<HTMLInputElement>(null)
     let filterable = column.kind != "recovery"
+    // A comparison's or a stash's one list, which only reads, opens in the diff column from the header.
+    let readOnlyList = column.kind == "comparison" ? "comparison" : column.kind == "stash" ? "stash" : undefined
     // A filter that is already open takes focus again; a new one focuses its field as it shows.
     let openFilter = () => {
         controller.inspection.openFilter(column.id)
@@ -424,6 +426,10 @@ function ColumnFrame({ column, snapshot, inspected, graph, controller, fileListV
                                                 comparison={column.comparison}
                                                 onChange={(side, include) => columns.setIncludeWorking(column.id, side, include)}
                                             />
+                                        </>
+                                    )}
+                                    {readOnlyList && (
+                                        <>
                                             <FileListViewMenu
                                                 label={`File list view for ${column.name}`}
                                                 view={fileListView}
@@ -434,8 +440,8 @@ function ColumnFrame({ column, snapshot, inspected, graph, controller, fileListV
                                                     className="icon-button"
                                                     aria-label="Open diff column"
                                                     isSelected={files?.diffColumn != undefined}
-                                                    isDisabled={!files?.files.comparison?.inventory?.files.some(file => !file.ignored)}
-                                                    onChange={() => controller.inspection.openDiffColumn(column.id, "comparison")}
+                                                    isDisabled={!files?.files[readOnlyList]?.inventory?.files.some(file => !file.ignored)}
+                                                    onChange={() => controller.inspection.openDiffColumn(column.id, readOnlyList)}
                                                 >
                                                     <OpenColumnIcon />
                                                 </ToggleButton>
@@ -498,7 +504,7 @@ function ColumnFrame({ column, snapshot, inspected, graph, controller, fileListV
     )
 }
 
-/** The column's kind as an icon: a worktree's folder, a branch, a recovery, or a comparison. */
+/** The column's kind as an icon: a worktree's folder, a branch, a recovery, a comparison, or a stash. */
 export function ColumnKind({ column, plain }: { column: ColumnView; plain?: boolean }) {
     let Icon = column.identity == "branch"
         ? BranchIcon
@@ -506,6 +512,8 @@ export function ColumnKind({ column, plain }: { column: ColumnView; plain?: bool
         ? WarningIcon
         : column.identity == "comparison"
         ? CompareIcon
+        : column.identity == "stash"
+        ? ArchiveIcon
         : FolderIcon
     let icon = (
         <span className="column-kind" data-identity={column.identity}>
@@ -696,7 +704,7 @@ function AuxiliaryFrame({ repositoryId, view, column, inspected, graph, controll
                             sourceName={host?.kind == "commit" ? host.entry.subject : column.name}
                             stacked={stacked}
                             inspected={host ? host.host : inspected?.columns[column.id]}
-                            eligible={host ? host.eligible.includes(view.group) : view.group != "comparison"}
+                            eligible={host ? host.eligible.includes(view.group) : view.group != "comparison" && view.group != "stash"}
                             listView={fileListView}
                             inspection={inspection}
                             root={root}
