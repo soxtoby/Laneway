@@ -416,6 +416,122 @@
     }
 }
 
+/* A test file's tests: a row for each in a box set into the file's diff, so they read as the file's rather than as
+   more files, marked by how it changed and named after the suites every test shares, which opens to its lines. A rule
+   parts each test, with its lines, from the next. Long names wrap rather than hide. What the box leaves out follows it
+   in small type. */
+
+.test-diff {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-1);
+    padding: var(--spacing-2) var(--spacing-3);
+}
+
+.test-list {
+    overflow: clip;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--field-background);
+
+    > [role="listitem"] + [role="listitem"] {
+        border-top: 1px solid var(--border-color);
+    }
+}
+
+.test-toggle {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--spacing-2);
+    width: 100%;
+    min-height: 28px;
+    padding: 6px var(--spacing-2);
+    border: 0;
+    background: none;
+    color: var(--text-color);
+    font: inherit;
+    line-height: var(--spacing-4);
+    text-align: start;
+    outline: none;
+
+    > svg,
+    > .test-status {
+        flex: 0 0 auto;
+        width: var(--spacing-4);
+        height: var(--spacing-4);
+    }
+
+    > svg:first-child {
+        color: var(--text-color-placeholder);
+    }
+
+    &[data-hovered] {
+        background: var(--highlight-hover);
+    }
+
+    &[data-focus-visible] {
+        outline: 2px solid var(--focus-ring-color);
+        outline-offset: -2px;
+    }
+}
+
+.test-status {
+    &[data-change="added"] {
+        color: var(--status-added);
+    }
+
+    &[data-change="removed"] {
+        color: var(--status-deleted);
+    }
+
+    &[data-change="modified"] {
+        color: var(--status-modified);
+    }
+}
+
+.test-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.test-suite,
+.test-former {
+    color: var(--text-color-placeholder);
+}
+
+.test-suite + .test-suite {
+    margin-inline-start: 0.5ch;
+}
+
+.test-former {
+    margin-inline-start: var(--spacing-2);
+}
+
+/* An open test's lines sit under its row; the next test's rule, or the box, closes them. */
+.test-lines {
+    border-top: 1px solid var(--border-color);
+}
+
+.test-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--spacing-4);
+    color: var(--text-color-placeholder);
+    font-size: var(--font-size-sm);
+
+    .react-aria-Button {
+        height: var(--spacing-6);
+        padding-inline: var(--spacing-2);
+        color: var(--text-color-placeholder);
+        font-size: var(--font-size-sm);
+    }
+
+    > .react-aria-Button:first-child {
+        margin-inline-start: calc(-1 * var(--spacing-2));
+    }
+}
+
 /* Rendered Markdown diffs: the documents with GitHub-like typography, each aligned block edged by how it changed, and
    words washed where they were inserted or deleted. Side by side, the old and new blocks share each grid row. */
 

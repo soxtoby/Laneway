@@ -189,6 +189,10 @@ _Avoid_: Binary diff, image preview
 The view of a Markdown file's diff as the documents it renders, which it shows by default; its row may choose source lines instead for every Markdown diff in the session. Aligned blocks show deleted and inserted words, formatting that alone changed, and changed code lines, unified or side by side; unchanged blocks away from changes fold unless whole files show, and an added or deleted document renders as it is ([ADR 0028](docs/adr/0028-diff-rendered-markdown-with-an-extractable-engine.md)).
 _Avoid_: Markdown preview, rich diff, prose diff
 
+**Test Diff**:
+The view of a test file's diff as the tests it adds, removes, and modifies, in the file's order, which it shows by default; its toggle may choose lines instead, for it and every test file's diff opened after it in the session. Each test opens to its own lines, a renamed test shows its former name, and unchanged tests show on request unless whole files show; changes outside every test show only in the lines, which a note offers. Where its tests can't be found, it shows the lines ([ADR 0041](docs/adr/0041-find-tests-with-a-scanner-per-language-and-diff-each-test-alone.md)).
+_Avoid_: Test outline, test summary
+
 **Working Changes**:
 The uncommitted, non-ignored changes belonging to one worktree. Before checkout changes, Laneway stores them in an ordinary Git stash associated with the old branch and exposes that stash as a Branch Marker. When Worktree Backing transfers between open columns, the old column keeps them visible as Stashed Working Changes. Ordinary commits use Git's staged snapshot when present, otherwise all Working Changes; transfers to arbitrary destinations use Change Selection. Amending, from the Commit button's menu, takes the same snapshot into the branch's last commit as Git's amend does: the form fills from that commit's message, the commit keeps its parents and author, and branches built on it stay where they are.
 _Avoid_: Staged changes, unstaged changes

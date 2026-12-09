@@ -1,5 +1,6 @@
 import { type ImageDiffMode, rememberImageMode } from "@laneway/diff-view/image-files"
 import { type MarkdownVersions, type MarkdownView, rememberMarkdownView } from "@laneway/diff-view/markdown-files"
+import type { TestView } from "@laneway/diff-view/test-files"
 import type { BranchGraph, BranchGraphBranchNode, BranchHistoryPage, ChangedFile, ChangesInventory, ComparisonRef, DiffLayout, DiffSource, DiffView, FileDiffPage, FileHistoryEntry, FileHistoryPage, FileHistorySource, FileImagePage, FileVersion, RemoteImageResult } from "@laneway/shared"
 import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
 import { type AuxiliaryColumn, AuxiliaryColumns } from "./auxiliary-columns"
@@ -300,6 +301,8 @@ export interface Inspection extends RepositoryStore<InspectionSnapshot> {
     setImageMode(columnId: string, key: string, mode: ImageDiffMode): void
     /** Shows a Markdown file's source lines or rendered documents; every Markdown diff opens the last way chosen until Laneway restarts. */
     setMarkdownView(columnId: string, key: string, view: MarkdownView): void
+    /** Shows a test file's tests or its lines; every test file's diff opens the last way its toggle chose until Laneway restarts. */
+    setTestView(columnId: string, key: string, view: TestView): void
     /** Reads a Markdown document's old and new text for its rendered diff. */
     readMarkdown(page: FileDiffPage, signal: AbortSignal): Promise<MarkdownVersions>
     /** Reads a picture a rendered Markdown document shows from the repository, as one side of its diff has it. */
@@ -1596,6 +1599,14 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
                 return
             found.diff.markdownView = view
             rememberMarkdownView(view)
+            publish()
+        },
+
+        setTestView(columnId, key, view) {
+            let found = diffFor(columnId, key)
+            if (!found)
+                return
+            found.diff.testView = view
             publish()
         },
 

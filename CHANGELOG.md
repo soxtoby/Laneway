@@ -17,6 +17,7 @@
 - When a Git lockfile stops an operation, the failure says where it is and how old it is, and **Remove it** removes it if no Git command is still using it. Then try again.
 - Ignore whitespace in diffs: choose **Ignore whitespace** from the chevron beside **Show whitespace** on any file's diff, which stays highlighted while it's on. Lines that differ only in whitespace, such as indentation, show as unchanged in every diff until you turn it off again or Laneway restarts. While it's on, you can't choose lines in a diff.
 - Open a file in your editor from its diff. In a diff column, the chevron beside a file's copy button saves a **file script**, such as `code --goto {file}[:{line}]`, for every repository unless you untick that. The button then runs your last file script, and a file's menu lists them all, in file lists too. Right-click a line in a diff column to run one at that line, or to copy the path with the line.
+- A test file's diff lists the tests it adds, removes, and modifies, each marked with an icon, in the file's order. Press a test to see its lines, and again to hide them. A button below them lists the unchanged tests, and where lines outside the tests changed too, a note says so, with **Show all lines** to see them. Turn off **Show tests** in the diff's toolbar to see the file's lines; test files' diffs you open after that show their lines too, until you turn it back on or Laneway restarts. Test files are recognized in JavaScript, TypeScript, Python, Go, Rust, Java, Kotlin, C#, and Ruby.
 
 ### Changed
 

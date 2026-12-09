@@ -1,5 +1,6 @@
 import type { ImageDiffMode } from "@laneway/diff-view/image-files"
 import type { MarkdownView } from "@laneway/diff-view/markdown-files"
+import { isTestPath, preferredTestView, type TestView } from "@laneway/diff-view/test-files"
 import type { ChangeSelection, DiffSource, DiffView, FileDiffPage } from "@laneway/shared"
 
 export interface FileDiffState {
@@ -8,6 +9,8 @@ export interface FileDiffState {
     imageMode?: ImageDiffMode
     /** How a Markdown file's diff shows; unset until chosen, when the session's preferred view applies. */
     markdownView?: MarkdownView
+    /** How a test file's diff shows: the session's preferred view when it opens, so choosing in another diff leaves it be. */
+    testView?: TestView
     group: string
     path: string
     view: DiffView
@@ -55,6 +58,7 @@ export function createDiffSession(options: Options) {
             loading: false,
             generation: 0,
             showWhitespace: false,
+            ...isTestPath(path) && { testView: preferredTestView() },
         }
     }
 

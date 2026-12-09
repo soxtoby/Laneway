@@ -158,7 +158,8 @@ describe("React diff column", () => {
 
         await app.act(() => press(button(trail(), "Show full diff for commit Inspect changes")))
 
-        expect(read).toEqual(["src/file.txt", "other.txt", "file.test.ts"])
+        // A test file's diff goes on to read its whole file to find its tests.
+        expect([...new Set(read)]).toEqual(["src/file.txt", "other.txt", "file.test.ts"])
     })
 
     test("leaves generated files' diffs unread until asked for, or until the file is opened from its source list", async () => {

@@ -434,6 +434,108 @@ describe("React diffs", () => {
         expect(button(file(), "Show rendered Markdown").getAttribute("aria-pressed")).toBe("false")
         expect(file().querySelector(".markdown-diff") == null).toBe(true)
     })
+
+    test("a test file's diff lists its tests by how they changed, noting lines changed outside them, each opening to lines that stay chosen in the file's lines, until lines are chosen for those opened after", async () => {
+        let scenario = inspectionScenario()
+        let suites = ["src/math.test.ts", "src/more.test.ts"].map(path => ({
+            path,
+            status: "modified",
+            staged: true,
+            unstaged: false,
+            untracked: false,
+            ignored: false,
+            conflicted: false,
+        }))
+        let lines = patch([
+            ` import { expect, test } from "bun:test"`,
+            ` `,
+            ` test("adds", () => {`,
+            `-    expect(1 + 1).toBe(2)`,
+            `+    expect(1 + 2).toBe(3)`,
+            ` })`,
+            ` `,
+            `-test("subtracts", () => {`,
+            `-    expect(2 - 1).toBe(1)`,
+            `-})`,
+            `-`,
+            ` test("divides", () => {`,
+            `     expect(6 / 3).toBe(2)`,
+            ` })`,
+            `+`,
+            `+test("multiplies", () => {`,
+            `+    expect(2 * 3).toBe(6)`,
+            `+})`,
+            `+`,
+            `+function triple(value: number) {`,
+            `+    return value * 3`,
+            `+}`,
+        ])
+        let app = await startReactApp({
+            ...scenario.api,
+            readChanges: async (_id, _requestId, request) => ({
+                ok: true,
+                inventory: { source: request.source, files: suites, version: "tests", parents: [] },
+            }),
+            readFileDiff: async (_id, _requestId, request) => ({
+                ok: true,
+                page: {
+                    source: request.source,
+                    file: suites.find(suite => suite.path == request.path)!,
+                    view: request.view ?? "combined",
+                    entireFile: request.entireFile,
+                    version: "one",
+                    summary: [],
+                    lines,
+                    selectable: true,
+                },
+            }),
+        })
+        let row = fileRows("working-staged")[0]!
+        let file = () => shown("src/math.test.ts")
+        let other = () => shown("src/more.test.ts")
+        await app.act(() => openDiff(row))
+        for (let tries = 0; tries < 100 && !(listsTests(file()) && listsTests(other())); tries++)
+            await app.act(() => new Promise(resolve => setTimeout(resolve, 20)))
+
+        expect(button(file(), "Show tests").getAttribute("aria-pressed")).toBe("true")
+        expect(listedTests(file())).toEqual(["Modified adds", "Removed subtracts", "Added multiplies"])
+        expect(file().textContent).toContain("Lines outside its tests changed too.")
+        expect(file().querySelector(".pierre-diff") == null).toBe(true)
+
+        await app.act(() => press(button(file(), "adds")))
+        await drawn(app)
+        expect(button(file(), "adds").getAttribute("aria-expanded")).toBe("true")
+        expect(diffRoot(file()).textContent).toContain("expect(1 + 2).toBe(3)")
+        expect(diffRoot(file()).textContent).not.toContain("multiplies")
+        await app.act(() => gutter(file(), "Select addition line 4").click())
+        await app.act(() => press(button(file(), "adds")))
+        expect(file().querySelector(".pierre-diff") == null).toBe(true)
+
+        await app.act(() => press(button(file(), "Show 1 unchanged test")))
+        expect(listedTests(file())).toEqual(["Modified adds", "Removed subtracts", "Unchanged divides", "Added multiplies"])
+
+        await app.act(() => press(button(file(), "Show tests")))
+        await drawn(app)
+        expect(listsTests(file())).toBe(false)
+        expect(diffRoot(file()).textContent).toContain("multiplies")
+        expect(diffRoot(file()).querySelector(".addition.selected")?.textContent?.trim()).toBe("expect(1 + 2).toBe(3)")
+
+        // Another test file's diff already open keeps its tests as its lines are chosen.
+        await app.act(() => press(button(other(), "adds")))
+        await drawn(app)
+        await app.act(() => gutter(other(), "Select addition line 4").click())
+        expect(button(other(), "Show tests").getAttribute("aria-pressed")).toBe("true")
+        expect(listsTests(other())).toBe(true)
+        await app.act(() => press(button(other(), "Show all lines")))
+        expect(button(other(), "Show tests").getAttribute("aria-pressed")).toBe("false")
+        expect(listsTests(other())).toBe(false)
+
+        // Test files' diffs opened next start as lines.
+        await app.act(closeDiffColumn)
+        await app.act(() => openDiff(row))
+        expect(button(other(), "Show tests").getAttribute("aria-pressed")).toBe("false")
+        expect(listsTests(file()) || listsTests(other())).toBe(false)
+    })
 })
 
 function trail() {
@@ -474,6 +576,36 @@ function menuItem(label: string) {
 
 function diffPanel(row: HTMLElement) {
     return row.querySelector<HTMLElement>(".diff-panel")
+}
+
+// A whole-file diff's lines from its text, each marked as Git marks them: " " for context, "-" for deletions, "+" for additions.
+function patch(rows: string[]): DiffLine[] {
+    let kinds = { " ": "context", "-": "deletion", "+": "addition" } as const
+    let oldLine = 0
+    let newLine = 0
+    let lines = rows.map((row, index): DiffLine => {
+        let kind = kinds[row[0] as keyof typeof kinds]
+        return {
+            id: index + 1,
+            kind,
+            text: row.slice(1),
+            hunk: 0,
+            ...kind != "addition" && { oldLine: ++oldLine },
+            ...kind != "deletion" && { newLine: ++newLine },
+        }
+    })
+    return [{ id: 0, kind: "hunk", text: `@@ -1,${oldLine} +1,${newLine} @@`, hunk: 0 }, ...lines]
+}
+
+function listsTests(scope: Element) {
+    return scope.querySelector("[role=list][aria-label=Tests]") != null
+}
+
+// Each test a test file's diff lists, as how it changed and its name.
+function listedTests(scope: Element) {
+    return [...scope.querySelectorAll("[role=list][aria-label=Tests] button[aria-expanded]")].map(toggle =>
+        `${toggle.querySelector("[role=img]")!.getAttribute("aria-label")} ${toggle.textContent!.trim()}`
+    )
 }
 
 function diffRoot(scope: Element) {

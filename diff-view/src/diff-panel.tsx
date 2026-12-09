@@ -1,5 +1,5 @@
 import type { DiffLayout, FileDiffPage, FileImagePage } from "@laneway/shared"
-import { ChevronDownIcon, EntireFileIcon, ImageModeIcon, RenderedMarkdownIcon, SplitDiffIcon, WhitespaceIcon, WrapLinesIcon } from "@laneway/ui/icons"
+import { ChevronDownIcon, EntireFileIcon, ImageModeIcon, RenderedMarkdownIcon, SplitDiffIcon, TestsIcon, WhitespaceIcon, WrapLinesIcon } from "@laneway/ui/icons"
 import { Button } from "@laneway/ui/kit/Button"
 import { Menu, MenuItem, MenuTrigger } from "@laneway/ui/kit/Menu"
 import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
@@ -12,6 +12,8 @@ import { ImageDiff, imageKey } from "./image-diff"
 import { type ImageDiffMode, imageModes, isComparableImage, isImagePath, preferredImageMode, visibleSummary } from "./image-files"
 import { holdBlock, MarkdownDiff, type MarkdownReader } from "./markdown-diff"
 import { isMarkdownPath, type MarkdownView, preferredMarkdownView } from "./markdown-files"
+import { holdTest, TestDiff } from "./test-diff"
+import { isTestPath, preferredTestView, rememberTestView, type TestView } from "./test-files"
 
 /** How a column lays out its diffs, saved with the column. */
 export interface DiffScope {
@@ -39,6 +41,8 @@ export interface DiffState {
     imageMode?: ImageDiffMode
     /** How a Markdown file's diff shows; unset until chosen, when the session's preferred view applies. */
     markdownView?: MarkdownView
+    /** How a test file's diff shows; unset until chosen, when the session's preferred view applies. */
+    testView?: TestView
     /** The lines chosen in it, by their IDs. */
     selection?: { lineIds: number[] }
 }
@@ -60,6 +64,8 @@ export interface DiffController extends MarkdownReader {
     selectLines(columnId: string, key: string, lineIds: number[]): void
     setImageMode(columnId: string, key: string, mode: ImageDiffMode): void
     setMarkdownView(columnId: string, key: string, view: MarkdownView): void
+    /** Shows a test file's tests or its lines; absent where diffs don't show tests. */
+    setTestView?(columnId: string, key: string, view: TestView): void
     toggleWrapLines(): void
     toggleWhitespace(columnId: string, key: string): void
     /**
@@ -80,7 +86,7 @@ interface DiffProps {
 /** What a diff's controls change: how it shows, which a view of diffs that reads nothing itself can keep too. */
 export type DiffDisplay = Pick<
     DiffController,
-    "subscribe" | "snapshot" | "setImageMode" | "setMarkdownView" | "toggleWrapLines" | "toggleWhitespace" | "toggleIgnoreWhitespace"
+    "subscribe" | "snapshot" | "setImageMode" | "setMarkdownView" | "setTestView" | "toggleWrapLines" | "toggleWhitespace" | "toggleIgnoreWhitespace"
 >
 
 interface DiffControlsProps extends Omit<DiffProps, "controller"> {
@@ -98,7 +104,8 @@ function useWrapLines(controller: DiffDisplay) {
 /**
  * A diff's controls in its file's row: side by side or unified, wrapping every diff's lines, and showing whitespace,
  * with a chevron for ignoring whitespace in every diff where the controller reads diffs. A Markdown file's diff can show
- * the rendered documents instead, where wrapping and whitespace don't apply.
+ * the rendered documents instead, where wrapping and whitespace don't apply, and a test file's diff its tests, where
+ * the controller shows them; choosing either is remembered for every such diff after.
  */
 export function DiffControls({ columnId, id, diff, controller, entireFiles, renders = true }: DiffControlsProps) {
     let { layout, setLayout } = useContext(DiffScopeContext)
@@ -127,6 +134,12 @@ export function DiffControls({ columnId, id, diff, controller, entireFiles, rend
     }
     let markdown = renders && isMarkdownPath(diff.path)
     let rendered = markdown && isRendered(diff)
+    let setTestView = controller.setTestView
+    let tests = setTestView != undefined && isTestPath(diff.path)
+    let chooseTestView = (view: TestView) => {
+        rememberTestView(view)
+        setTestView?.(columnId, id, view)
+    }
     return (
         <div ref={controls} className="diff-controls">
             <TooltipTrigger>
@@ -151,6 +164,19 @@ export function DiffControls({ columnId, id, diff, controller, entireFiles, rend
                         <RenderedMarkdownIcon />
                     </ToggleButton>
                     <Tooltip>Show rendered Markdown</Tooltip>
+                </TooltipTrigger>
+            )}
+            {tests && (
+                <TooltipTrigger>
+                    <ToggleButton
+                        className="icon-button small"
+                        aria-label="Show tests"
+                        isSelected={showsTests(diff)}
+                        onChange={selected => chooseTestView(selected ? "tests" : "source")}
+                    >
+                        <TestsIcon />
+                    </ToggleButton>
+                    <Tooltip>Show tests</Tooltip>
                 </TooltipTrigger>
             )}
             {entireFiles && (
@@ -231,6 +257,8 @@ function IgnoreWhitespaceMenu({ ignored, toggle }: { ignored: boolean; toggle():
  * and the line stays put. A diff with no line to hold, such as one that differs only in whitespace, holds the top of
  * its panel.
  *
+ * A test file's diff holds the line in the open test under its header, or else the test's row there.
+ *
  * The header is the controls' closest `.file-content`, `.diff-toolbar`, or `.history-row`, with the diff's panel
  * beside it, and the row a list keeps drawn is the closest with `data-row-key`.
  */
@@ -240,10 +268,14 @@ function holdPlace(controls: Element | null, change: () => unknown, holdRow?: (k
     let header = controls?.closest(".file-content, .diff-toolbar, .history-row")
     let panel = header?.parentElement?.querySelector(".diff-panel")
     let y = header?.getBoundingClientRect().bottom ?? 0
+    let tests = panel?.querySelector(".test-diff")
     let lines = panel?.querySelector(".pierre-diff")
     let markdown = panel?.querySelector(".markdown-diff")
     let restore: (() => number | undefined) | undefined = reread
-        ? (lines ? holdReadLine(lines, y) : markdown ? holdBlock(markdown, y) : undefined) ?? (panel ? holdTop(panel) : undefined)
+        ? (tests ? holdTest(tests, y, true) : lines ? holdReadLine(lines, y) : markdown ? holdBlock(markdown, y) : undefined)
+            ?? (panel ? holdTop(panel) : undefined)
+        : tests
+        ? holdTest(tests, y, false)
         : lines
         ? holdLine(lines, y)
         : markdown
@@ -332,8 +364,8 @@ interface DiffPanelProps extends DiffProps {
 }
 
 /**
- * A file's diff under its row: its lines, a picture's versions, or a Markdown document's, with the diff's notices, a
- * failed read's retry, the next page, and the progress of a read.
+ * A file's diff under its row: its lines, a picture's versions, a Markdown document's, or a test file's tests, with the
+ * diff's notices, a failed read's retry, the next page, and the progress of a read.
  */
 export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lineMenu, views, children }: DiffPanelProps) {
     let { layout } = useContext(DiffScopeContext)
@@ -341,6 +373,9 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
     let page = diff.page && !selectable ? { ...diff.page, selectable: false } : diff.page
     let image = page != undefined && isImagePath(page.file.path)
     let markdown = page != undefined && isMarkdownPath(page.file.path) && isRendered(diff)
+    // A diff without changed lines, as a rename alone is, has no tests to compare.
+    let tests = page != undefined && controller.setTestView != undefined && isTestPath(page.file.path) && showsTests(diff)
+        && page.lines.some(line => line.kind == "addition" || line.kind == "deletion")
     let summary = page ? visibleSummary(page) : []
     let selection = selectable ? diff.selection : undefined
     return (
@@ -363,6 +398,23 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
                         ? <ImageDiff key={imageKey(page)} page={page} mode={diff.imageMode ?? preferredImageMode()} read={controller.readImage} />
                         : markdown
                         ? <MarkdownDiff page={page} layout={layout} reader={controller} />
+                        : tests
+                        ? (
+                            <TestDiff
+                                page={page}
+                                layout={layout}
+                                wrap={wrapLines}
+                                showWhitespace={diff.showWhitespace}
+                                selected={selection?.lineIds ?? []}
+                                select={lineIds => {
+                                    if (selectable)
+                                        controller.selectLines(columnId, id, lineIds)
+                                }}
+                                readContext={controller.readContext}
+                                lineMenu={lineMenu}
+                                showLines={() => controller.setTestView?.(columnId, id, "source")}
+                            />
+                        )
                         : (
                             <DiffLines
                                 page={page}
@@ -395,6 +447,10 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
 
 function isRendered(diff: DiffState) {
     return (diff.markdownView ?? preferredMarkdownView()) == "rendered"
+}
+
+function showsTests(diff: DiffState) {
+    return (diff.testView ?? preferredTestView()) == "tests"
 }
 
 /** Wraps a diff so presses, clicks, and text selection inside it stay out of the row it sits in. */

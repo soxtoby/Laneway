@@ -16,7 +16,8 @@
         "./image-files": "./src/image-files.ts",
         "./markdown-diff": "./src/markdown-diff.tsx",
         "./markdown-files": "./src/markdown-files.ts",
-        "./markdown-pictures": "./src/markdown-pictures.ts"
+        "./markdown-pictures": "./src/markdown-pictures.ts",
+        "./test-files": "./src/test-files.ts"
     },
     "dependencies": {
         "@laneway/markdown-diff": "workspace:*",
