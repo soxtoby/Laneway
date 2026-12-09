@@ -1,7 +1,7 @@
 import type { FileDiffRequest, FileDiffResult, Workspace } from "@laneway/shared"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import type { Window as HappyWindow } from "happy-dom"
-import { button, doubleClick, installReactDom, press, startReactApp, stopReactApps } from "./react-dom"
+import { button, doubleClick, installReactDom, press, startReactApp, stopReactApps, type } from "./react-dom"
 import { inspectionScenario, repositoryInfo } from "./renderer-fixtures"
 
 let browserWindow: HappyWindow
@@ -159,6 +159,55 @@ describe("React diff column", () => {
         await app.act(() => press(button(trail(), "Show full diff for commit Inspect changes")))
 
         expect(read).toEqual(["src/file.txt", "other.txt", "file.test.ts"])
+    })
+
+    test("leaves generated files' diffs unread until asked for, or until the file is opened from its source list", async () => {
+        let scenario = inspectionScenario(["src/file.txt", "bun.lock", "app.min.js"])
+        let read: string[] = []
+        let app = await startReactApp({
+            ...scenario.api,
+            readFileDiff: async (...args) => {
+                read.push(args[2].path)
+                return scenario.api.readFileDiff(...args)
+            },
+        })
+        await app.act(() => press(button(trail(), "Inspect changes")))
+        await app.act(() => press(button(trail(), "Show full diff for commit Inspect changes")))
+        let column = diffColumn()!
+        expect(diffPaths(column)).toEqual(["src/file.txt", "bun.lock", "app.min.js"])
+        expect(read).toEqual(["src/file.txt"])
+        expect(waiting(column)).toEqual(["bun.lock", "app.min.js"])
+        // Its menu still reaches its history, read from the commit its list was.
+        let toolbar = file(column, "bun.lock").querySelector<HTMLElement>(".diff-toolbar")!
+        await app.act(() => toolbar.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 20, clientY: 20 })))
+        expect([...document.querySelectorAll("[role=menu] [role=menuitem]")].map(item => item.textContent)).toContain("File history")
+        await app.act(() => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })))
+        expect(document.querySelector("[role=menu]") == null).toBe(true)
+
+        // Reading the column's diffs again, as showing files whole does, passes them over, and so does Find.
+        await app.act(() => press(button(file(column, "src/file.txt"), "Show entire files")))
+        expect(read).toEqual(["src/file.txt", "src/file.txt"])
+        await app.act(() => press(button(column, "Find in diffs (Ctrl+F)")))
+        await app.act(() => type(column.querySelector<HTMLInputElement>("input[aria-label='Find in diffs']")!, "new"))
+        expect(column.querySelector(".diff-match-count")!.textContent).toBe("1 of 1")
+        await app.act(() => press(button(column, "Close navigation (Escape)")))
+
+        // Its button shows one. Pressing the other in the source list only scrolls to it; double-clicking shows it.
+        await app.act(() => press(button(file(column, "bun.lock"), "Show diff")))
+        expect(read.at(-1)).toBe("bun.lock")
+        expect(waiting(column)).toEqual(["app.min.js"])
+        let minified = commitFileRows().find(row => row.getAttribute("aria-label") == "app.min.js")!
+        await app.act(() => openRow(minified))
+        expect(waiting(column)).toEqual(["app.min.js"])
+        await app.act(() => doubleClick(minified.querySelector<HTMLElement>(".file-path")!))
+        expect(read.at(-1)).toBe("app.min.js")
+        expect(waiting(column)).toEqual([])
+
+        // A diff column opened on a generated file shows that file's diff and leaves the others'.
+        await app.act(() => press(button(column, "Close diff column")))
+        await app.act(() => doubleClick(minified.querySelector<HTMLElement>(".file-path")!))
+        expect(diffPaths(diffColumn()!)).toEqual(["src/file.txt", "bun.lock", "app.min.js"])
+        expect(waiting(diffColumn()!)).toEqual(["bun.lock"])
     })
 
     test("marks the file at the top of its files in the source list as the user scrolls, and the chosen file while it scrolls there", async () => {
@@ -525,6 +574,13 @@ function diffPaths(column: HTMLElement) {
 function listing(column: HTMLElement) {
     return [...column.querySelectorAll<HTMLElement>(".diff-column-files > h3, [data-diff-path]")]
         .map(element => element.dataset.diffPath ?? `# ${element.firstChild!.textContent}`)
+}
+
+// The files whose diffs wait to be asked for.
+function waiting(column: HTMLElement) {
+    return [...column.querySelectorAll<HTMLElement>("[data-diff-path]")]
+        .filter(element => element.textContent!.includes("Generated file diffs aren't shown by default."))
+        .map(element => element.dataset.diffPath)
 }
 
 function file(column: HTMLElement, path: string) {

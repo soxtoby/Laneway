@@ -494,13 +494,12 @@ export const FileList = memo(function FileList(
         }
         : undefined
     // A Workspace Column's files show their diffs only in its diff column: pressing a row scrolls an open one to its
-    // file, and a double-click, Enter, or the row's button opens it there. A Commit Diff column's press opens it too.
-    // A File History column's rows open their diffs under themselves.
+    // file, and a double-click, Enter, or the row's button opens it there, generated or not. A Commit Diff column's
+    // press opens it too. A File History column's rows open their diffs under themselves.
     let inspect: FileInspection | undefined = inspected && (breaksOut
         ? {
             press: file => inspection.showInDiffColumn(columnId, group, file.path, openOnPress),
-            open: (file, focus) =>
-                focus ? inspection.openDiffColumn(columnId, group, file.path) : inspection.showInDiffColumn(columnId, group, file.path, true),
+            open: (file, focus) => inspection.openFileDiff(columnId, group, file.path, focus),
         }
         : {
             press: file => inspection.toggleDiff(columnId, group, file.path),

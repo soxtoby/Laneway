@@ -8,6 +8,7 @@ import { comparisonTips } from "./comparison-columns"
 import { readDiffContext, readDiffImage, readFileVersion, readMarkdownVersions } from "./diff-readers"
 import { createDiscards } from "./discard"
 import { type BlameState, type CommitDiffState, createFileHistories, type FileHistoryState } from "./file-histories"
+import { fileKind } from "./file-list-view"
 import { createDiffSession, type FileDiffState } from "./inspection-diff-session"
 import { errorMessage, type Notice } from "./notice"
 import { sharedSnapshot } from "./shared-snapshot"
@@ -213,13 +214,18 @@ export interface Inspection extends RepositoryStore<InspectionSnapshot> {
     toggleDiff(columnId: string, group: string, path: string): void
     /** Closes the diffs of files a folded folder or group hides. */
     closeDiffs(columnId: string, group: string, paths: string[]): void
-    /** Shows a list's whole diff in the column's diff column, scrolled to `path` when given, and focuses it. */
-    openDiffColumn(columnId: string, group: string, path?: string, subject?: string): void
+    /** Shows a list's whole diff in the column's diff column, and focuses it. */
+    openDiffColumn(columnId: string, group: string, subject?: string): void
     /**
      * Scrolls the column's diff column to a file without taking focus, moving it to the file's list when it shows
      * another. With no diff column, `open` opens one there; otherwise nothing happens.
      */
     showInDiffColumn(columnId: string, group: string, path: string, open?: boolean): void
+    /**
+     * Scrolls the column's diff column to a file, opening one there if it has none, and focuses it with `focus`. A
+     * generated file's diff, which a diff column otherwise leaves until it is asked for, shows too.
+     */
+    openFileDiff(columnId: string, group: string, path: string, focus?: boolean): void
     /** Opens the diff column on the Working Changes, staged first. */
     openWorkingDiffColumn(columnId: string): void
     /** Closes an auxiliary column and the ones opened from it. */
@@ -227,6 +233,8 @@ export interface Inspection extends RepositoryStore<InspectionSnapshot> {
     resizeAuxiliary(id: string, width: number): void
     /** Folds a diff column's files down to their toolbars, or unfolds them. */
     foldDiffs(id: string, paths: string[], folded: boolean): void
+    /** Shows a generated file's diff in a diff column, which leaves it until it is asked for. */
+    showGeneratedDiff(id: string, path: string): void
     /** Marks the file a diff column has scrolled to the top of its files in its source column's list. */
     scrolledTo(id: string, path: string): void
     /** Shows a diff column's files whole, or only around their changes, reading its diffs again. */
@@ -354,6 +362,8 @@ interface DiffColumnState {
     /** The diffs it opened, which close with it; diffs already open under their rows stay open. */
     created: Set<string>
     collapsed: Set<string>
+    /** Generated files whose diffs were asked for; the others' are left unread. */
+    shownGenerated: Set<string>
     focus?: string
     serial: number
     /** The file at the top of its files: the one chosen, until the user scrolls it to another. */
@@ -705,8 +715,16 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
     /**
      * Shows one list's whole diff in the column's diff column, scrolled to `path` when given; a diff column showing
      * another list gives way to it, keeping its width. Opening it focuses it; choosing files in the column doesn't.
+     * Opening a file shows its diff even where it is generated.
      */
-    async function showDiffColumn(state: ColumnState, group: string, path: string | undefined, subject: string | undefined, focus: boolean) {
+    async function showDiffColumn(
+        state: ColumnState,
+        group: string,
+        path: string | undefined,
+        subject: string | undefined,
+        focus: boolean,
+        opened = false,
+    ) {
         let current = state.diffColumn
         if (current?.group == group) {
             if (path) {
@@ -714,6 +732,10 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
                 current.shown = path
                 current.serial++
                 current.collapsed.delete(path)
+                if (opened && fileKind(path) == "generated" && !current.shownGenerated.has(path)) {
+                    current.shownGenerated.add(path)
+                    populate(state, current)
+                }
             }
             if (focus)
                 focusAuxiliary(current.id)
@@ -731,6 +753,7 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
             subject: subject ?? commitSubject(state, group),
             created: new Set(),
             collapsed: new Set(),
+            shownGenerated: new Set(opened && path ? [path] : []),
             focus: path,
             serial: (current?.serial ?? 0) + 1,
             shown: path,
@@ -756,6 +779,8 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
     // A diff column shows every file of its list, opening the diffs that aren't open yet.
     // It starts their reads in the list's order, so the files at its top tend to arrive first; they still run at once
     // and may finish in any order. Reads started before the list's view changes keep the order they started in.
+    // A generated file's diff, rarely worth reading and often long, isn't opened until it is asked for, so nothing
+    // reads it: not this, nor reading the column's diffs again.
     function populate(state: ColumnState, column: DiffColumnState) {
         let files = state.files[column.group]
         if (files?.error)
@@ -763,6 +788,8 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
         for (let file of displayOrder(files?.inventory?.files ?? [])) {
             let key = diffKey(column.group, file.path)
             if (file.ignored)
+                continue
+            if (!state.diffs[key] && fileKind(file.path) == "generated" && !column.shownGenerated.has(file.path))
                 continue
             let diff = state.diffs[key]
             if (!diff) {
@@ -1194,16 +1221,22 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
             publish()
         },
 
-        openDiffColumn(columnId, group, path, subject) {
+        openDiffColumn(columnId, group, subject) {
             let state = columnState(columnId)
             if (state)
-                void showDiffColumn(state, group, path, subject, true)
+                void showDiffColumn(state, group, undefined, subject, true)
         },
 
         showInDiffColumn(columnId, group, path, open = false) {
             let state = columnState(columnId)
             if (state && (state.diffColumn || open))
                 void showDiffColumn(state, group, path, undefined, false)
+        },
+
+        openFileDiff(columnId, group, path, focus = false) {
+            let state = columnState(columnId)
+            if (state)
+                void showDiffColumn(state, group, path, undefined, focus, true)
         },
 
         openWorkingDiffColumn(columnId) {
@@ -1246,6 +1279,15 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
                 else
                     column.collapsed.delete(path)
             }
+            publish()
+        },
+
+        showGeneratedDiff(id, path) {
+            let column = auxiliaryNode(id)?.node.value
+            if (column?.kind != "diff")
+                return
+            column.shownGenerated.add(path)
+            populate(column.owner, column)
             publish()
         },
 

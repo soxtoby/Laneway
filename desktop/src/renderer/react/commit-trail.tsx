@@ -420,7 +420,7 @@ function TrailCommit(props: StackBranchProps & { commit: BranchHistoryCommit }) 
                     <IconButton
                         label={`Show full diff for commit ${commit.subject}`}
                         small
-                        onPress={() => inspection.openDiffColumn(column.id, commit.objectId, undefined, commit.subject)}
+                        onPress={() => inspection.openDiffColumn(column.id, commit.objectId, commit.subject)}
                     >
                         <DiffIcon />
                     </IconButton>

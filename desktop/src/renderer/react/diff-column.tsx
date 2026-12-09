@@ -1,9 +1,10 @@
 import { eagerFiles, NearbyContext, scrollingKeys, useArrival, useNear, useNearby, useScrollSpy } from "@laneway/diff-view/diff-files"
 import { DiffNavigationContext } from "@laneway/diff-view/diff-navigation-context"
 import { DiffControls } from "@laneway/diff-view/diff-panel"
-import type { ChangedFile, FileListView } from "@laneway/shared"
+import type { ChangedFile, DiffSource, FileListView } from "@laneway/shared"
 import { Hint, IconButton } from "@laneway/ui/controls"
 import { ChevronDownIcon, CloseIcon, CollapseAllIcon, ExpandAllIcon, FileStatusIcon, MaximizeIcon, RestoreIcon, SearchIcon } from "@laneway/ui/icons"
+import { Button } from "@laneway/ui/kit/Button"
 import { ChevronRight } from "@laneway/ui/kit/icons"
 import { MenuItem } from "@laneway/ui/kit/Menu"
 import { Fragment, type KeyboardEvent, memo, type MouseEvent, type ReactNode, useCallback, useRef } from "react"
@@ -11,7 +12,7 @@ import { Button as AriaButton } from "react-aria-components"
 import { useRowMenu } from "./dense-row"
 import { useDiffColumnNavigation } from "./diff-navigation"
 import { ColumnDiffPanel } from "./diff-panel"
-import { orderedFiles } from "./file-list-view"
+import { fileKind, orderedFiles } from "./file-list-view"
 import { FileScriptButton, type FileScriptRunner, scriptsOn, useFileScripts } from "./file-scripts"
 import { FileLabel, FileMenuItems, FilePath } from "./file-tree"
 import { type ColumnInspection, type DiffColumnView, diffKey, type FileDiffState, type Inspection, matchesFilter } from "./inspection"
@@ -54,9 +55,18 @@ export function DiffColumn({ view, sourceName, stacked, inspected, eligible, lis
     let listed = files?.inventory?.files.filter(file => !file.ignored && (!filter || matchesFilter(filter, file))) ?? []
     // Its files follow their order and groups in the source list; each diff's path stands in for its folders.
     let ordered = orderedFiles(listed, listView)
+    // A generated file's diff isn't opened until it is asked for, so Find and Go to line pass over it until then.
+    let waiting = (path: string) => !inspected?.diffs[diffKey(view.group, path)] && fileKind(path) == "generated"
     let stopAiming = useArrival(scroller, view.focus, ordered.map(entry => entry.file.path), path => !!inspected?.diffs[diffKey(view.group, path)]?.loading)
     let spy = useScrollSpy(scroller, view.focus, path => inspection.scrolledTo(view.id, path))
-    let navigation = useDiffColumnNavigation(view, ordered.map(entry => entry.file.path), inspected, inspection, scroller, stopAiming)
+    let navigation = useDiffColumnNavigation(
+        view,
+        ordered.map(entry => entry.file.path).filter(path => !waiting(path)),
+        inspected,
+        inspection,
+        scroller,
+        stopAiming,
+    )
     // Once the user scrolls the column, it stops chasing the chosen file and marks whatever reaches the top.
     let scrolledByUser = () => {
         stopAiming()
@@ -146,7 +156,7 @@ export function DiffColumn({ view, sourceName, stacked, inspected, eligible, lis
                                                 <span className="file-group-count">{ordered.filter(entry => entry.group == group).length}</span>
                                             </h3>
                                         )}
-                                        {diff && (
+                                        {(diff || waiting(file.path)) && (
                                             <DiffColumnFile
                                                 columnId={view.id}
                                                 ownerId={view.ownerId}
@@ -156,6 +166,7 @@ export function DiffColumn({ view, sourceName, stacked, inspected, eligible, lis
                                                 file={file}
                                                 id={id}
                                                 diff={diff}
+                                                listSource={diff ? undefined : files?.source}
                                                 inspection={inspection}
                                                 root={root}
                                                 scripts={scriptsOn(file, scripts)}
@@ -185,7 +196,10 @@ interface DiffColumnFileProps {
     collapsed: boolean
     file: ChangedFile
     id: string
-    diff: FileDiffState
+    /** Absent for a generated file whose diff hasn't been asked for. */
+    diff?: FileDiffState
+    /** Where the list was read, for a file without a diff page to say so; given only then, so rows keep their props. */
+    listSource?: DiffSource
     inspection: Inspection
     root?: string
     /** The File Scripts its file runs, from its toolbar and from a line of its diff. */
@@ -195,12 +209,12 @@ interface DiffColumnFileProps {
 }
 
 /**
- * One file's toolbar and diff. It re-renders only when its own diff or fold changes, since a large column's every
- * other file would otherwise re-render each time any diff loads. Its toolbar draws its controls once the file nears the
- * view; before then the file shows as they would leave it.
+ * One file's toolbar and diff, or for a generated file, an offer to show its diff. It re-renders only when its own diff
+ * or fold changes, since a large column's every other file would otherwise re-render each time any diff loads. Its
+ * toolbar draws its controls once the file nears the view; before then the file shows as they would leave it.
  */
 const DiffColumnFile = memo(function DiffColumnFile(props: DiffColumnFileProps & { eager: boolean }) {
-    let { ownerId, eligible, collapsed, file, id, diff, inspection, scripts, eager, lineNavigation } = props
+    let { columnId, ownerId, eligible, collapsed, file, id, diff, inspection, scripts, eager, lineNavigation } = props
     let section = useRef<HTMLDivElement>(null)
     let near = useNear(section, eager)
     return (
@@ -217,14 +231,23 @@ const DiffColumnFile = memo(function DiffColumnFile(props: DiffColumnFileProps &
                     </header>
                 )}
             {lineNavigation && <div className="diff-file-navigation">{lineNavigation}</div>}
-            {!collapsed && <ColumnDiffPanel columnId={ownerId} id={id} diff={diff} inspection={inspection} eligible={eligible} lineMenu={{ scripts }} />}
+            {!collapsed && (diff
+                ? <ColumnDiffPanel columnId={ownerId} id={id} diff={diff} inspection={inspection} eligible={eligible} lineMenu={{ scripts }} />
+                : (
+                    <section className="diff-panel" aria-label={`Diff for ${file.path}`}>
+                        <p className="diff-message">
+                            Generated file diffs aren't shown by default.{" "}
+                            <Button variant="quiet" onPress={() => inspection.showGeneratedDiff(columnId, file.path)}>Show diff</Button>
+                        </p>
+                    </section>
+                ))}
         </div>
     )
 })
 
-function DiffToolbar({ columnId, ownerId, entireFiles, collapsed, file, id, diff, inspection, root, scripts, onFold }: DiffColumnFileProps) {
+function DiffToolbar({ columnId, ownerId, entireFiles, collapsed, file, id, diff, listSource, inspection, root, scripts, onFold }: DiffColumnFileProps) {
     // The file's history reads from where the list was read: its worktree or its commit.
-    let source = diff.page?.source
+    let source = diff?.page?.source ?? listSource
     let history = source?.kind == "working"
         ? { kind: "worktree" as const, worktreePath: source.worktreePath }
         : source?.kind == "commit"
@@ -255,13 +278,15 @@ function DiffToolbar({ columnId, ownerId, entireFiles, collapsed, file, id, diff
                 <FileLabel file={file} showFolder />
             </AriaButton>
             <FileScriptButton path={file.path} scripts={scripts} />
-            <DiffControls
-                columnId={ownerId}
-                id={id}
-                diff={diff}
-                controller={inspection}
-                entireFiles={{ shown: entireFiles, toggle: () => inspection.toggleEntireFiles(columnId) }}
-            />
+            {diff && (
+                <DiffControls
+                    columnId={ownerId}
+                    id={id}
+                    diff={diff}
+                    controller={inspection}
+                    entireFiles={{ shown: entireFiles, toggle: () => inspection.toggleEntireFiles(columnId) }}
+                />
+            )}
         </header>
     )
 }

@@ -32,6 +32,7 @@
 - **Group by file kind** no longer puts everything in `build/` and `out/` folders under Generated, since files committed there are usually build scripts and resources. Minified files, bundles, and source maps in those folders are still Generated.
 - A diff column closes once it has no files left to show, such as when you commit or discard every change it was showing.
 - A file's diff has one **Side by side** toggle in place of the **Unified** and **Side by side** buttons. Turn it off for the unified layout.
+- A diff column doesn't show generated files' diffs by default, such as lock files, minified bundles, and source maps, the files **Group by file kind** puts under Generated. Each says so, with **Show diff** to show it. Double-clicking a generated file, or opening it with Enter or its **Open in diff column** button, shows its diff straight away.
 
 ### Fixed
 
