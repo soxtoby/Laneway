@@ -309,7 +309,12 @@ describe("Working Changes and committed diff reads", () => {
         }
         let cache = new Map()
 
-        let inventory = await startChangesRead(api.descriptor, start, { source }, cache).result
+        let first = startChangesRead(api.descriptor, start, { source }, cache)
+        let second = startChangesRead(api.descriptor, start, { source }, cache)
+        let [inventory, other] = await Promise.all([first.result, second.result])
+        expect(other.version).toBe(inventory.version)
+        expect(commands.filter(args => args[0] == "worktree")).toHaveLength(1)
+        expect(commands.filter(args => args[0] == "rev-parse")).toHaveLength(2)
         commands.length = 0
         let request = { source, path: "file.txt", inventoryVersion: inventory.version }
         let page = await startFileDiffRead(api.descriptor, start, request, cache).result
@@ -439,6 +444,10 @@ describe("Working Changes and committed diff reads", () => {
         expect(reverted.workingVersions!["other.txt"]).toBe(initial.workingVersions!["other.txt"])
         expect((await api.startReadChanges({ source }).result).workingVersions!["other.txt"]).not.toBe(initial.workingVersions!["other.txt"])
         expect((await api.startReadChanges({ source, refresh: { ...refresh, version: "expired" } }).result).partial).toBeUndefined()
+        git(path, "commit", "--allow-empty", "-m", "Different HEAD")
+        let moved = await api.startReadChanges({ source, refresh }).result
+        expect(moved.partial).toBeUndefined()
+        expect(moved.version).toBe((await api.startReadChanges({ source }).result).version)
     })
 
     test("keeps index-only differences visible when the worktree matches HEAD", async () => {

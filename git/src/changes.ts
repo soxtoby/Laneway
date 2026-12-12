@@ -21,6 +21,7 @@ interface ChangesSnapshot {
 }
 
 export type ChangesReadCache = Map<string, ChangesSnapshot>
+let registrations = new WeakMap<ChangesReadCache, Command>()
 type Reader = ReturnType<typeof operation>
 
 export function startChangesRead(
@@ -29,7 +30,7 @@ export function startChangesRead(
     request: ChangesRequest,
     cache?: ChangesReadCache,
 ): GitTask<ChangesInventory> {
-    let reader = operation(start)
+    let reader = operation(start, cache)
     let result = readSnapshot(descriptor, reader, request, cache).then(snapshot => {
         reader.check()
         if (cache) {
@@ -73,7 +74,7 @@ export function startFileDiffRead(
     request: FileDiffRequest,
     cache?: ChangesReadCache,
 ): GitTask<FileDiffPage> {
-    let reader = operation(start)
+    let reader = operation(start, cache)
     return { cancel: reader.cancel, result: fileDiff(descriptor, reader, request, cache) }
 }
 
@@ -87,7 +88,7 @@ export function startFileImageRead(
     cache?: ChangesReadCache,
     limit = imageSizeLimit,
 ): GitTask<FileImagePage> {
-    let reader = operation(start)
+    let reader = operation(start, cache)
     return { cancel: reader.cancel, result: fileImage(descriptor, reader, request, cache, limit) }
 }
 
@@ -102,7 +103,7 @@ export function startFileVersionRead(
     return { cancel: reader.cancel, result: fileVersion(descriptor, reader, request, limit) }
 }
 
-function operation(start: StartCommand) {
+function operation(start: StartCommand, cache?: ChangesReadCache) {
     let active = new Set<Command>()
     let cancelled = false
     let check = () => {
@@ -118,8 +119,19 @@ function operation(start: StartCommand) {
         },
         async run(cwd: string, args: string[], onOutput?: (chunk: Buffer) => void, accepted = [0], input?: string) {
             check()
-            let command = start(cwd, args, onOutput, input)
-            active.add(command)
+            // Share only an in-flight registration check. Each caller can cancel its own read independently.
+            let shared = args[0] == "worktree" && args[1] == "list" ? cache : undefined
+            let command = shared && registrations.get(shared)
+            if (!command) {
+                command = start(cwd, args, onOutput, input)
+                if (shared) {
+                    registrations.set(shared, command)
+                    let forget = () => registrations.delete(shared)
+                    void command.result.then(forget, forget)
+                } else {
+                    active.add(command)
+                }
+            }
             let result = await command.result.finally(() => active.delete(command))
             check()
             if (command.wasCancelled())
@@ -567,18 +579,20 @@ async function readSnapshot(descriptor: RepositoryDescriptor, reader: Reader, re
         }
     }
     if (request.source.kind == "working") {
-        let headBefore = await head(reader, cwd)
         let previous = request.refresh && cache?.get(snapshotKey(request.source, request.refresh.version))
         let paths = new Set(request.refresh?.paths)
-        let reuse = previous && previous.cwd == cwd && previous.headId == headBefore
+        let reuse = previous && previous.cwd == cwd
                 && previous.includeIgnored == !!request.includeIgnored && canRefresh(previous, paths)
             ? previous
             : undefined
-        let records = new Map<string, string>()
-        let status = await workingStatus(reader, cwd, request.includeIgnored, reuse ? [...paths] : [])
-        let files = parseStatus(status, records)
-        if (reuse && files.some(file => !paths.has(file.path) || file.status != "modified" || file.oldPath))
-            return readSnapshot(descriptor, reader, { source: request.source, includeIgnored: request.includeIgnored })
+        let { headBefore, files, records } = await inventoryStatus(reader, cwd, request.includeIgnored, reuse ? [...paths] : [])
+        if (reuse && (reuse.headId != headBefore || files.some(file => !paths.has(file.path) || file.status != "modified" || file.oldPath))) {
+            reuse = undefined
+            let full = await inventoryStatus(reader, cwd, request.includeIgnored, [])
+            headBefore = full.headBefore
+            files = full.files
+            records = full.records
+        }
 
         let [headAfter, attributes, stamps] = await Promise.all([
             head(reader, cwd),
@@ -884,10 +898,20 @@ async function workingIdentity(reader: Reader, cwd: string, file: ChangedFile) {
     }
 }
 
-function workingStatus(reader: Reader, cwd: string, includeIgnored = false, paths: string[] = []) {
+async function inventoryStatus(reader: Reader, cwd: string, includeIgnored: boolean | undefined, paths: string[]) {
+    let status = await workingStatus(reader, cwd, includeIgnored, paths, true)
+    let oid = /(?:^|\0)# branch\.oid ([^\0]+)\0/.exec(status)?.[1]
+    if (!oid)
+        throw new GitError("git.command-failed", "Git status did not report HEAD.")
+    let records = new Map<string, string>()
+    return { headBefore: oid == "(initial)" ? "" : oid, files: parseStatus(status, records), records }
+}
+
+function workingStatus(reader: Reader, cwd: string, includeIgnored = false, paths: string[] = [], branch = false) {
     return reader.run(cwd, [
         "status",
         "--porcelain=v2",
+        ...(branch ? ["--branch", "--no-ahead-behind"] : []),
         "-z",
         "--untracked-files=all",
         "--ignore-submodules=none",
