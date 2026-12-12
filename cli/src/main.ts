@@ -9,6 +9,7 @@ import { type FetchRequest, FetchRequestSchema, type PullRequest, PullRequestSch
 import { type RecoveryRequest, RecoveryRequestSchema } from "@laneway/shared"
 import { type HistoricalEditRequest, HistoricalEditRequestSchema } from "@laneway/shared"
 import { readFileSync, statSync } from "node:fs"
+import { createInterface } from "node:readline"
 import { monitorCancellation } from "./command-cancellation"
 import { runCommandLine } from "./command-line"
 import { resultExitCode } from "./command-output"
@@ -26,7 +27,9 @@ type ParsedOperationArguments =
 
 type OpenedRepository = { version: string; commonDirectory: string }
 
-let commandLineExitCode = args[0] == "--compact-recovery" && args.length == 3
+let commandLineExitCode = args[0] == "--stage-stream"
+    ? await stageStream(args.slice(1))
+    : args[0] == "--compact-recovery" && args.length == 3
     ? await compactWhenIdle(process.cwd(), args[1]!, args[2]!).then(() => 0, () => 1)
     : await runCommandLine(args)
 if (commandLineExitCode != undefined)
@@ -175,14 +178,28 @@ async function echo(message: string, delayMs: number, json: boolean) {
     }
 }
 
-async function runOperationCommand(command: Exclude<OperationCommand["command"], "git">, commandArguments: string[]) {
+// Only the process is shared. Each gesture reopens the repository, takes the lock and records its own operation.
+async function stageStream(flags: string[]) {
+    for await (let request of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+        let code = await runOperationCommand("local", [...flags, "--json", "--request", request], true)
+        if (code != ExitCode.ok)
+            return code
+    }
+    return ExitCode.ok
+}
+
+async function runOperationCommand(command: Exclude<OperationCommand["command"], "git">, commandArguments: string[], staging = false) {
     let parsed = parseOperationArguments(command, commandArguments)
     if (!parsed.ok) {
         writeError(parsed.error, parsed.json)
         return ExitCode.usage
     }
 
-    let cancellation = monitorCancellation()
+    if (staging && (parsed.command.command != "local" || parsed.command.request.action != "stage" || !parsed.command.request.files?.length)) {
+        writeError({ type: "error", code: "usage.invalid-argument", message: "Choose files to stage or unstage." }, true)
+        return ExitCode.usage
+    }
+    let cancellation = staging ? undefined : monitorCancellation()
     try {
         let settings = await readSettings(process.env.LANEWAY_SETTINGS_PATH)
         let command = parsed.command.command == "pull" || parsed.command.command == "fetch" || parsed.command.command == "publish"
@@ -223,7 +240,7 @@ async function runOperationCommand(command: Exclude<OperationCommand["command"],
         writeError({ type: "error", code: runtimeError.code, message: runtimeError.message, details: runtimeError.details }, parsed.json)
         return ExitCode.failure
     } finally {
-        cancellation.dispose()
+        cancellation?.dispose()
     }
 }
 

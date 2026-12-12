@@ -7,7 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { CommitDrafts } from "../commit-drafts"
 import { WorkingDiscards } from "../discard"
-import { type EngineCommandResult, runRepositoryCommand } from "../engine"
+import { type EngineCommandResult, runRepositoryCommand, stageFiles } from "../engine"
 import { removeGitLockfiles } from "../git-lockfiles"
 import { runPublish } from "../publish"
 import type { OpenRepositories } from "../repositories"
@@ -292,18 +292,20 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
                     requestArgs = ["--request-file", requestPath]
                 }
 
-                let output = await runRepositoryCommand(repository.descriptor, {
-                    enginePath,
-                    args: [
-                        token || isImmediateLocal(request)
-                            ? "local"
-                            : request.action == "compose" || request.action == "reword"
-                            ? "local-transfer"
-                            : "local-preview",
-                        ...requestArgs,
-                        ...(token ? ["--expected", token] : []),
-                    ],
-                }).result
+                let output = request.action == "stage" && request.files?.length && !token
+                    ? await stageFiles(enginePath, repository.descriptor, request).result
+                    : await runRepositoryCommand(repository.descriptor, {
+                        enginePath,
+                        args: [
+                            token || isImmediateLocal(request)
+                                ? "local"
+                                : request.action == "compose" || request.action == "reword"
+                                ? "local-transfer"
+                                : "local-preview",
+                            ...requestArgs,
+                            ...(token ? ["--expected", token] : []),
+                        ],
+                    }).result
                 let result = output.messages.find(message => message.type == "result" && (message.command == "local" || message.command == "local-preview"))
                 let failure = output.messages.find(message => message.type == "error")
                 if (failure)

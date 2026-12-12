@@ -1,5 +1,5 @@
 import type { RepositoryDescriptor } from "@laneway/git"
-import { type EngineMessage, EngineMessageSchema, engineVersion } from "@laneway/shared"
+import { type EngineMessage, EngineMessageSchema, engineVersion, type LocalRequest } from "@laneway/shared"
 import { execFile, spawn } from "node:child_process"
 import { access } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
@@ -92,6 +92,68 @@ export function runRepositoryCommand(repository: RepositoryDescriptor, options: 
     if (options.args[0] != "recovery-status")
         void run.result.then(() => scheduleMaintenance(options.enginePath, repository), () => {})
     return run
+}
+
+let staging = new Map<string, ReturnType<typeof startStaging>>()
+
+/** The composer waits for each reply before sending the next gesture. Never retry an ambiguous write. */
+export function stageFiles(enginePath: string, repository: RepositoryDescriptor, request: Extract<LocalRequest, { action: "stage" }>) {
+    let key = JSON.stringify([enginePath, repository.mainWorktree, repository.commonDirectory, repository.git, request.path])
+    let session = staging.get(key) ?? startStaging(enginePath, repository, key)
+    staging.delete(key)
+    return { pid: session.pid, closed: session.closed, result: session.send(request) }
+}
+
+function startStaging(enginePath: string, repository: RepositoryDescriptor, key: string) {
+    let { mainWorktree, commonDirectory, git } = repository
+    let child = spawn(
+        enginePath,
+        ["--stage-stream", "--git-path", git.path, "--opened-repository", JSON.stringify({ commonDirectory, version: git.version })],
+        {
+            cwd: mainWorktree,
+            stdio: ["pipe", "pipe", "ignore"],
+            windowsHide: true,
+        },
+    )
+    let lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]()
+    let idle: ReturnType<typeof setTimeout> | undefined
+    let failure: Error | undefined
+    function close(error?: Error) {
+        clearTimeout(idle)
+        if (staging.get(key) == session)
+            staging.delete(key)
+        failure ??= error
+        child.stdin.end()
+    }
+    child.once("error", close)
+    child.stdin.on("error", close)
+    child.once("close", () => close(new Error("The staging Engine closed unexpectedly.")))
+    let session = {
+        pid: child.pid,
+        closed: new Promise<void>(resolve => child.once("close", () => resolve())),
+        async send(request: LocalRequest) {
+            clearTimeout(idle)
+            try {
+                child.stdin.write(JSON.stringify(request) + "\n")
+                let line = await lines.next()
+                if (line.done)
+                    throw failure ?? new Error("The staging Engine closed without a reply.")
+                let message = parseEngineMessage(line.value)
+                if (message.type == "result" && message.command == "local" && message.status == "performed" && !failure && !staging.has(key)) {
+                    staging.set(key, session)
+                    idle = setTimeout(close, 1000).unref()
+                } else {
+                    close()
+                }
+                scheduleMaintenance(enginePath, repository)
+                return { messages: [message], diagnostics: "", exitCode: message.type == "error" ? 1 : 0 }
+            } catch (error) {
+                close()
+                throw error
+            }
+        },
+    }
+    return session
 }
 
 export function runEngineCommand(options: EngineCommandOptions) {
