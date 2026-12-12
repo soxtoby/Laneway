@@ -29,6 +29,27 @@ app.on("browser-window-created", (_event, window) => {
                     input.dispatchEvent(new Event('input', { bubbles: true }));
                 };
                 const key = (target, key) => target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+                const timings = {};
+                const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+                const busy = () => document.querySelector('header .operation-progress');
+                // Sample readiness every frame, independently of the slower assertions about the resulting lists.
+                const measure = async (label, target, firstFrame) => {
+                    const start = performance.now();
+                    target.click();
+                    await frame();
+                    if (firstFrame && (!firstFrame() || !busy()?.getBoundingClientRect().width))
+                        throw new Error(label + ' missed the first frame');
+                    const feedbackMs = Math.round(performance.now() - start);
+                    const until = async condition => {
+                        while (!condition()) {
+                            if (performance.now() - start > 30000) throw new Error(label + ' timed out: ' + document.body.innerText);
+                            await frame();
+                        }
+                    };
+                    await until(busy);
+                    await until(() => !busy() && button('Undo last operation'));
+                    timings[label] = { ...(firstFrame ? {feedbackMs} : {}), readyMs: Math.round(performance.now() - start) };
+                };
                 if (${JSON.stringify(phase)} == 'compare') {
                     await wait(() => document.querySelector('[data-column-id="branch:refs/heads/main"]'));
                     (await wait(() => button('Command Lens'))).click();
@@ -83,7 +104,7 @@ app.on("browser-window-created", (_event, window) => {
                     picker.click();
                     (await wait(() => [...document.querySelectorAll('[role=option]')].find(option => option.textContent == "Don't check out"))).click();
                     type(await wait(() => dialog.querySelector('input')), 'alias');
-                    (await wait(() => button('Create branch', dialog))).click();
+                    await measure('Create branch', await wait(() => button('Create branch', dialog)));
                     const alias = await wait(() => document.querySelector('[data-column-id="branch:refs/heads/alias"]'));
                     if (alias.querySelector('[aria-label="Working Changes"]')) throw new Error('Branch creation checked out the branch');
                     await wait(() => !document.querySelector('[role=dialog]'));
@@ -101,7 +122,7 @@ app.on("browser-window-created", (_event, window) => {
                     commit = await wait(() => column.querySelector('.commit-row'));
                     const subject = commit.querySelector('.commit-subject').textContent;
                     commit.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 80, clientY: 100 }));
-                    (await wait(() => menuItem('Check out detached'))).click();
+                    await measure('Checkout', await wait(() => menuItem('Check out detached')));
                     const toast = await wait(() => [...document.querySelectorAll('[role=alertdialog]')].find(item => item.textContent.includes('Checked out')));
                     const title = toast.querySelector('[slot=title]');
                     if (title.textContent != 'Checked out “' + subject + '” in repository (detached).') throw new Error(title.textContent);
@@ -111,29 +132,38 @@ app.on("browser-window-created", (_event, window) => {
                     if ([...text.getClientRects()].some(line => line.right > undo.getBoundingClientRect().left)) throw new Error('Checkout notice overlaps Undo');
                     undo.click();
                     await wait(() => document.querySelector('[data-column-id="branch:refs/heads/main"] [aria-label="Working Changes"]'));
-                    return { branches: true };
+                    return timings;
                 }
                 (await wait(() => button('Commit…'))).click();
                 const title = await wait(() => document.querySelector('[aria-label="Commit title"]'));
+                if (${JSON.stringify(phase)} == 'operations') {
+                    type(title, 'Timed commit');
+                    await measure('Commit', await wait(() => button('Commit all changes (1)')));
+                    await wait(() => document.body.innerText.includes('No Working Changes') && document.body.innerText.includes('Timed commit'));
+                    await measure('Undo commit', await wait(() => button('Undo last operation')));
+                    const more = async label => {
+                        (await wait(() => button('More commit actions'))).click();
+                        (await wait(() => menuItem(label))).click();
+                    };
+                    await more('Amend last commit…');
+                    type(await wait(() => document.querySelector('[aria-label="Commit title"]')), 'Timed amend');
+                    await measure('Amend', await wait(() => button('Amend with all changes (1)') || button('Amend with staged (1)')));
+                    await wait(() => document.body.innerText.includes('No Working Changes') && document.body.innerText.includes('Timed amend'));
+                    (await wait(() => button('Undo last operation'))).click();
+                    await more('Stash Working Changes…');
+                    type(await wait(() => document.querySelector('[aria-label="Stash label"]')), 'Timed stash');
+                    await measure('Stash', await wait(() => button('Stash all changes')));
+                    await wait(() => document.body.innerText.includes('No Working Changes'));
+                    (await wait(() => button('Undo last operation'))).click();
+                    await wait(() => button('More commit actions'));
+                    return timings;
+                }
                 if (${JSON.stringify(phase)} == 'stage') {
-                    const timings = {};
-                    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-                    const busy = () => document.querySelector('header .operation-progress');
                     const staged = () => document.querySelector('.staged-divider')?.textContent;
                     for (const [label, count] of [['Stage all', 1], ['Undo last operation', 0], ['Redo operation', 1], ['Unstage all', 0]]) {
                         const target = await wait(() => button(label));
-                        const start = performance.now();
-                        target.click();
-                        await frame();
-                        if (!staged()?.endsWith(String(count)) || !busy()?.getBoundingClientRect().width)
-                            throw new Error(label + ' missed the first frame');
-                        const feedbackMs = Math.round(performance.now() - start);
-                        while (busy() || !button('Undo last operation')) {
-                            if (performance.now() - start > 30000) throw new Error(label + ' did not finish');
-                            await frame();
-                        }
+                        await measure(label, target, () => staged()?.endsWith(String(count)));
                         if (!staged()?.endsWith(String(count))) throw new Error(label + ' disagrees with Git');
-                        timings[label] = { feedbackMs, readyMs: Math.round(performance.now() - start) };
                     }
                     return timings;
                 }

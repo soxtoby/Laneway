@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
-import { type EngineCommandResult, runDesktopOperation } from "../src/main/engine"
+import { type EngineCommandResult, runDesktopOperation, runRepositoryCommand } from "../src/main/engine"
 
 let samples = Number(process.argv[2] ?? 10)
 assert(Number.isSafeInteger(samples) && samples > 0, "Provide a positive sample count.")
@@ -38,10 +38,10 @@ try {
     git("commit", "-qm", "Base")
     for (let branch of ["one", "two"])
         git("worktree", "add", "-q", "-b", branch, join(root, branch))
-    await Promise.all(files.slice(2, changed).map(file => writeFile(join(path, file), "edited\n")))
 
     let repository = await openRepository(path)
     let { descriptor } = repository
+    let standalone = (...args: string[]) => runRepositoryCommand(descriptor, { enginePath, args }).result
     let source = { kind: "working" as const, worktreePath: path }
     let command = (request: Parameters<typeof runDesktopOperation>[2], token?: string) => {
         let run = runDesktopOperation(enginePath, descriptor, request, token)
@@ -50,9 +50,10 @@ try {
     }
     let read = () => repository.startReadChanges({ source }).result
     let paths = files.slice(0, 2)
-    console.log(`Git ${descriptor.git.version}, ${tracked} tracked files, ${changed} modified files, 3 worktrees, ${samples} samples after warmup`)
+    console.log(`Git ${descriptor.git.version}, ${tracked} tracked files, ${changed} modified files, 3 worktrees, ${samples} measured rounds after warmup`)
+    let base = git("rev-parse", "HEAD")
     for (let i = 0; i <= samples; i++) {
-        await Promise.all(paths.map(file => writeFile(join(path, file), `round ${i}\n`)))
+        await Promise.all(files.slice(0, changed).map(file => writeFile(join(path, file), `round ${i}\n`)))
         let before = await read()
         assert.equal(before.files.length, changed)
         let first = await measure("Stage first file", () => stage(paths[0]))
@@ -71,6 +72,34 @@ try {
         let request = { action: "commit" as const, path, title: `Round ${i}`, message: "" }
         performed(await measure("Commit", () => command(request, second.token)))
         assert.equal(git("log", "-1", "--format=%s"), `Round ${i}`)
+        performed(await measure("Undo commit", () => command({ action: "undo" })))
+        assert.equal(git("rev-parse", "HEAD"), base)
+        assert.equal(await Bun.file(join(path, paths[0])).text(), `round ${i}\n`)
+        performed(await command({ action: "redo" }))
+
+        await writeFile(join(path, paths[0]), "amended\n")
+        let staged = await stage(paths[0])
+        performed(await measure("Amend", () => command({ ...request, amend: true }, staged.token)))
+        assert.equal(git("show", "HEAD:" + paths[0]), "amended")
+        assert.equal(git("rev-parse", "HEAD^"), base)
+
+        let stash = JSON.stringify({ action: "stash-create", path, label: `Round ${i}` })
+        let review = (await measure("Stash review", () => standalone("local-preview", "--request", stash))).messages.at(-1)
+        assert(review?.type == "result" && review.command == "local-preview" && review.preview?.token)
+        let token = review.preview.token
+        performed(await measure("Stash", () => standalone("local", "--request", stash, "--expected", token)))
+        assert.equal(git("status", "--porcelain"), "")
+        assert.equal(git("show", "refs/stash:" + files[2]), `round ${i}`)
+
+        // Check out a different tree so the next round starts with the same content.
+        let branch = `round-${i}`
+        let create = JSON.stringify({ action: "branch-create", name: branch, commit: base })
+        performed(await measure("Create branch", () => standalone("local", "--request", create)))
+        let checkout = JSON.stringify({ action: "switch", branch, path, move: false })
+        let switched = await measure("Checkout", () => standalone("worktree", "--request", checkout))
+        assert.equal(switched.exitCode, 0, JSON.stringify(switched))
+        assert.equal(git("branch", "--show-current"), branch)
+        assert.equal(git("rev-parse", "HEAD"), base)
         if (i == 0)
             timings.clear()
     }

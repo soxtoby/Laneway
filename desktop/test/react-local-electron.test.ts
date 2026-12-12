@@ -33,7 +33,7 @@ test("the built React renderer commits, manages branches, and composes through p
         )
 
         // The test script builds desktop/out once; parallel test files must not rebuild it.
-        for (let phase of ["draft", "commit", "branches", "stage", "compose", "compare"]) {
+        for (let phase of ["draft", "commit", "branches", "stage", ...process.env.LANEWAY_PERF ? ["operations"] : [], "compose", "compare"]) {
             if (phase == "compare")
                 git("tag", "-a", "before-compose", "-m", "before compose", "HEAD~1")
             if (phase == "stage")
@@ -66,6 +66,20 @@ test("the built React renderer commits, manages branches, and composes through p
             })
             let result = await readFile(join(directory, `${phase}.json`), "utf8").catch(() => errors)
             expect(exitCode, result).toBe(0)
+            if (phase == "branches" || phase == "operations") {
+                let timings = JSON.parse(result)
+                expect(Object.keys(timings)).toEqual(phase == "branches" ? ["Create branch", "Checkout"] : ["Commit", "Undo commit", "Amend", "Stash"])
+                for (let { readyMs } of Object.values(timings) as { readyMs: number }[])
+                    expect(readyMs).toBeGreaterThan(0)
+                if (process.env.LANEWAY_PERF)
+                    console.table(timings)
+                if (phase == "operations") {
+                    expect(git("log", "-1", "--format=%s")).toBe(`Persistent desktop commit ${"x".repeat(80)}`)
+                    expect(git("stash", "list")).toBe("")
+                    expect(await readFile(join(directory, "repository", "file.txt"), "utf8")).toBe("stage in desktop\n")
+                }
+                continue
+            }
             if (phase == "stage") {
                 let timings = JSON.parse(result)
                 expect(Object.keys(timings)).toEqual(["Stage all", "Undo last operation", "Redo operation", "Unstage all"])
@@ -80,7 +94,6 @@ test("the built React renderer commits, manages branches, and composes through p
                 {
                     draft: { draft: true },
                     commit: { committed: true },
-                    branches: { branches: true },
                     compose: { composed: true },
                     compare: { compared: true },
                 }[phase],
