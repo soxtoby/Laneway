@@ -1140,7 +1140,7 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
                     }
                     let source = state.comparisonSource
                     if (source?.kind == "refs" && (source.fromWorktreePath == path || source.worktreePath == path))
-                        return read(repositoryId, state, "comparison", source, true)
+                        void read(repositoryId, state, "comparison", source, true)
                 }),
             )
         },
