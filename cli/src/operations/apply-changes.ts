@@ -293,17 +293,32 @@ async function commitTree(repo: RepositoryGit, path: string, tree: string, paren
 /** Removes the entries the change drops and restores the ones it adds at their recorded positions, keeping the rest. */
 async function applyStashes(repo: RepositoryGit, change: Extract<Change, { type: "stashes" }>) {
     let current = await readStashList(repo)
-    let dropped = new Set(change.before.filter(entry => !change.after.some(next => next.object == entry.object)).map(entry => entry.object))
+    let before = new Set(change.before.map(entry => entry.object))
+    let after = new Set(change.after.map(entry => entry.object))
+    let dropped = new Set([...before].filter(object => !after.has(object)))
+    let path = repo.descriptor.mainWorktree
+    // Drop only the recorded stash. Newer stashes may have shifted its position.
+    if (dropped.size == 1 && change.after.every(entry => before.has(entry.object))) {
+        let index = current.findIndex(entry => dropped.has(entry.object))
+        if (index >= 0)
+            await repo.command(path, ["stash", "drop", `stash@{${index}}`])
+        return
+    }
     let next = current.filter(entry => !dropped.has(entry.object))
     change.after.forEach((entry, position) => {
-        if (!change.before.some(old => old.object == entry.object) && !next.some(item => item.object == entry.object))
+        if (!before.has(entry.object) && !next.some(item => item.object == entry.object))
             next.splice(Math.min(position, next.length), 0, entry)
     })
-    if (JSON.stringify(next) == JSON.stringify(current))
+    // Reapplying a push leaves the other reflog entries intact too.
+    if (next.length == current.length && next.every((entry, index) => entry == current[index]))
         return
-    await repo.run(repo.descriptor.mainWorktree, ["update-ref", "-d", "refs/stash"])
+    if (next.length == current.length + 1 && current.every((entry, index) => entry == next[index + 1])) {
+        await repo.command(path, ["stash", "store", "-m", next[0].message, next[0].object])
+        return
+    }
+    await repo.command(path, ["update-ref", "-d", "refs/stash"])
     for (let entry of [...next].reverse())
-        await repo.command(repo.descriptor.mainWorktree, ["stash", "store", "-m", entry.message, entry.object])
+        await repo.command(path, ["stash", "store", "-m", entry.message, entry.object])
 }
 
 async function applyRegistrationMove(repo: RepositoryGit, change: Extract<Change, { type: "worktree" }>) {

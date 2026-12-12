@@ -48,6 +48,21 @@ test("common desktop operations stay within their Git process budgets", async ()
             stage.stagedToken,
         )
         expect(commit.status).toBe("performed")
+        await writeFile(join(path, "README.md"), "working\n")
+        await writeFile(join(path, "new.txt"), "untracked\n")
+        let request = JSON.stringify({ action: "stash-create", path, label: "Park work" })
+        let stash = await measure("stashReview", 15, "local-preview", "--request", request)
+        let saved = await measure("stash", 28, "local", "--request", request, "--expected", stash.preview.token)
+        expect(saved.status).toBe("performed")
+        expect(runGitAt(path, "status", "--porcelain").stdout.toString().trim()).toBe("")
+        // Undo must not push every later stash back onto the list.
+        for (let name of ["one", "two", "three"]) {
+            await writeFile(join(path, "README.md"), name)
+            expect(runGitAt(path, "stash", "push", "-m", name).exitCode).toBe(0)
+        }
+        await measure("stashUndo", 18, "undo")
+        expect(runGitAt(path, "stash", "list", "--format=%H").stdout.toString().trim().split("\n")).toHaveLength(3)
+        expect(await readFile(join(path, "new.txt"), "utf8")).toBe("untracked\n")
         if (process.env.LANEWAY_PERF)
             console.table(timings)
     } finally {

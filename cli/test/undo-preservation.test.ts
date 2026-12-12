@@ -102,11 +102,12 @@ test("undoing a stash leaves stashes pushed since in the list", async () => {
     expect((await perform(path, { action: "stash-create", path, label: "first" })).status).toBe("performed")
 
     await writeFile(join(path, "a.txt"), "second\n")
-    git(path, "stash", "push", "-m", "pushed outside Laneway")
+    git(path, "-c", "user.name=Another developer", "stash", "push", "-m", "pushed outside Laneway")
     let outside = git(path, "rev-parse", "refs/stash")
     await transition(path, "undo")
 
     expect(git(path, "stash", "list", "--format=%H").split("\n")).toEqual([outside])
+    expect(git(path, "stash", "list", "--format=%gn")).toBe("Another developer")
     expect(await readFile(join(path, "a.txt"), "utf8")).toBe("first\n")
 }, 60_000)
 
