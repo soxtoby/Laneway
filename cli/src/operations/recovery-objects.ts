@@ -1,6 +1,6 @@
 import { pathExists, type RepositoryGit } from "@laneway/git"
 import { createHash, randomUUID } from "node:crypto"
-import { mkdir, open, readdir, readFile, rename, rm, unlink } from "node:fs/promises"
+import { mkdir, open, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { z } from "zod"
 
@@ -14,6 +14,23 @@ let StoreSchema = z.object({
 type Store = z.infer<typeof StoreSchema>
 let keepMessage = "Laneway Operation History\n"
 let stores = new WeakMap<RepositoryGit, Store>()
+let deferred = new WeakSet<RepositoryGit>()
+
+/** The desktop schedules consolidation after a quiet period. Pack protection itself stays synchronous. */
+export function deferCompaction(repository: RepositoryGit) {
+    deferred.add(repository)
+}
+
+function requestPath(repository: RepositoryGit) {
+    return join(repository.descriptor.commonDirectory, "laneway", "compact-request")
+}
+
+export async function compactRecoveryObjects(repository: RepositoryGit) {
+    let store = await readStore(repository)
+    if (store.packs.length - store.basePacks.length > 32)
+        await compactStore(repository, store, store.operations)
+    await rm(requestPath(repository), { force: true })
+}
 
 /** Called under the repository mutation lock. Packs retain objects without decorating Git history. */
 export async function retainRecoveryObjects(repository: RepositoryGit, operation: string, objects: string[]) {
@@ -33,8 +50,12 @@ export async function retainRecoveryObjects(repository: RepositoryGit, operation
 
     if (JSON.stringify(next) != JSON.stringify(store)) {
         await writeStore(repository, next)
-        if (next.packs.length - next.basePacks.length > 32)
-            await compactStore(repository, next, next.operations)
+        if (next.packs.length - next.basePacks.length > 32) {
+            if (deferred.has(repository))
+                await writeFile(requestPath(repository), "", { flag: "wx" }).catch(() => {})
+            else
+                await compactStore(repository, next, next.operations)
+        }
     }
 }
 

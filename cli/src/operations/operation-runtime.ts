@@ -31,7 +31,7 @@ import { executeNativeGit, replayNativeUndo, validateNativeUndo } from "./native
 import { type CancellationSignal, OperationCancelledError, OperationRuntimeError } from "./operation-contracts"
 import { type Change, type JournalExecution, type JournalPhase, type RefChange, type Registration, sealOperation, type Snapshot, type StoredOperation, type WorktreeFingerprint } from "./operation-record"
 import { OperationStore } from "./operation-store"
-import { migrateRecoveryRefs, releaseRecoveryObjects, retainRecoveryObjects } from "./recovery-objects"
+import { compactRecoveryObjects, deferCompaction, migrateRecoveryRefs, releaseRecoveryObjects, retainRecoveryObjects } from "./recovery-objects"
 import { captureSnapshot, diffSnapshots, fixtureRef, readRecordedRefs } from "./repository-snapshot"
 
 export { type CancellationSignal, OperationCancelledError, OperationRuntimeError } from "./operation-contracts"
@@ -1115,6 +1115,13 @@ let neverCancelled: CancellationSignal = {
     },
 }
 
+/** A busy repository keeps its request for the next idle period. */
+export async function compactWhenIdle(cwd: string, gitPath: string, commonDirectory: string) {
+    let repository = await connectRepository(cwd, gitPath, true, commonDirectory)
+    let store = new OperationStore(repository.descriptor.commonDirectory)
+    await store.withLock(true, neverCancelled, () => compactRecoveryObjects(repository))
+}
+
 export async function executeOperationCommand(
     command: OperationCommand,
     cwd: string,
@@ -1123,6 +1130,8 @@ export async function executeOperationCommand(
     openedCommonDirectory?: string,
 ): Promise<OperationCommandResult> {
     let repository = await connectRepository(cwd, gitPath, false, openedCommonDirectory)
+    if (openedCommonDirectory)
+        deferCompaction(repository)
     let store = new OperationStore(repository.descriptor.commonDirectory)
 
     if (command.command == "git")

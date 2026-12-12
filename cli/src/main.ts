@@ -12,7 +12,7 @@ import { readFileSync, statSync } from "node:fs"
 import { monitorCancellation } from "./command-cancellation"
 import { runCommandLine } from "./command-line"
 import { resultExitCode } from "./command-output"
-import { crashPhases, executeOperationCommand, type JournalPhase, OperationCancelledError, type OperationCommand, OperationRuntimeError } from "./operations/operation-runtime.ts"
+import { compactWhenIdle, crashPhases, executeOperationCommand, type JournalPhase, OperationCancelledError, type OperationCommand, OperationRuntimeError } from "./operations/operation-runtime.ts"
 
 let args = process.argv.slice(2)
 
@@ -26,7 +26,9 @@ type ParsedOperationArguments =
 
 type OpenedRepository = { version: string; commonDirectory: string }
 
-let commandLineExitCode = await runCommandLine(args)
+let commandLineExitCode = args[0] == "--compact-recovery" && args.length == 3
+    ? await compactWhenIdle(process.cwd(), args[1]!, args[2]!).then(() => 0, () => 1)
+    : await runCommandLine(args)
 if (commandLineExitCode != undefined)
     process.exitCode = commandLineExitCode
 else if (args.length == 1 && args[0] == "--version")

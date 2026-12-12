@@ -1,6 +1,7 @@
 import type { RepositoryDescriptor } from "@laneway/git"
 import { type EngineMessage, EngineMessageSchema, engineVersion } from "@laneway/shared"
 import { execFile, spawn } from "node:child_process"
+import { access } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { createInterface } from "node:readline"
 import { promisify } from "node:util"
@@ -61,14 +62,36 @@ export function parseEngineIdentity(output: string) {
     return { name: "lane" as const, version }
 }
 
+let maintenance = new Map<string, ReturnType<typeof setTimeout>>()
+
+function scheduleMaintenance(enginePath: string, repository: RepositoryDescriptor) {
+    let { commonDirectory, mainWorktree, git } = repository
+    clearTimeout(maintenance.get(commonDirectory))
+    maintenance.set(
+        commonDirectory,
+        setTimeout(async () => {
+            maintenance.delete(commonDirectory)
+            try {
+                await access(join(commonDirectory, "laneway", "compact-request"))
+                await execFileAsync(enginePath, ["--compact-recovery", git.path, commonDirectory], { cwd: mainWorktree, windowsHide: true })
+            } catch {
+                // No request, or the repository was busy. Pending requests survive a restart.
+            }
+        }, 5000).unref(),
+    )
+}
+
 /** Reuse the Git installation selected at open. The Engine checks the Main Worktree against the common directory. */
 export function runRepositoryCommand(repository: RepositoryDescriptor, options: Omit<EngineCommandOptions, "cwd">) {
     let { commonDirectory, mainWorktree, git } = repository
-    return runEngineCommand({
+    let run = runEngineCommand({
         ...options,
         cwd: mainWorktree,
         args: [...options.args, "--git-path", git.path, "--opened-repository", JSON.stringify({ commonDirectory, version: git.version })],
     })
+    if (options.args[0] != "recovery-status")
+        void run.result.then(() => scheduleMaintenance(options.enginePath, repository), () => {})
+    return run
 }
 
 export function runEngineCommand(options: EngineCommandOptions) {

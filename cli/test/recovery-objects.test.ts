@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test"
 import { copyFile, mkdtemp, readdir, readFile, rm, unlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
-import { migrateRecoveryRefs, releaseRecoveryObjects, retainRecoveryObjects } from "../src/operations/recovery-objects"
+import { deferCompaction, migrateRecoveryRefs, releaseRecoveryObjects, retainRecoveryObjects } from "../src/operations/recovery-objects"
 
 let temporary: string[] = []
 afterEach(async () => {
@@ -139,6 +139,29 @@ for (let format of ["sha1", "sha256"]) {
         expect(JSON.parse(manifest.data).operations.legacy).toEqual([orphan])
     }, 30_000)
 }
+
+test("desktop retention protects new objects immediately and consolidates them in a separate idle process", async () => {
+    let { path, git, repo, keeps } = await fixture("sha1")
+    deferCompaction(repo)
+    let ids = []
+    for (let i = 0; i < 33; i++) {
+        let id = await repo.hashObject(`retained ${i}`)
+        ids.push(id)
+        await retainRecoveryObjects(repo, String(i), [id])
+    }
+    let marker = join(path, ".git", "laneway", "compact-request")
+    expect(await Bun.file(marker).exists()).toBe(true)
+    expect(await keeps()).toHaveLength(33)
+    let result = Bun.spawnSync([resolve(import.meta.dir, "../bin/lane.exe"), "--compact-recovery", repo.descriptor.git.path, repo.descriptor.commonDirectory], {
+        cwd: path,
+    })
+    expect(result.exitCode).toBe(0)
+    expect(await keeps()).toHaveLength(1)
+    expect(await Bun.file(marker).exists()).toBe(false)
+    git("gc", "--prune=now")
+    expect(git("cat-file", "-p", ids[0]!)).toBe("retained 0")
+    expect(git("cat-file", "-p", ids[32]!)).toBe("retained 32")
+}, 60_000)
 
 async function fixture(format: string) {
     let path = await mkdtemp(join(tmpdir(), "laneway-retention-"))

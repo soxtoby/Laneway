@@ -1,6 +1,6 @@
 import { link, mkdir, open, readdir, readFile, rename, unlink } from "node:fs/promises"
 import { resolve } from "node:path"
-import type { z } from "zod"
+
 import { type CancellationSignal, OperationCancelledError, OperationRuntimeError } from "./operation-contracts"
 import { type HistoryEvent, HistoryEventSchema, type HistoryProjection, type JournalEvent, JournalEventSchema, type JournalExecution, type JournalPhase, type StoredOperation, validateOperationIntegrity } from "./operation-record"
 
@@ -13,7 +13,7 @@ export class OperationStore {
     private readonly journalPath: string
     private readonly historyPath: string
     private readonly lockPath: string
-    private historyEvents?: Promise<HistoryEvent[]>
+    private history?: Promise<{ projection: HistoryProjection; executions: Set<string> }>
 
     constructor(commonDirectory: string) {
         this.directory = resolve(commonDirectory, "laneway")
@@ -60,12 +60,32 @@ export class OperationStore {
     }
 
     async readHistory(): Promise<HistoryProjection> {
-        let events = await this.readHistoryEvents()
-        let projection: HistoryProjection = { operations: [], position: 0 }
-        let executionIds = new Set<string>()
-        let operationIds = new Set<string>()
+        return (await (this.history ??= this.loadHistory())).projection
+    }
 
-        for (let event of events) {
+    private async loadHistory() {
+        let content = await readLog(this.historyPath)
+        let path = resolve(this.directory, "history-checkpoint.json")
+        let lines = content.toString().split("\n").filter(Boolean)
+        let checkpoint = await readCheckpoint(path, content)
+        // A checkpoint indexes the validated prefix. Read active operations from the original log, never from a cache.
+        let saved = checkpoint?.history
+        let start = saved ? checkpoint!.executions.length : 0
+        let executionIds = new Set(saved ? checkpoint!.executions : [])
+        let operationIds = new Set(saved?.operationIds)
+        let active = saved?.lines ?? []
+        let projection: HistoryProjection = {
+            operations: active.map(index => (JSON.parse(lines[index]!) as HistoryEvent).operation!),
+            position: saved?.position ?? 0,
+        }
+
+        for (let i = start; i < lines.length; i++) {
+            let event: HistoryEvent
+            try {
+                event = HistoryEventSchema.parse(JSON.parse(lines[i]!))
+            } catch {
+                throw new OperationRuntimeError("operation.history-corrupt", "Operation History is corrupt.")
+            }
             if (executionIds.has(event.executionId))
                 throw new OperationRuntimeError("operation.history-corrupt", "Operation History contains a duplicate execution.")
             executionIds.add(event.executionId)
@@ -75,6 +95,8 @@ export class OperationStore {
                 if (operationIds.has(event.operation.id))
                     throw new OperationRuntimeError("operation.history-corrupt", "Operation History contains a duplicate Laneway Operation.")
                 operationIds.add(event.operation.id)
+                active.splice(projection.position)
+                active.push(i)
                 projection.operations.splice(projection.position)
                 projection.operations.push(event.operation)
                 projection.position += 1
@@ -90,17 +112,32 @@ export class OperationStore {
                 validateOperationIntegrity(event.operation, "operation.history-corrupt")
                 if (event.operation.id != expected.id)
                     throw new OperationRuntimeError("operation.history-corrupt", "A transition snapshot belongs to another operation.")
-                projection.operations[event.action == "undo" ? projection.position - 1 : projection.position] = event.operation
+                let index = event.action == "undo" ? projection.position - 1 : projection.position
+                active[index] = i
+                projection.operations[index] = event.operation
             }
             projection.position += event.action == "undo" ? -1 : 1
         }
 
-        return projection
+        // Amortize checkpoint writes. A missing or unwriteable cache must never block Git.
+        if (lines.length - start >= 32 && content.at(-1) == 10) {
+            await writeCheckpoint(
+                path,
+                JSON.stringify({
+                    version: 1,
+                    length: content.length,
+                    hash: journalDigest(content),
+                    executions: [...executionIds],
+                    history: { position: projection.position, lines: active, operationIds: [...operationIds] },
+                }),
+            ).catch(() => {})
+        }
+        return { projection, executions: executionIds }
     }
 
     async appendHistory(event: HistoryEvent) {
         await appendJsonLine(this.historyPath, event)
-        this.historyEvents = undefined
+        this.history = undefined
     }
 
     appendJournal(event: JournalEvent) {
@@ -119,17 +156,13 @@ export class OperationStore {
     }
 
     async hasHistoryEvent(executionId: string) {
-        return (await this.readHistoryEvents()).some(event => event.executionId == executionId)
+        return (await (this.history ??= this.loadHistory())).executions.has(executionId)
     }
 
     async readPendingExecutions(): Promise<JournalExecution[]> {
-        let content = await readFile(this.journalPath).catch(error => {
-            if (isNotFound(error))
-                return Buffer.alloc(0)
-            throw error
-        })
+        let content = await readLog(this.journalPath)
         let checkpointPath = resolve(this.directory, "journal-checkpoint.json")
-        let checkpoint = await readJournalCheckpoint(checkpointPath, content)
+        let checkpoint = await readCheckpoint(checkpointPath, content)
         let events: JournalEvent[]
         try {
             events = content.subarray(checkpoint?.length ?? 0).toString().split("\n").filter(Boolean).map(line => JournalEventSchema.parse(JSON.parse(line)))
@@ -174,28 +207,33 @@ export class OperationStore {
             // A disposable verification checkpoint, never a replacement for the journal. Hash every
             // historical byte on each read; any edit forces full validation. Pending work is never cached.
             let data = JSON.stringify({ version: 1, length: content.length, hash: journalDigest(content), executions: [...finalized, ...executions.keys()] })
-            let temporary = `${checkpointPath}.${crypto.randomUUID()}.tmp`
-            let file = await open(temporary, "wx")
-            try {
-                await file.writeFile(JSON.stringify({ data, hash: journalDigest(data) }))
-            } finally {
-                await file.close()
-            }
-            try {
-                await rename(temporary, checkpointPath)
-            } finally {
-                await unlinkIfPresent(temporary)
-            }
+            await writeCheckpoint(checkpointPath, data)
         }
         return pending
     }
-
-    private readHistoryEvents() {
-        return this.historyEvents ??= readJsonLines(this.historyPath, "Operation History", "operation.history-corrupt", HistoryEventSchema)
+}
+async function writeCheckpoint(checkpointPath: string, data: string) {
+    let temporary = `${checkpointPath}.${crypto.randomUUID()}.tmp`
+    let file = await open(temporary, "wx")
+    try {
+        await file.writeFile(JSON.stringify({ data, hash: journalDigest(data) }))
+    } finally {
+        await file.close()
+    }
+    try {
+        await rename(temporary, checkpointPath)
+    } finally {
+        await unlinkIfPresent(temporary)
     }
 }
 
-async function readJournalCheckpoint(path: string, content: Buffer): Promise<{ length: number; executions: string[] } | undefined> {
+interface Checkpoint {
+    length: number
+    executions: string[]
+    history?: { position: number; lines: number[]; operationIds: string[] }
+}
+
+async function readCheckpoint(path: string, content: Buffer): Promise<Checkpoint | undefined> {
     try {
         let envelope = JSON.parse(await readFile(path, "utf8"))
         if (typeof envelope.data != "string" || journalDigest(envelope.data) != envelope.hash)
@@ -206,6 +244,14 @@ async function readJournalCheckpoint(path: string, content: Buffer): Promise<{ l
             value.version != 1 || !Number.isSafeInteger(value.length) || value.length <= 0 || value.length > content.length
             || content[value.length - 1] != 10 || !Array.isArray(value.executions) || value.executions.some((id: unknown) => typeof id != "string")
             || journalDigest(content.subarray(0, value.length)) != value.hash
+        ) {
+            return
+        }
+        let saved = value.history
+        if (
+            saved && (!Array.isArray(saved.lines) || !Array.isArray(saved.operationIds)
+                || !Number.isSafeInteger(saved.position) || saved.position < 0 || saved.position > saved.lines.length
+                || saved.lines.some((n: number) => !Number.isSafeInteger(n) || n < 0 || n >= value.executions.length))
         ) {
             return
         }
@@ -230,25 +276,13 @@ async function appendJsonLine(path: string, value: unknown) {
     }
 }
 
-async function readJsonLines<T>(
-    path: string,
-    label: string,
-    code: "operation.history-corrupt" | "operation.journal-corrupt",
-    schema: z.ZodType<T>,
-): Promise<T[]> {
-    let content: string
+async function readLog(path: string) {
     try {
-        content = await readFile(path, "utf8")
+        return await readFile(path)
     } catch (error) {
         if (isNotFound(error))
-            return []
+            return Buffer.alloc(0)
         throw error
-    }
-
-    try {
-        return content.split("\n").filter(Boolean).map(line => schema.parse(JSON.parse(line)))
-    } catch {
-        throw new OperationRuntimeError(code, `${label} is corrupt.`)
     }
 }
 
