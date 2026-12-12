@@ -24,6 +24,7 @@
 ### Changed
 
 - Commits run faster and stop if another Git client changes HEAD or the index during signing.
+- Commits, branch renames and tags appear while the rest of the Branch Graph refreshes.
 - Undo and Redo show recent staging changes, branch renames and tags while Git works.
 - Files move immediately when you stage or unstage them. Keep staging while Git catches up. Each action keeps its own Undo.
 - Staging, commits, checkouts, and branch, tag and stash actions run faster. A progress bar under the toolbar shows when Git is busy. Undoing staging leaves later edits and unrelated staged files alone.

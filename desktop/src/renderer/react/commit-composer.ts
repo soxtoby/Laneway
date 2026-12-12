@@ -58,7 +58,7 @@ export interface ComposerOptions {
     blocked: boolean
     notify(notice: Notice): void
     /** Reads Working Changes again, and the Branch Graph too when the operation changed what it shows. */
-    changed(refreshGraph: boolean, stagedToken?: string): Promise<void>
+    changed(refreshGraph: boolean, stagedToken?: string, committed?: LocalResult["committed"]): Promise<void>
     /** Marks a local operation running or finished, so quiet refreshes wait for it. */
     mutating(busy: boolean, keepFeedback?: boolean): void
     staged(repositoryId: string, id: string | undefined, path: string, files: ChangedFile[], unstage: boolean): void
@@ -166,7 +166,11 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
         let { status } = response.result
         // The next commit needs a fresh token only while the form stays open.
         refreshInBackground(status != "performed" || state().composing && request.action != "commit")
-        await changed(status == "failed" || request.action.startsWith("stash") || request.action == "commit" && status == "performed")
+        await changed(
+            status == "failed" || request.action.startsWith("stash") || request.action == "commit" && status == "performed",
+            undefined,
+            response.result.committed,
+        )
         if (status == "failed")
             throw new Error(response.result.message)
         return response.result

@@ -100,7 +100,12 @@ test("a staged review tolerates later working edits and unrelated filters but re
 
     let second = await review()
     await writeFile(join(path, "a.txt"), "later\n")
-    expect(await commit(second.token)).toMatchObject({ status: "performed" })
+    let previous = git(path, "rev-parse", "HEAD")
+    let result = await commit(second.token)
+    expect(result).toMatchObject({
+        status: "performed",
+        committed: { branch: "main", objectId: git(path, "rev-parse", "HEAD"), previous, subject: "staged", authoredAt: expect.any(Number) },
+    })
     expect(git(path, "show", "HEAD:a.txt")).toBe("second")
     expect(await readFile(join(path, "a.txt"), "utf8")).toBe("later\n")
 }, 60_000)

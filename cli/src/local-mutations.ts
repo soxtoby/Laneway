@@ -444,6 +444,16 @@ export async function mutateLocal(
             }
 
             await updateRefs([{ ref: `refs/heads/${preview.branch}`, before: previous, after: commit }])
+            if (previous && !request.amend && !hooks.has("post-commit")) {
+                result.committed = {
+                    action: "commit",
+                    branch: preview.branch!,
+                    previous,
+                    objectId: commit,
+                    subject: preparedMessage.trim().split(/\r?\n\s*\r?\n/)[0]!.replace(/\r?\n/g, " "),
+                    authoredAt: Number.parseInt(env.GIT_AUTHOR_DATE!, 10),
+                }
+            }
             delete data.hook
 
             await saveMetadata(repository, data)

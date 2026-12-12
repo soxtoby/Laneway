@@ -301,7 +301,12 @@ export function createAppController(api: Api): AppController {
                 columns.renamed(`refs/heads/${request.name}`, `refs/heads/${request.newName}`)
                 inspection.renamed(`refs/heads/${request.name}`, `refs/heads/${request.newName}`)
             }
-            await columns.refresh(false)
+            await columns.reconcile(
+                repositoryId,
+                request.action == "branch-rename" ? request : request.action == "tag-create"
+                    ? { action: "tag", commit: request.commit, name: request.name, remove: false }
+                    : undefined,
+            )
             if (request.action == "branch-create")
                 columns.open(`branch:refs/heads/${request.name}`)
             if (request.action == "branch-delete")
@@ -600,9 +605,9 @@ export function createAppController(api: Api): AppController {
                 notify,
                 mutating,
                 staged: feedback.staged,
-                changed: async (refreshGraph, stagedToken) => {
+                changed: async (refreshGraph, stagedToken, committed) => {
                     if (refreshGraph)
-                        await Promise.all([inspection.readWorking(columnId, true), columns.refresh(false)])
+                        await Promise.all([inspection.readWorking(columnId, true), columns.reconcile(repositoryId, committed)])
                     else
                         await inspection.refreshIndex(repositoryId, path, stagedToken)
                 },

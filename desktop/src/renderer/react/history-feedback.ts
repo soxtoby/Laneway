@@ -98,6 +98,10 @@ export function projectFeedback(snapshot: ColumnsSnapshot, change: Feedback): Co
             ),
         }
     }
+    return { ...snapshot, graph: tagGraph(graph, change) }
+}
+
+export function tagGraph(graph: BranchGraph, change: Extract<Feedback, { action: "tag" }>): BranchGraph {
     let { commit, name, remove } = change
     let owner = graph.branches.find(branch => branch.tip == commit)
     let tags = graph.tags.filter(tag => tag.name != name)
@@ -111,5 +115,5 @@ export function projectFeedback(snapshot: ColumnsSnapshot, change: Feedback): Co
             names.push(name)
         return { ...branch, tags: names }
     })
-    return { ...snapshot, graph: { ...graph, branches, tags } }
+    return { ...graph, branches, tags }
 }

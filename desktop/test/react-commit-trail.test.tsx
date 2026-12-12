@@ -248,13 +248,28 @@ describe("React Commit Trail", () => {
         let scenario = inspectionScenario()
         scenario.graph.selectedRemote = "origin"
         let requests: LocalRequest[] = []
+        let release!: () => void
         let app = await startReactApp({
             ...scenario.api,
+            readBranchGraph: async () => {
+                let graph = structuredClone(scenario.graph)
+                if (requests.length)
+                    graph.branches[1]!.tags = ["v1"]
+                return { ok: true, graph }
+            },
+            transitionOperation: async () => {
+                await new Promise<void>(resolve => release = resolve)
+                return { ok: false, error: { message: "Tag moved" } }
+            },
             localOperation: async (id, request) => {
                 if (request.action == "commit-info")
                     return scenario.api.localOperation(id, request)
                 requests.push(request)
-                return { ok: true, result: { type: "result", command: "local", status: "performed", message: "Created tag v1 here and on origin." } }
+
+                return {
+                    ok: true,
+                    result: { type: "result", command: "local", status: "performed", operationId: "tag-1", message: "Created tag v1 here and on origin." },
+                }
             },
         })
         await app.act(() => press(button(commitRows()[0]!, "Actions for commit Inspect changes")))
@@ -271,6 +286,12 @@ describe("React Commit Trail", () => {
         expect(requests).toEqual([{ action: "tag-create", name: "v1", commit: tip, message: "First release", remote: "origin" }])
         expect(document.querySelector("[role=dialog]") == null).toBe(true)
         expect(toast()?.textContent).toContain("Created tag v1 here and on origin.")
+        let tagged = () => commitRows()[0]!.querySelector('[aria-label="Tagged v1"]') != null
+        expect(tagged()).toBe(true)
+        await app.act(() => press(button(document.body, "Undo last operation")))
+        expect(tagged()).toBe(false)
+        await app.act(release)
+        expect(tagged()).toBe(true)
     })
 
     test("a commit's menu copies its full hash and its whole message", async () => {

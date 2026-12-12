@@ -81,6 +81,14 @@ export let LocalResultSchema = z.object({
     /** Valid for a staged commit only. An empty index diff still requires a review of all working files. */
     stagedToken: z.string().optional(),
     operationId: z.string().optional(),
+    committed: z.object({
+        action: z.literal("commit"),
+        branch: z.string(),
+        previous: oid,
+        objectId: oid,
+        subject: z.string(),
+        authoredAt: z.number(),
+    }).optional(),
     message: z.string().optional(),
     changedFiles: z.array(z.string()).optional(),
     hookToken: z.string().optional(),

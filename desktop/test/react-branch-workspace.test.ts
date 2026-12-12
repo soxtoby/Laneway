@@ -5,6 +5,38 @@ import type { Notice } from "../src/renderer/react/notice"
 import { branchGraph, fakeLaneway, openedWorkspace, repositoryInfo } from "./renderer-fixtures"
 
 describe("branch workspace", () => {
+    test("a confirmed commit advances its own line before verification and a newer graph wins", async () => {
+        let release!: () => void
+        let wait = new Promise<void>(resolve => release = resolve)
+        let verifying = false
+        let { columns, repositoryId } = setUp(() => {}, { columns: [branchColumn("feature/laneway")] }, [], {
+            readBranchGraph: async id => {
+                let graph = branchGraph(id)
+                if (verifying) {
+                    await wait
+                    graph.branches[1]!.tip = "5".repeat(40)
+                }
+                return { ok: true, graph }
+            },
+        })
+        await activate(columns)
+        verifying = true
+        let tip = "4".repeat(40)
+        await columns.reconcile(repositoryId, {
+            action: "commit",
+            branch: "feature/laneway",
+            previous: "2".repeat(40),
+            objectId: tip,
+            subject: "New commit",
+            authoredAt: 123,
+        })
+        expect(columns.snapshot().graph!.branches[1]!.tip).toBe(tip)
+        expect(columns.snapshot().graph!.history[0]).toMatchObject({ objectId: tip, parentIds: ["2".repeat(40)] })
+        expect(columns.snapshot().graph!.branches[0]!.tip).toBe("1".repeat(40))
+        release()
+        await settle()
+        expect(columns.snapshot().graph!.branches[1]!.tip).toBe("5".repeat(40))
+    })
     test("a repository opened for the first time starts with the worktree it was opened from, then its other worktrees", async () => {
         let { columns, saved } = setUp(graph => {
             graph.branches[0]!.checkedOut = [{ path: "D:\\Source\\project", name: "project", head: graph.branches[0]!.tip, main: true }]
@@ -174,12 +206,12 @@ function setUp(
         repositories: [{ ...opened.repositories[0]!, columns: repository.columns ?? [], layoutInitialized: repository.columns != undefined }],
     }
     let api = fakeLaneway({
-        ...overrides,
         readBranchGraph: async () => {
             let graph = branchGraph(info.id)
             adjust(graph)
             return { ok: true, graph }
         },
+        ...overrides,
     })
     let columns = createBranchWorkspace({
         api,

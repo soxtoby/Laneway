@@ -2,6 +2,7 @@ import type { BranchGraph, BranchGraphBranchNode, BranchGraphMarker, BranchGraph
 import { type Comparison, type ComparisonColumnNode, comparisonNode, findComparisonId, includedWorktreePath, renameComparisonRef } from "./comparison-columns"
 import { type Feedback, type IndexPreview, projectFeedback } from "./history-feedback"
 import type { ColumnInspection, Inspection } from "./inspection"
+import { advanceGraph, type GraphChange } from "./local-graph"
 import { errorMessage, type Notice } from "./notice"
 import { baseName } from "./repositories"
 import { sharedSnapshot } from "./shared-snapshot"
@@ -91,6 +92,8 @@ export interface BranchWorkspace extends RepositoryStore<ColumnsSnapshot> {
      */
     mutating(busy: boolean): void
     project(repositoryId: string, change?: Feedback): void
+    /** Publish a confirmed change and verify the whole graph in the background when it can be applied locally. */
+    reconcile(repositoryId: string, change?: GraphChange): Promise<void>
     focus(id: string): void
     /** Opens a column, or expands it if it is collapsed, and brings it into view with focus. */
     open(id: string): void
@@ -473,7 +476,11 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
             publish()
 
         try {
+            let startingGraph = state.graph
             let result = await api.readBranchGraph(repositoryId, refreshRemote, state.showAll)
+            // A confirmed change superseded this read and queued its own verification.
+            if (startingGraph != state.graph)
+                return
             if (result.ok) {
                 if (refreshRemote)
                     state.remoteRefreshed = true
@@ -682,6 +689,17 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
             if (quiet)
                 inspection.refreshWorking()
         },
+        async reconcile(repositoryId, change) {
+            let state = stateFor(repositoryId)
+            let advanced = state.graph && change && advanceGraph(state.graph, change)
+            if (!advanced)
+                return read(repositoryId, false)
+            state.graph = advanced
+            if (repositoryId == activeId)
+                publish()
+            void read(repositoryId, false)
+        },
+
         project(repositoryId, change) {
             projection = change ? { repositoryId, change } : undefined
             publish()
