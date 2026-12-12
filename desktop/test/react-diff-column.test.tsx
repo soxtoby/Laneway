@@ -162,6 +162,65 @@ describe("React diff column", () => {
         expect([...new Set(read)]).toEqual(["src/file.txt", "other.txt", "file.test.ts"])
     })
 
+    test("reads the chosen file and those below it first, even when earlier files are slow", async () => {
+        let paths = Array.from({ length: 12 }, (_, index) => `file-${index}.txt`)
+        let scenario = inspectionScenario(paths)
+        let read: string[] = []
+        let delayed = Promise.withResolvers<void>()
+        let app = await startReactApp({
+            ...scenario.api,
+            readFileDiff: async (...args) => {
+                read.push(args[2].path)
+                if (args[2].path != paths[8] && args[2].path != paths[2])
+                    await delayed.promise
+                return scenario.api.readFileDiff(...args)
+            },
+        })
+        await app.act(() => press(button(trail(), "Inspect changes")))
+        await app.act(() => press(openButton(commitFileRows()[8]!)))
+        expect(read.slice(0, 3)).toEqual(paths.slice(8, 11))
+        expect(file(diffColumn()!, paths[8]!).querySelector(".pierre-diff") != null).toBe(true)
+        expect(read).not.toContain(paths[2]!)
+
+        // A second choice gets through while the other reads are still outstanding.
+        await app.act(() => openRow(commitFileRows()[2]!))
+        expect(file(diffColumn()!, paths[2]!).querySelector(".pierre-diff") != null).toBe(true)
+        let started = read.length
+        await app.act(() => press(button(diffColumn()!, "Close diff column")))
+        await app.act(() => delayed.resolve())
+        expect(read).toHaveLength(started)
+    })
+
+    test("a large list leaves folded files unread until expanded or searched", async () => {
+        let paths = Array.from({ length: 101 }, (_, index) => index < 7 ? `file-${index}.txt` : `other-${index}.txt`)
+        let scenario = inspectionScenario(paths)
+        let read: string[] = []
+        let app = await startReactApp({
+            ...scenario.api,
+            readFileDiff: async (...args) => {
+                let path = args[2].path
+                read.push(path)
+                let result = await scenario.api.readFileDiff(...args)
+                if (result.ok && path == paths[0])
+                    result.page.lines = result.page.lines.map(line => line.kind == "addition" ? { ...line, text: "needle" } : line)
+                return result
+            },
+        })
+        await app.act(() => app.controller.inspection.setFilter(scenario.graph.branches[1]!.id, { text: "file-", status: "all" }))
+        await app.act(() => press(button(trail(), "Inspect changes")))
+        await app.act(() => press(openButton(commitFileRows()[4]!)))
+        let column = diffColumn()!
+        expect(read).toEqual(paths.slice(4, 7))
+        expect(column.querySelectorAll(".diff-panel")).toHaveLength(3)
+        await app.act(() => press(button(column, "Expand file-1.txt")))
+        expect(read.at(-1)).toBe(paths[1])
+
+        await app.act(() => press(button(column, "Find in diffs (Ctrl+F)")))
+        await app.act(() => type(column.querySelector<HTMLInputElement>("input[aria-label='Find in diffs']")!, "needle"))
+        expect(column.querySelector(".diff-match-count")!.textContent).toBe("1 of 1")
+        expect(file(column, paths[0]!).querySelector(".pierre-diff") != null).toBe(true)
+    })
+
     test("leaves generated files' diffs unread until asked for, or until the file is opened from its source list", async () => {
         let scenario = inspectionScenario(["src/file.txt", "bun.lock", "app.min.js"])
         let read: string[] = []

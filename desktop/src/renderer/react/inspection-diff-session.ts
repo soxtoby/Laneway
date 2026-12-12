@@ -33,20 +33,94 @@ interface DiffInput {
     unavailable?: boolean
 }
 
+/** A folded file can have a toolbar before anyone has asked for its first page. */
+export function unread(diff: FileDiffState) {
+    return !diff.page && !diff.loading && !diff.error
+}
+
 interface Options {
-    api: Pick<Window["laneway"], "readFileDiff">
+    api: Pick<Window["laneway"], "readFileDiff" | "cancelInspection">
     repositoryId: string
     alive(): boolean
     requestId(diff: FileDiffState): string
     update(): void
-    settled(diff: FileDiffState): void
+    order(): FileDiffState[]
 }
+
+// Each read can start a Git process. Keep one extra slot for a jump while all four are busy.
+let parallelReads = 4
 
 /** One column's diff reads, bounded page cache, and exact-content line selections. */
 export function createDiffSession(options: Options) {
     let pages = new Map<string, FileDiffPage>()
+    let waiting = new Map<FileDiffState, () => void>()
+    let running = new Set<FileDiffState>()
+    let first: FileDiffState | undefined
+    let scheduled = false
+    let changed = false
+    let background: ReturnType<typeof setTimeout> | undefined
 
-    return { create, read, reread, select }
+    return { create, read, reread, cancel, prioritize, select }
+
+    // Collect a whole list's reads before starting them. A jump or scroll reorders only those still waiting.
+    function prioritize() {
+        if (scheduled || !waiting.size)
+            return
+        scheduled = true
+        queueMicrotask(() => {
+            scheduled = false
+            if (waiting.size) {
+                let order = options.order()
+                first = order[0]
+                let next = new Map<FileDiffState, () => void>()
+                for (let diff of order) {
+                    let start = waiting.get(diff)
+                    if (start)
+                        next.set(diff, start)
+                }
+                // Keep reads outside the visible list, such as entries in a file's history.
+                waiting = new Map([...next, ...waiting])
+            }
+            flush()
+        })
+    }
+
+    function flush() {
+        for (let [diff, start] of waiting) {
+            if (running.size >= (diff == first ? parallelReads + 1 : parallelReads))
+                break
+            waiting.delete(diff)
+            running.add(diff)
+            start()
+        }
+        if (changed) {
+            changed = false
+            options.update()
+        }
+    }
+
+    // Give input and paint a turn between batches, combining pages that arrived together.
+    function settled(diff: FileDiffState) {
+        if (!waiting.size || diff == first)
+            return flush()
+        background ??= setTimeout(() => {
+            background = undefined
+            flush()
+        }, 16)
+    }
+
+    function cancel(diff: FileDiffState) {
+        diff.generation++
+        diff.loading = false
+        diff.refreshing = false
+        if (first == diff)
+            first = undefined
+        waiting.get(diff)?.()
+        waiting.delete(diff)
+        if (running.delete(diff))
+            void options.api.cancelInspection(options.repositoryId, options.requestId(diff))
+        prioritize()
+    }
 
     function create(group: string, path: string, input: DiffInput): FileDiffState {
         let view: DiffView = group == "working-staged" ? "staged" : group == "working-unstaged" ? "unstaged" : "combined"
@@ -73,6 +147,8 @@ export function createDiffSession(options: Options) {
      * page stays on screen until the new one arrives, so the column keeps its place; lines chosen in it no longer apply.
      */
     function reread(diff: FileDiffState, input: DiffInput) {
+        if (unread(diff))
+            return Promise.resolve()
         diff.notice = diff.selection?.lineIds.length ? viewChanged : undefined
         diff.selection = undefined
         return load(diff, input, false, "reread")
@@ -83,18 +159,24 @@ export function createDiffSession(options: Options) {
         if (!source || !options.alive())
             return
 
+        cancel(diff)
         let previous = diff.page
-        let generation = ++diff.generation
+        let generation = diff.generation
         let quiet = how != "fresh" && !!previous
-        if (quiet) {
-            // A read this one replaces finishes unheard, so its progress ends here.
-            diff.loading = false
+        if (quiet)
             diff.refreshing = true
-        } else {
+        else {
             diff.loading = true
             diff.error = undefined
-            options.update()
+            changed = true
         }
+
+        await new Promise<void>(start => {
+            waiting.set(diff, start)
+            prioritize()
+        })
+        if (generation != diff.generation || !options.alive())
+            return
 
         try {
             let result = await options.api.readFileDiff(options.repositoryId, options.requestId(diff), {
@@ -146,9 +228,9 @@ export function createDiffSession(options: Options) {
                 diff.loading = false
                 diff.refreshing = false
                 // An unchanged quiet read leaves the screen alone.
-                if (!quiet || diff.page != previous || diff.error)
-                    options.update()
-                options.settled(diff)
+                running.delete(diff)
+                changed ||= !quiet || diff.page != previous || !!diff.error
+                settled(diff)
             }
         }
     }

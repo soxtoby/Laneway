@@ -55,6 +55,7 @@ export function DiffColumn({ view, sourceName, stacked, inspected, eligible, lis
     let listed = files?.inventory?.files.filter(file => !file.ignored && (!filter || matchesFilter(filter, file))) ?? []
     // Its files follow their order and groups in the source list; each diff's path stands in for its folders.
     let ordered = orderedFiles(listed, listView)
+    let first = Math.max(0, ordered.findIndex(entry => entry.file.path == view.focus?.path))
     // A generated file's diff isn't opened until it is asked for, so Find and Go to line pass over it until then.
     let waiting = (path: string) => !inspected?.diffs[diffKey(view.group, path)] && fileKind(path) == "generated"
     let stopAiming = useArrival(scroller, view.focus, ordered.map(entry => entry.file.path), path => !!inspected?.diffs[diffKey(view.group, path)]?.loading)
@@ -166,13 +167,13 @@ export function DiffColumn({ view, sourceName, stacked, inspected, eligible, lis
                                                 file={file}
                                                 id={id}
                                                 diff={diff}
-                                                listSource={diff ? undefined : files?.source}
+                                                listSource={diff?.page ? undefined : files?.source}
                                                 inspection={inspection}
                                                 root={root}
                                                 scripts={scriptsOn(file, scripts)}
                                                 onFold={foldFile}
                                                 lineNavigation={file.path == navigation.linePath ? navigation.lineBar : undefined}
-                                                eager={index < eagerFiles}
+                                                eager={index >= first && index < first + eagerFiles}
                                             />
                                         )}
                                     </Fragment>
@@ -231,7 +232,9 @@ const DiffColumnFile = memo(function DiffColumnFile(props: DiffColumnFileProps &
                     </header>
                 )}
             {lineNavigation && <div className="diff-file-navigation">{lineNavigation}</div>}
-            {!collapsed && (diff
+            {!collapsed && (!near && diff?.loading && !diff.page
+                ? <section className="diff-panel" aria-label={`Diff for ${file.path}`} />
+                : diff
                 ? <ColumnDiffPanel columnId={ownerId} id={id} diff={diff} inspection={inspection} eligible={eligible} lineMenu={{ scripts }} />
                 : (
                     <section className="diff-panel" aria-label={`Diff for ${file.path}`}>

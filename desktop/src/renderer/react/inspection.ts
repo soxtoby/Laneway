@@ -12,7 +12,7 @@ import { type BlameState, type CommitDiffState, createFileHistories, type FileHi
 import { fileKind } from "./file-list-view"
 import type { GitActivity } from "./git-activity"
 import type { IndexPreview } from "./history-feedback"
-import { createDiffSession, type FileDiffState } from "./inspection-diff-session"
+import { createDiffSession, type FileDiffState, unread } from "./inspection-diff-session"
 import { errorMessage, type Notice } from "./notice"
 import { sharedSnapshot } from "./shared-snapshot"
 import { createStore, type RepositoryStore } from "./store"
@@ -378,6 +378,7 @@ interface DiffColumnState {
     subject?: string
     /** The diffs it opened, which close with it; diffs already open under their rows stay open. */
     created: Set<string>
+    initialized?: boolean
     collapsed: Set<string>
     /** Generated files whose diffs were asked for; the others' are left unread. */
     shownGenerated: Set<string>
@@ -406,7 +407,7 @@ interface InspectionOptions {
     activity?: GitActivity
     api: Api
     notify(notice: Notice): () => void
-    /** Puts a list's files in the order its rows show them, the order a diff column reads their diffs in. */
+    /** Puts a list's files in the order its rows show them. */
     displayOrder(files: ChangedFile[]): ChangedFile[]
 }
 
@@ -651,7 +652,14 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
                 alive: () => alive(state),
                 requestId: diff => diffRequestId(state, diff),
                 update: () => publishFor(repositoryId, state),
-                settled: () => {},
+                order: () => {
+                    let column = state.diffColumn
+                    if (!column)
+                        return []
+                    let { files, start } = visibleFiles(column)
+                    return [...files.slice(start), ...files.slice(0, start).reverse()]
+                        .map(file => state.diffs[diffKey(column.group, file.path)]).filter(diff => !!diff)
+                },
             }),
         }
         if (!root)
@@ -713,8 +721,7 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
 
     function closeDiff(state: ColumnState, diff: FileDiffState) {
         let key = diffKey(diff.group, diff.path)
-        diff.generation++
-        void api.cancelInspection(state.repositoryId, diffRequestId(state, diff))
+        state.session.cancel(diff)
         delete state.diffs[key]
         state.diffColumn?.created.delete(key)
     }
@@ -753,11 +760,11 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
                 current.focus = path
                 current.shown = path
                 current.serial++
-                current.collapsed.delete(path)
-                if (opened && fileKind(path) == "generated" && !current.shownGenerated.has(path)) {
+                if (opened && fileKind(path) == "generated")
                     current.shownGenerated.add(path)
+                if (current.collapsed.delete(path) || !state.diffs[diffKey(group, path)])
                     populate(state, current)
-                }
+                state.session.prioritize()
             }
             if (focus)
                 focusAuxiliary(current.id)
@@ -789,28 +796,42 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             focusAuxiliary(column.id)
         else
             revealAuxiliary(column.id)
-        publish()
         // A commit's or a stash's list is named for its object, and may not have been unfolded yet.
         if (!state.files[group]?.inventory && !group.startsWith("working") && group != "comparison" && group != "stash")
             await read(state.repositoryId, state, group, { kind: "commit", objectId: group })
-        if (state.diffColumn == column) {
+        else {
             populate(state, column)
             publishFor(state.repositoryId, state)
         }
     }
 
-    // A diff column shows every file of its list, opening the diffs that aren't open yet.
-    // It starts their reads in the list's order, so the files at its top tend to arrive first; they still run at once
-    // and may finish in any order. Reads started before the list's view changes keep the order they started in.
+    function visibleFiles(column: DiffColumnState) {
+        let { filter } = column.owner
+        let listed = column.owner.files[column.group]?.inventory?.files ?? []
+        let files = displayOrder(listed.filter(file => !file.ignored && (!filter || matchesFilter(filter, file))))
+        return { files, start: Math.max(0, files.findIndex(file => file.path == column.shown)) }
+    }
+
+    // Fold large lists once, leaving the chosen file and the next two open. Folded files still participate in Find.
     // A generated file's diff, rarely worth reading and often long, isn't opened until it is asked for, so nothing
     // reads it: not this, nor reading the column's diffs again.
     function populate(state: ColumnState, column: DiffColumnState) {
         let files = state.files[column.group]
-        if (files?.error)
+        if (files?.error || !files?.inventory)
             return
-        for (let file of displayOrder(files?.inventory?.files ?? [])) {
+        if (!column.initialized) {
+            column.initialized = true
+            let listed = files.inventory.files.filter(file => !file.ignored)
+            if (listed.length > 100) {
+                let { files: visible, start } = visibleFiles(column)
+                column.collapsed = new Set(listed.map(file => file.path))
+                for (let file of visible.slice(start, start + 3))
+                    column.collapsed.delete(file.path)
+            }
+        }
+        for (let file of files.inventory.files) {
             let key = diffKey(column.group, file.path)
-            if (file.ignored)
+            if (file.ignored || state.filter && !matchesFilter(state.filter, file))
                 continue
             if (!state.diffs[key] && fileKind(file.path) == "generated" && !column.shownGenerated.has(file.path))
                 continue
@@ -820,7 +841,7 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
                 state.diffs[key] = diff
                 column.created.add(key)
             }
-            if (!diff.page && !diff.loading)
+            if (!column.collapsed.has(file.path) && unread(diff))
                 void state.session.read(diff, diffInput(state, column.group))
         }
     }
@@ -942,6 +963,7 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             if (diff.group != group && !(group == "working" && diff.group.startsWith("working-")))
                 continue
             if (next.error || !inventory) {
+                state.session.cancel(diff)
                 diff.selection = undefined
                 diff.page = undefined
                 continue
@@ -953,7 +975,7 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             }
             if (!paths.has(diff.path))
                 closeDiff(state, diff)
-            else if (quiet && (!unchanged(diff.path) || diff.error || files.error)) {
+            else if (quiet && !unread(diff) && (!unchanged(diff.path) || diff.error || files.error)) {
                 queueMicrotask(() => {
                     if (state.diffs[diffKey(diff.group, diff.path)] == diff && state.files[group] == next)
                         void state.session.read(diff, diffInput(state, diff.group), false, true)
@@ -1368,6 +1390,8 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
                 else
                     column.collapsed.delete(path)
             }
+            if (!folded)
+                populate(column.owner, column)
             publish()
         },
 
@@ -1385,6 +1409,7 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             if (column?.kind != "diff" || column.shown == path)
                 return
             column.shown = path
+            column.owner.session.prioritize()
             publish()
         },
 
@@ -1539,10 +1564,14 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             if (!state)
                 return
             state.filter = filter
+            if (state.diffColumn)
+                populate(state, state.diffColumn)
             // The diff column keeps its own list's diffs, which it filters as it shows them.
             for (let diff of Object.values(state.diffs)) {
+                if (diff.group == state.diffColumn?.group)
+                    continue
                 let file = state.files[diff.group]?.inventory?.files.find(candidate => candidate.path == diff.path)
-                if (file && diff.group != state.diffColumn?.group && !matchesFilter(filter, file))
+                if (file && !matchesFilter(filter, file))
                     closeDiff(state, diff)
             }
             publish()
@@ -1552,6 +1581,8 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             let state = columnState(columnId)
             if (state?.filter) {
                 state.filter = undefined
+                if (state.diffColumn)
+                    populate(state, state.diffColumn)
                 publish()
             }
         },
@@ -1652,8 +1683,8 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             let found = diffFor(columnId, key)
             if (!found)
                 return
-            Object.assign(found.diff, { generation: found.diff.generation + 1, loading: false, error: "Diff read cancelled." })
-            void api.cancelInspection(found.state.repositoryId, diffRequestId(found.state, found.diff))
+            found.state.session.cancel(found.diff)
+            found.diff.error = "Diff read cancelled."
             publish()
         },
 

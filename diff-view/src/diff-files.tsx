@@ -7,10 +7,10 @@ import { createContext, type RefObject, useCallback, useContext, useEffect, useL
 /** Keys that scroll the list, which hand it back to the user from a glide or a marked file. */
 export let scrollingKeys = ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]
 
-// The files at the top of a column draw their toolbars at once, so opening it draws nothing twice. Others draw a few a
+// The first visible files draw their toolbars at once, so opening a column draws nothing twice. Others draw a few a
 // frame, nearest the view first, so a glide arriving among many folded files doesn't stall.
-export let eagerFiles = 12
-let toolbarsPerFrame = 8
+export let eagerFiles = 3
+let toolbarsPerFrame = 3
 
 interface Nearby {
     /** Calls `near` once `element` comes within the column's height of its view. */
@@ -36,10 +36,9 @@ export function useNearby(scroller: RefObject<HTMLElement | null>) {
             if (!root)
                 return
             let view = root.getBoundingClientRect()
-            let middle = view.top + view.height / 2
             let distance = (element: Element) => {
                 let box = element.getBoundingClientRect()
-                return box.bottom < view.top ? view.top - box.bottom : box.top > view.bottom ? box.top - view.bottom : middle - box.top
+                return box.bottom < view.top ? view.top - box.bottom : box.top - view.bottom
             }
             let nearest = [...queued].map(element => ({ element, distance: distance(element) })).sort((a, b) => a.distance - b.distance)
             for (let { element } of nearest.slice(0, toolbarsPerFrame)) {
@@ -139,11 +138,14 @@ export interface DiffFocus {
  */
 export function useArrival(scroller: RefObject<HTMLElement | null>, focus: DiffFocus | undefined, paths: string[], loading: (path: string) => boolean) {
     let seen = useRef<number>(undefined)
+    let opened = useRef(false)
     let aiming = useRef(false)
     let gliding = useRef<Glide>(undefined)
     useEffect(() => () => gliding.current?.stop(), [])
     useLayoutEffect(() => {
         let element = scroller.current
+        let opening = !opened.current
+        opened.current = true
         if (!focus || !element)
             return
         let arrived = seen.current != focus.serial
@@ -151,8 +153,10 @@ export function useArrival(scroller: RefObject<HTMLElement | null>, focus: DiffF
             seen.current = focus.serial
             aiming.current = true
         }
+        if (!aiming.current)
+            return
         let target = [...element.querySelectorAll<HTMLElement>("[data-diff-path]")].find(candidate => candidate.dataset.diffPath == focus.path)
-        if (!aiming.current || !target)
+        if (!target)
             return
         let toolbar = target.querySelector<HTMLElement>(".diff-toolbar")
         // Under a group's heading the toolbar pins below it, so the file stops there to keep the heading in view.
@@ -160,7 +164,7 @@ export function useArrival(scroller: RefObject<HTMLElement | null>, focus: DiffF
         let distance = () => target.getBoundingClientRect().top - element.getBoundingClientRect().top - pinned
         // A chosen file glides into place, unless motion is reduced or there's no layout to glide through. While it
         // glides, its place is measured again each frame, so it follows the diffs above it as they draw.
-        if (arrived && element.clientHeight > 0 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        if (!opening && arrived && element.clientHeight > 0 && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
             gliding.current ??= glide(element, () => gliding.current = undefined)
             gliding.current.to(distance)
         } else if (!gliding.current) {
@@ -263,6 +267,12 @@ export function useScrollSpy(scroller: RefObject<HTMLElement | null>, focus: Dif
         let element = scroller.current
         if (held.current || !element)
             return
+        if (!element.scrollTop) {
+            let first = element.querySelector<HTMLElement>("[data-diff-path]")?.dataset.diffPath
+            if (first)
+                report(first)
+            return
+        }
         // Grouped, toolbars pin under the group heading, so a file is at the top where arrival leaves it: under that heading.
         let toolbar = element.querySelector<HTMLElement>(".diff-toolbar")
         let top = element.getBoundingClientRect().top + (toolbar ? parseFloat(getComputedStyle(toolbar).top) || 0 : 0)

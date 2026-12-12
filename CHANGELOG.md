@@ -23,6 +23,7 @@
 
 ### Changed
 
+- Diff columns load the chosen file first, then the files below it. With more than 100 files, only the chosen file and the next two start expanded. **Expand all** and **Find** still reach the rest.
 - Stashing many edits takes less time. The form closes as soon as Git confirms the stash, while Working Changes and the Branch Graph refresh.
 - Undoing a stash keeps the other stashes’ dates and authors intact, even in long stash lists.
 - Undo and Redo reuse the list of files changed by staging.
