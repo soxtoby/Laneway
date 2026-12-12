@@ -1,5 +1,6 @@
 import type { BranchGraph, BranchGraphBranchNode, BranchGraphMarker, BranchGraphWorktree, CommitDetails, ComparisonRef, DiffLayout, RecoveryRequest, RepositoryGraphSettings, Workspace, WorkspaceColumn, WorktreeRecovery } from "@laneway/shared"
 import { type Comparison, type ComparisonColumnNode, comparisonNode, findComparisonId, includedWorktreePath, renameComparisonRef } from "./comparison-columns"
+import { type Feedback, type IndexPreview, projectFeedback } from "./history-feedback"
 import type { ColumnInspection, Inspection } from "./inspection"
 import { errorMessage, type Notice } from "./notice"
 import { baseName } from "./repositories"
@@ -32,6 +33,7 @@ export type ColumnNode =
 export type ColumnIdentity = "main" | "worktree" | "branch" | "recovery" | "comparison" | "stash"
 
 export type ColumnView = ColumnNode & {
+    pendingIndex?: IndexPreview
     id: string
     name: string
     description: string
@@ -88,6 +90,7 @@ export interface BranchWorkspace extends RepositoryStore<ColumnsSnapshot> {
      * operation's own files change on disk and its completion refreshes once.
      */
     mutating(busy: boolean): void
+    project(repositoryId: string, change?: Feedback): void
     focus(id: string): void
     /** Opens a column, or expands it if it is collapsed, and brings it into view with focus. */
     open(id: string): void
@@ -213,6 +216,7 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
     let changedWhileReading = false
     let refreshWhileReading = false
     let mutations = 0
+    let projection: { repositoryId: string; change: Feedback } | undefined
 
     function stateFor(repositoryId: string) {
         let state = states.get(repositoryId)
@@ -307,6 +311,8 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
                 },
             }
         if (activeId) {
+            if (projection?.repositoryId == activeId)
+                snapshot = projectFeedback(snapshot, projection.change)
             snapshot = sharedSnapshot(published.get(activeId), snapshot)
             published.set(activeId, snapshot)
         }
@@ -676,6 +682,11 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
             if (quiet)
                 inspection.refreshWorking()
         },
+        project(repositoryId, change) {
+            projection = change ? { repositoryId, change } : undefined
+            publish()
+        },
+
         mutating(busy) {
             mutations += busy ? 1 : -1
             publish()

@@ -286,11 +286,14 @@ describe("React Working Changes", () => {
                     return { ok: false, error: { code: "operation.precondition-failed", message: "Unstage failed." } }
                 await waiting
                 staged = true
-                return performed()
+                return { ok: true, result: { type: "result", command: "local", status: "performed", operationId: "stage-1" } }
             },
-            transitionOperation: async () => {
+            transitionOperation: async (_id, action) => {
+                await new Promise<void>(resolve => release = resolve)
+                if (action == "redo")
+                    return { ok: false, error: { message: "Redo failed" } }
                 staged = false
-                return { ok: true, indexWorktree: "D:\\Source\\inspection" }
+                return { ok: true, operationId: "stage-1", indexWorktree: "D:\\Source\\inspection" }
             },
         })
         await app.act(() => press(button(workingChanges(), "Commit…")))
@@ -308,6 +311,13 @@ describe("React Working Changes", () => {
         expect(workingChanges().textContent).toContain("Unstage failed.")
         expect(reads).toBe(1)
         await app.act(() => press(button(document.body, "Undo last operation")))
+        expect(button(workingChanges(), "Commit all changes (2)").hasAttribute("disabled")).toBe(true)
+        expect(staged).toBe(true)
+        await app.act(release)
+        expect(button(workingChanges(), "Commit all changes (2)").hasAttribute("disabled")).toBe(false)
+        await app.act(() => press(button(document.body, "Redo operation")))
+        expect(rowNames(tree("Staged files"))).toContain("src/file.txt")
+        await app.act(release)
         expect(button(workingChanges(), "Commit all changes (2)").hasAttribute("disabled")).toBe(false)
         expect(reads).toBe(2)
         expect(graphs).toBe(0)

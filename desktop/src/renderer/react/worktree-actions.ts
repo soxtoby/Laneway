@@ -62,10 +62,11 @@ interface WorktreeActionsOptions {
     completed(repositoryId: string, request: WorktreeRequest, context: WorktreeActionContext, branch?: string, createdPath?: string): Promise<void>
     /** Runs after an undo or redo. */
     transitioned(repositoryId: string, indexWorktree?: string): Promise<void>
-    mutating(busy: boolean): void
+    mutating(busy: boolean, keepFeedback?: boolean): void
+    beginTransition(repositoryId: string, action: "undo" | "redo"): (id?: string) => void
 }
 
-export function createWorktreeActions({ api, completed, transitioned, mutating }: WorktreeActionsOptions): WorktreeActions {
+export function createWorktreeActions({ api, completed, transitioned, mutating, beginTransition }: WorktreeActionsOptions): WorktreeActions {
     let store = createStore<WorktreeActionsSnapshot>({ busy: false, preserve: true })
     let state = store.snapshot
     let set = (change: Partial<WorktreeActionsSnapshot>) => store.publish({ ...state(), ...change })
@@ -98,11 +99,11 @@ export function createWorktreeActions({ api, completed, transitioned, mutating }
             await perform(repositoryId, request, undefined, `refs/heads/${branch.name}`)
     }
 
-    async function act(action: () => Promise<void>) {
+    async function act(action: () => Promise<void>, transition = false) {
         if (state().busy)
             return
         set({ busy: true, error: undefined })
-        mutating(true)
+        mutating(true, transition)
         try {
             await action()
         } catch (error) {
@@ -161,16 +162,23 @@ export function createWorktreeActions({ api, completed, transitioned, mutating }
             act(async () => {
                 let name = state().restore?.name ?? ""
                 store.publish({ repositoryId, busy: true, preserve: true })
-                let result = await api.transitionOperation(repositoryId, action, basename)
-                if (!result.ok) {
-                    // A removed worktree whose directory has since been taken comes back under a new name.
-                    if (action == "undo" && /occupied/.test(result.error.message))
-                        set({ restore: { repositoryId, name } })
-                    throw new Error(result.error.message)
+                let finish = beginTransition(repositoryId, action)
+                let id: string | undefined
+                try {
+                    let result = await api.transitionOperation(repositoryId, action, basename)
+                    if (!result.ok) {
+                        // A removed worktree whose directory has since been taken comes back under a new name.
+                        if (action == "undo" && /occupied/.test(result.error.message))
+                            set({ restore: { repositoryId, name } })
+                        throw new Error(result.error.message)
+                    }
+                    set({ restore: undefined })
+                    await transitioned(repositoryId, result.indexWorktree)
+                    id = result.operationId
+                } finally {
+                    finish(id)
                 }
-                set({ restore: undefined })
-                await transitioned(repositoryId, result.indexWorktree)
-            }),
+            }, true),
 
         setRestoreName(name) {
             let restore = state().restore

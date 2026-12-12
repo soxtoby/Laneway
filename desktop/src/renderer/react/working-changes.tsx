@@ -58,9 +58,12 @@ export function WorkingChanges(
     let [expanded, setExpanded] = useState(true)
     let working = inspected?.files.working
     let files = working?.inventory?.files.filter(file => !file.ignored) ?? []
-    let stagingFiles = state.staging.size > 0
+    let stagingFiles = state.staging.size > 0 || !!column.pendingIndex
     if (stagingFiles) {
         files = files.map(file => {
+            let pending = column.pendingIndex?.get(file.path)
+            if (pending)
+                return { ...file, ...pending }
             let staged = state.staging.get(file.path)
             return staged == undefined ? file : { ...file, staged, unstaged: !staged, untracked: false }
         })
@@ -95,7 +98,7 @@ export function WorkingChanges(
 
     // While composing, files move between the staged and unstaged lists to stage or unstage them.
     let staging = (group: "working-staged" | "working-unstaged"): Landing | undefined =>
-        scope && state.composing && !state.busy && !blocked
+        scope && state.composing && !state.busy && !blocked && !column.pendingIndex
             ? {
                 kind: "stage",
                 repositoryId: scope.repositoryId,
@@ -235,14 +238,14 @@ export function WorkingChanges(
                                 <div className="commit-bulk-actions">
                                     <Button
                                         variant="quiet"
-                                        isDisabled={state.busy || blocked || !unstaged.length}
+                                        isDisabled={state.busy || blocked || !!column.pendingIndex || !unstaged.length}
                                         onPress={() => void composer.stage(unstaged, false)}
                                     >
                                         Stage all
                                     </Button>
                                     <Button
                                         variant="quiet"
-                                        isDisabled={state.busy || blocked || !staged.length}
+                                        isDisabled={state.busy || blocked || !!column.pendingIndex || !staged.length}
                                         onPress={() => void composer.stage(staged, true)}
                                     >
                                         Unstage all

@@ -198,7 +198,7 @@ class OperationRuntime {
     ): Promise<LocalResult> {
         let result: LocalResult = { type: "result", command: "local", status: "performed" }
 
-        await this.record(
+        let operation = await this.record(
             preview.affected,
             `local.${request.action}`,
             request.action == "commit" && request.amend ? "amend" : request.action.replaceAll("-", " "),
@@ -216,6 +216,8 @@ class OperationRuntime {
             { crashAfter },
         )
 
+        if (operation.changes?.length)
+            result.operationId = operation.id
         return result
     }
 

@@ -60,10 +60,11 @@ export interface ComposerOptions {
     /** Reads Working Changes again, and the Branch Graph too when the operation changed what it shows. */
     changed(refreshGraph: boolean, stagedToken?: string): Promise<void>
     /** Marks a local operation running or finished, so quiet refreshes wait for it. */
-    mutating(busy: boolean): void
+    mutating(busy: boolean, keepFeedback?: boolean): void
+    staged(repositoryId: string, id: string | undefined, path: string, files: ChangedFile[], unstage: boolean): void
 }
 
-export function createCommitComposer({ api, repositoryId, path, blocked, notify, changed, mutating }: ComposerOptions): CommitComposer {
+export function createCommitComposer({ api, repositoryId, path, blocked, notify, changed, mutating, staged }: ComposerOptions): CommitComposer {
     let store = createStore<ComposerSnapshot>({
         loaded: false,
         composing: false,
@@ -95,7 +96,7 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
     }
 
     // Each gesture keeps its own Undo entry. Read the inventory and prepare the next commit once per burst.
-    let queue: Extract<LocalRequest, { action: "stage" }>[] = []
+    let queue: { files: ChangedFile[]; request: Extract<LocalRequest, { action: "stage" }> }[] = []
     let staging: Promise<void> | undefined
 
     function stage(files: ChangedFile[], unstage: boolean) {
@@ -105,22 +106,24 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
         for (let file of files)
             destinations.set(file.path, !unstage)
         let paths = files.flatMap(file => file.oldPath ? [file.oldPath, file.path] : [file.path])
-        queue.push({ action: "stage", path, files: paths, unstage })
+        queue.push({ files, request: { action: "stage", path, files: paths, unstage } })
         set({ staging: destinations, hook: undefined, error: undefined })
         return staging ??= drainStages()
     }
 
     async function drainStages() {
-        mutating(true)
+        mutating(true, true)
         try {
             do {
                 let token: string | undefined
                 while (queue.length) {
-                    let response = await api.localOperation(repositoryId, queue.shift()!)
+                    let { files, request } = queue.shift()!
+                    let response = await api.localOperation(repositoryId, request)
                     if (!response.ok)
                         throw new Error(response.error.message)
                     if (response.result.status != "performed")
                         throw new Error(response.result.message ?? "Staging failed.")
+                    staged(repositoryId, response.result.operationId, path, files, request.unstage)
                     token = response.result.stagedToken
                 }
                 await changed(false, token)

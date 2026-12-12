@@ -13,6 +13,7 @@ import { orderedFiles } from "./file-list-view"
 import { copyText } from "./file-paths"
 import { createGitSettings, type GitSettings } from "./git-settings"
 import { createHistoricalEdits, type HistoricalEdits } from "./historical-edit"
+import { createHistoryFeedback } from "./history-feedback"
 import { createInspection, type Inspection } from "./inspection"
 import { createLocalBranches, type LocalBranches } from "./local-branches"
 import { errorMessage, type Notice } from "./notice"
@@ -278,19 +279,24 @@ export function createAppController(api: Api): AppController {
         })
     }
 
-    function mutating(busy: boolean) {
-        if (busy)
+    let feedback = createHistoryFeedback(columns)
+    function mutating(busy: boolean, keepFeedback = false) {
+        if (busy) {
             withdrawUndo()
+            if (!keepFeedback)
+                feedback.clear()
+        }
         columns.mutating(busy)
     }
 
     let branches = createLocalBranches({
         api,
         notify,
-        mutating,
+        mutating: busy => mutating(busy, true),
         graph: () => columns.snapshot().graph,
         checkOut: (repositoryId, request) => worktrees.checkOut(repositoryId, request),
         completed: async (repositoryId, request, result) => {
+            feedback.branch(repositoryId, result.operationId, request)
             if (request.action == "branch-rename") {
                 columns.renamed(`refs/heads/${request.name}`, `refs/heads/${request.newName}`)
                 inspection.renamed(`refs/heads/${request.name}`, `refs/heads/${request.newName}`)
@@ -309,6 +315,7 @@ export function createAppController(api: Api): AppController {
 
     let worktrees = createWorktreeActions({
         api,
+        beginTransition: feedback.begin,
         mutating,
         completed: async (repositoryId, request, { columnId, checkoutLabel }, ref, createdPath) => {
             // A remote-tracking branch's column becomes the column of the local branch its checkout made, in its place.
@@ -592,6 +599,7 @@ export function createAppController(api: Api): AppController {
                 blocked,
                 notify,
                 mutating,
+                staged: feedback.staged,
                 changed: async (refreshGraph, stagedToken) => {
                     if (refreshGraph)
                         await Promise.all([inspection.readWorking(columnId, true), columns.refresh(false)])

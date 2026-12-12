@@ -435,7 +435,9 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
                     throw new Error(result.messages.find(message => message.type == "error")?.message ?? result.diagnostics)
 
                 let transition = result.messages.find(message => message.type == "result" && message.command == action)
-                return { ok: true, indexWorktree: transition && "indexWorktree" in transition ? transition.indexWorktree : undefined }
+                if (transition?.type == "result" && (transition.command == "undo" || transition.command == "redo"))
+                    return { ok: true, indexWorktree: transition.indexWorktree, operationId: transition.operation?.id }
+                return { ok: true }
             } catch (error) {
                 return { ok: false, error: { message: error instanceof Error ? error.message : String(error) } }
             }
