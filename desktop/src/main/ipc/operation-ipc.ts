@@ -293,6 +293,7 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
                 }
 
                 let output = request.action == "stage" && request.files?.length && !token || request.action == "commit" || request.action == "commit-info"
+                        || request.action == "stash-create"
                     ? await runDesktopOperation(enginePath, repository.descriptor, request, token).result
                     : await runRepositoryCommand(repository.descriptor, {
                         enginePath,

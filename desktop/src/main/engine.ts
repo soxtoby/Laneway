@@ -96,7 +96,7 @@ export function runRepositoryCommand(repository: RepositoryDescriptor, options: 
 
 let idleSessions = new Map<string, ReturnType<typeof startSession>>()
 
-type DesktopOperation = Extract<LocalRequest, { action: "stage" | "commit-info" | "commit" }> | { action: "undo" | "redo" }
+type DesktopOperation = Extract<LocalRequest, { action: "stage" | "commit-info" | "commit" | "stash-create" }> | { action: "undo" | "redo" }
 
 /** Only idle processes can be reused. Concurrent commands have independent replies. Never retry an ambiguous write. */
 export function runDesktopOperation(enginePath: string, repository: RepositoryDescriptor, request: DesktopOperation, token?: string) {

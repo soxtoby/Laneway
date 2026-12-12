@@ -502,11 +502,14 @@ describe("React Working Changes", () => {
         let scenario = inspectionScenario()
         let stash = { id: "stash-0", kind: "stash" as const, label: "stash@{0}", objectId: "3".repeat(40), tooltip: "On feature/laneway: Parked work" }
         scenario.graph.branches[1]!.markers = [stash]
+        let refreshed = Promise.withResolvers<void>()
         let operations: LocalRequest[] = [], graphReads = 0
         let app = await startReactApp({
             ...scenario.api,
             readBranchGraph: async () => {
                 graphReads++
+                if (operations.at(-1)?.action == "stash-create")
+                    await refreshed.promise
                 return { ok: true, graph: scenario.graph }
             },
             readChanges: async (_id, _requestId, request) => ({
@@ -549,6 +552,9 @@ describe("React Working Changes", () => {
         // Stashes change what the Branch Graph shows, so each one reads it again.
         expect(graphReads).toBe(before + 3)
         expect(document.querySelector("[aria-label='Stash label']") == null).toBe(true)
+        expect(button(workingChanges(), "More commit actions").hasAttribute("disabled")).toBe(false)
+        expect(toast()?.textContent).toContain("Stashed Working Changes.")
+        await app.act(() => refreshed.resolve())
     })
 
     test("a detached worktree lists its proposed branch below Working Changes with an editable name, which its commit creates", async () => {

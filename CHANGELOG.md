@@ -23,8 +23,7 @@
 
 ### Changed
 
-- Stash previews open faster, especially when all edits are already staged.
-- Stashing edits takes less time, especially with many changed files.
+- Stashing many edits takes less time. The form closes as soon as Git confirms the stash, while Working Changes and the Branch Graph refresh.
 - Undoing a stash keeps the other stashes’ dates and authors intact, even in long stash lists.
 - Undo and Redo reuse the list of files changed by staging.
 - Sidebar checks and background refreshes wait for interactive Git actions to finish.

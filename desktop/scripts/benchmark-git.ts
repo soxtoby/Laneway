@@ -83,11 +83,11 @@ try {
         assert.equal(git("show", "HEAD:" + paths[0]), "amended")
         assert.equal(git("rev-parse", "HEAD^"), base)
 
-        let stash = JSON.stringify({ action: "stash-create", path, label: `Round ${i}` })
-        let review = (await measure("Stash review", () => standalone("local-preview", "--request", stash))).messages.at(-1)
+        let stash = { action: "stash-create" as const, path, label: `Round ${i}` }
+        let review = (await measure("Stash review", () => command(stash))).messages.at(-1)
         assert(review?.type == "result" && review.command == "local-preview" && review.preview?.token)
         let token = review.preview.token
-        performed(await measure("Stash", () => standalone("local", "--request", stash, "--expected", token)))
+        performed(await measure("Stash", () => command(stash, token)))
         assert.equal(git("status", "--porcelain"), "")
         assert.equal(git("show", "refs/stash:" + files[2]), `round ${i}`)
 

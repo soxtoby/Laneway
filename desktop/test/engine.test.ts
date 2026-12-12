@@ -94,7 +94,15 @@ describe("Laneway Engine client", () => {
         expect(commit.pid).toBe(first.pid)
         expect((await commit.result).messages[0]).toMatchObject({ status: "performed" })
         expect(await Bun.file(join(path, "file.txt")).text()).toBe("later\n")
-        await commit.closed
+        let request = { action: "stash-create" as const, path, label: "Park remaining edits" }
+        let stashReview = runDesktopOperation(enginePath, descriptor, request)
+        let preview = (await stashReview.result).messages[0]
+        if (preview.type != "result" || preview.command != "local-preview" || !preview.preview)
+            throw new Error(JSON.stringify(preview))
+        let stash = runDesktopOperation(enginePath, descriptor, request, preview.preview.token)
+        expect(stash.pid).toBe(stashReview.pid)
+        expect((await stash.result).messages[0]).toMatchObject({ status: "performed" })
+        await stash.closed
     }, 30000)
 
     test("reuses an opened repository only while Git still reports the same common directory", async () => {

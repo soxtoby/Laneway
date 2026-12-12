@@ -193,7 +193,7 @@ async function operationStream(flags: string[]) {
         let command: "local" | "local-preview" | "undo" | "redo"
         if (action == "undo" || action == "redo")
             command = action
-        else if (action == "commit-info" || action == "commit" || action == "stage" && request.files?.length) {
+        else if (action == "commit-info" || action == "commit" || action == "stash-create" || action == "stage" && request.files?.length) {
             command = action == "stage" || token ? "local" : "local-preview"
             args.push("--request", JSON.stringify(request))
             if (typeof token == "string" && token)
