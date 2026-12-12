@@ -13,6 +13,45 @@ afterEach(async () => {
         await rm(path, { recursive: true, force: true })
     }
 })
+test("reading the commit header, creating a branch and staging a file skip unrelated clean filters", async () => {
+    let path = await fixture()
+    await writeFile(join(path, ".git", "info", "attributes"), "other.txt filter=broken\n")
+    git(path, "config", "filter.broken.clean", "false")
+    git(path, "config", "filter.broken.required", "true")
+    await writeFile(join(path, "other.txt"), "untracked\n")
+    await writeFile(join(path, "a.txt"), "selected\n")
+
+    expect(await preview(path, { action: "commit-info", path, review: false })).toMatchObject({ branch: "main", lastCommit: { title: "initial" } })
+    let branch: LocalRequest = { action: "branch-create", name: "topic", commit: git(path, "rev-parse", "HEAD") }
+    await executeOperationCommand({ command: "local", request: branch, noWait: false }, path)
+    expect(git(path, "rev-parse", "topic")).toBe(branch.commit!)
+    let stage: LocalRequest = { action: "stage", path, files: ["a.txt"], unstage: false }
+    await executeOperationCommand({ command: "local", request: stage, noWait: false }, path)
+    expect(git(path, "show", ":a.txt")).toBe("selected")
+    await transition(path, "undo")
+    expect(git(path, "show", ":a.txt")).toBe("base")
+}, 60_000)
+
+test("undo and redo stage only the chosen path, keeping later edits and unrelated staging", async () => {
+    let path = await fixture()
+    await writeFile(join(path, "a.txt"), "staged\n")
+    await perform(path, { action: "stage", path, files: ["a.txt"], unstage: false })
+    await writeFile(join(path, "a.txt"), "later\n")
+    await writeFile(join(path, "b.txt"), "also staged\n")
+    git(path, "add", "b.txt")
+
+    await transition(path, "undo")
+    expect(git(path, "show", ":a.txt")).toBe("base")
+    expect(git(path, "show", ":b.txt")).toBe("also staged")
+    expect(await readFile(join(path, "a.txt"), "utf8")).toBe("later\n")
+
+    await transition(path, "redo")
+    expect(git(path, "show", ":a.txt")).toBe("staged")
+    expect(git(path, "show", ":b.txt")).toBe("also staged")
+    expect(await readFile(join(path, "a.txt"), "utf8")).toBe("later\n")
+    expect(git(path, "stash", "list")).toBe("")
+}, 60_000)
+
 test("staged snapshots preserve later edits; commits undo and redo exact trees", async () => {
     let path = await fixture()
     await writeFile(join(path, "a.txt"), "staged\n")
@@ -112,11 +151,12 @@ test("virtual branch creation remains independently undoable after a failed comm
 test("first commit includes untracked files and stale preview refuses external edits", async () => {
     let path = await fixture(false)
     let request: LocalRequest = { action: "commit", path, title: "initial", message: "" }
-    let old = await preview(path, request)
+    let old = await preview(path, { action: "commit-info", path, review: true })
     await writeFile(join(path, "a.txt"), "new\n")
 
     await expect(executeOperationCommand({ command: "local", request, token: old.token, noWait: false }, path)).rejects.toThrow("changed")
-    expect((await perform(path, request)).status).toBe("performed")
+    let reviewed = await preview(path, { action: "commit-info", path, review: true })
+    expect(await executeOperationCommand({ command: "local", request, token: reviewed.token, noWait: false }, path)).toMatchObject({ status: "performed" })
     expect(git(path, "show", "HEAD:a.txt")).toBe("new")
 
     await transition(path, "undo")

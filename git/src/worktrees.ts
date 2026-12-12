@@ -5,7 +5,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { readConflictState, withConflictScratch } from "./conflicts"
 import { GitError, type RepositoryGit } from "./index"
 
-export async function previewWorktree(repository: RepositoryGit, request: WorktreeRequest): Promise<WorktreePreview> {
+/** Resolve and validate the operation. An immediate checkout needs neither the dialog's inventory nor its review token. */
+export async function planWorktree(repository: RepositoryGit, request: WorktreeRequest) {
     if ((request.action == "create" || request.action == "switch") && request.branch && !isRemoteRef(request.branch)) {
         let ref = request.branch.startsWith("refs/heads/") ? request.branch : `refs/heads/${request.branch}`
         let state = await readConflictState(repository).catch(() => undefined)
@@ -100,6 +101,11 @@ export async function previewWorktree(repository: RepositoryGit, request: Worktr
     if (destination)
         affected.push(destination)
 
+    return { request, worktrees, destination, tracking, affected, affectedWorktrees }
+}
+
+export async function previewWorktree(repository: RepositoryGit, input: WorktreeRequest): Promise<WorktreePreview> {
+    let { request, worktrees, destination, tracking, affected, affectedWorktrees } = await planWorktree(repository, input)
     let dirty = false, uniqueCommits = false, hasSubmodules = false
     let ignored: string[] = [], ignoredCount = 0
     // Preservation choices made in the dialog must not invalidate the token, so only the fields that

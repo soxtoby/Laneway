@@ -6,6 +6,8 @@ let oid = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)
 export let LocalRequestSchema = z.discriminatedUnion("action", [
     CompositionRequestSchema,
     RewordRequestSchema,
+    /** The commit form needs only HEAD until it opens for review. This request never mutates Git. */
+    z.object({ action: z.literal("commit-info"), path: z.string(), review: z.boolean() }),
     z.object({
         action: z.literal("commit"),
         path: z.string(),
@@ -30,6 +32,27 @@ export let LocalRequestSchema = z.discriminatedUnion("action", [
     z.object({ action: z.literal("stash-move"), objectId: oid, branch: z.string().min(1).nullable() }),
 ])
 export type LocalRequest = z.infer<typeof LocalRequestSchema>
+
+/** These requests already name everything the user chose. The Engine checks and performs them under one lock. */
+export function isImmediateLocal(request: LocalRequest) {
+    switch (request.action) {
+        case "stage":
+            return request.files != undefined
+        case "branch-create":
+            return !request.path && !!request.commit
+        case "branch-delete":
+            return request.confirmed
+        case "branch-rename":
+        case "tag-create":
+        case "move-into-base":
+        case "stash-apply":
+        case "stash-drop":
+        case "stash-move":
+            return true
+        default:
+            return false
+    }
+}
 
 export let LocalPreviewSchema = z.object({
     composition: CompositionPreviewSchema.optional(),

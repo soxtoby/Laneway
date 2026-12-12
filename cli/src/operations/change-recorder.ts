@@ -9,7 +9,7 @@ export type Trees = { index: string; files: string }
  * worktree's index and files need reporting, as the trees they replaced and the trees they left.
  */
 export class ChangeRecorder extends Map<string, string | null> {
-    readonly trees: Extract<Change, { type: "tree" }>[] = []
+    readonly trees: Extract<Change, { type: "tree" | "index" }>[] = []
     /** Registrations removed with their Working Changes retained, by worktree id. */
     readonly removing = new Map<string, Registration>()
 
@@ -22,10 +22,23 @@ export class ChangeRecorder extends Map<string, string | null> {
         if (before.index == after.index && before.files == after.files)
             return
         let existing = this.trees.find(change => change.path == path)
-        if (existing)
+        if (existing?.type == "tree")
             existing.after = after
         else
             this.trees.push({ type: "tree", path, before, after })
+    }
+
+    /** Staging and committing can move the index. Edits on disk, including a hook's edits, belong to the user. */
+    async index<T>(path: string, work: () => Promise<T>): Promise<T> {
+        let read = async () => (await this.repo.command(path, ["write-tree"])).toString().trim()
+        let before = await read()
+        try {
+            return await work()
+        } finally {
+            let after = await read()
+            if (before != after)
+                this.trees.push({ type: "index", path, before, after })
+        }
     }
 
     /** Runs work that may change a worktree's index or files, recording the trees it found and left. */
@@ -43,8 +56,14 @@ export class ChangeRecorder extends Map<string, string | null> {
     }
 }
 
-/** The worktree's index as a tree, and its files including non-ignored untracked ones as another. */
+/** Read alongside write-tree without contending for the index lock. */
+export function workingStatus(repo: RepositoryGit, path: string) {
+    return repo.command(path, ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"])
+}
+
+/** A clean worktree already has its files in the index. Only dirty worktrees need a temporary index. */
 export async function worktreeTrees(repo: RepositoryGit, path: string): Promise<Trees> {
-    let index = (await repo.command(path, ["write-tree"])).toString().trim()
-    return { index, files: await workingFilesTree(repo, path, index) }
+    let [tree, status] = await Promise.all([repo.command(path, ["write-tree"]), workingStatus(repo, path)])
+    let index = tree.toString().trim()
+    return { index, files: status.length ? await workingFilesTree(repo, path, index) : index }
 }

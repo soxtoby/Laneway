@@ -52,6 +52,7 @@ let TreesSchema = z.object({ index: z.string(), files: z.string() })
 export let ChangeSchema = z.discriminatedUnion("type", [
     z.object({ type: z.literal("ref"), ref: z.string(), before: z.string().nullable(), after: z.string().nullable() }),
     z.object({ type: z.literal("head"), path: z.string(), before: z.string(), after: z.string() }),
+    z.object({ type: z.literal("index"), path: z.string(), before: z.string(), after: z.string() }),
     z.object({ type: z.literal("tree"), path: z.string(), before: TreesSchema, after: TreesSchema }),
     z.object({ type: z.literal("stashes"), before: z.array(StashEntrySchema), after: z.array(StashEntrySchema) }),
     z.object({ type: z.literal("config"), key: z.string(), before: z.array(z.string()), after: z.array(z.string()) }),

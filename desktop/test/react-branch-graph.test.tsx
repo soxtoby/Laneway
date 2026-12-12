@@ -509,8 +509,8 @@ async function startBranchCreation(directory: string) {
             }
             return { ok: true }
         },
-        localOperation: async (id, request, token) => {
-            if (!token)
+        localOperation: async (id, request) => {
+            if (request.action == "commit-info")
                 return base.localOperation(id, request)
             localRequests.push(request)
             return { ok: true, result: { type: "result", command: "local", status: "performed" } }

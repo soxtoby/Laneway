@@ -7,7 +7,7 @@ import { basename, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { mutateComposition, prepareComposition } from "./composition/composition"
 import { commitAuthor, rawCommit } from "./composition/composition-commits"
 import { applyStashConflict } from "./conflicts/conflict-operations"
-import { type ChangeRecorder, worktreeTrees } from "./operations/change-recorder"
+import { type ChangeRecorder, workingStatus, worktreeTrees } from "./operations/change-recorder"
 import { readRecordedRefs } from "./operations/repository-snapshot"
 import { captureWorktreeState as captureHookFiles } from "./worktrees/worktree-state"
 
@@ -21,6 +21,7 @@ export async function prepareLocal(
     request: LocalRequest,
     prefix: string,
     expectedToken?: string,
+    immediate = false,
 ): Promise<{ preview: LocalPreview; before: { refs: Record<string, string> } }> {
     if (request.action == "compose" || request.action == "reword")
         return prepareComposition(repository, request, expectedToken)
@@ -42,7 +43,7 @@ export async function prepareLocal(
 
     let branch = current?.branchRef?.replace(/^refs\/heads\//, "")
     let suggestedBranch = branch ?? `${prefix}${basename(path).replace(/[^\w.-]+/g, "-")}`
-    if (!branch) {
+    if (!branch && !immediate) {
         let base = suggestedBranch
         for (let n = 2; await repository.resolveRef(`refs/heads/${suggestedBranch}`); n++)
             suggestedBranch = `${base}-${n}`
@@ -84,22 +85,23 @@ export async function prepareLocal(
     let commitCount = request.action == "move-into-base" ? await movableCommits(repository, request, worktrees) : undefined
 
     let affected = worktrees.filter(item => !item.missing).map(item => item.path)
-    let before = { refs: await readRecordedRefs(repository) }
-    let last = await lastCommit(repository, path)
-    let files = (await repository.command(path, ["status", "--porcelain=v1", "-z", "--untracked-files=all"])).toString().split("\0").filter(Boolean)
-    let stagedResult = await repository.run(path, ["diff", "--cached", "--quiet", "--exit-code"])
-    let refs = await repository.command(path, ["for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes"])
-    // The token covers the refs, every worktree's HEAD, and the content of the worktree the request works in.
-    let token = createHash("sha256")
-        .update(
-            JSON.stringify([before.refs, worktrees.map(w => [w.id, w.path, w.head, w.branchRef ?? null, w.missing]), await worktreeTrees(repository, path)]),
-        )
-        .update(refs).digest("hex")
+    // Only a review crossing process boundaries needs a content token. In particular, staging selected
+    // paths mustn't add unrelated files to a temporary index just to check them again.
+    let reviewing = !immediate && (request.action != "commit-info" || request.review)
+    let fullPreview = !immediate && !expectedToken && request.action != "commit-info"
+    let needsStashes = request.action.startsWith("stash-") || request.action == "branch-rename" || request.action == "branch-delete"
+    let [review, last, status, stagedResult, stashes] = await Promise.all([
+        reviewing ? localReview(repository, path, worktrees) : undefined,
+        fullPreview || request.action == "commit-info" ? lastCommit(repository, path) : undefined,
+        fullPreview || request.action == "stash-create" || request.action == "stash-apply" ? workingStatus(repository, path) : undefined,
+        fullPreview || request.action == "commit" ? repository.run(path, ["diff", "--cached", "--quiet", "--exit-code"]) : undefined,
+        fullPreview || needsStashes ? localStashes(repository) : [],
+    ])
 
     return {
-        before,
+        before: { refs: review?.refs ?? {} },
         preview: {
-            token,
+            token: review?.token ?? "",
             affected,
             uniqueCommits,
             commitCount,
@@ -107,12 +109,23 @@ export async function prepareLocal(
             unborn: !last,
             lastCommit: last,
             suggestedBranch,
-            staged: stagedResult.exitCode == 1,
-            files,
-            stashes: await localStashes(repository),
+            staged: stagedResult?.exitCode == 1,
+            files: status?.toString().split("\0").filter(Boolean) ?? [],
+            stashes,
             worktrees: worktrees.filter(item => !item.missing).map(item => ({ path: item.path, name: item.name, branch: item.branchRef?.slice(11) })),
         },
     }
+}
+
+async function localReview(repository: RepositoryGit, path: string, worktrees: Awaited<ReturnType<typeof readRegisteredWorktrees>>) {
+    let [refs, remotes, trees] = await Promise.all([
+        readRecordedRefs(repository),
+        repository.command(path, ["for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes"]),
+        worktreeTrees(repository, path),
+    ])
+    let heads = worktrees.map(w => [w.id, w.path, w.head, w.branchRef ?? null, w.missing])
+    let token = createHash("sha256").update(JSON.stringify([refs, heads, trees])).update(remotes).digest("hex")
+    return { refs, token }
 }
 
 export async function mutateLocal(
@@ -147,7 +160,7 @@ export async function mutateLocal(
         if (files && !files.length)
             throw new Error("Choose at least one file.")
 
-        await expectedRefs.worktree(path, async () => {
+        await expectedRefs.index(path, async () => {
             if (request.unstage) {
                 if (await head(repository, path))
                     await run(["--literal-pathspecs", "reset", "-q", "HEAD", "--", ...(files ?? ["."])])
@@ -189,6 +202,7 @@ export async function mutateLocal(
                 await repository.command(holder.path, ["update-ref", "--no-deref", "HEAD", old, old])
             await updateRefs([{ ref: oldRef, before: old, after: null }])
             await repository.run(path, ["config", "--local", "--remove-section", `branch.${request.name}`])
+            result.message = `Deleted branch ${request.name}${preview.uniqueCommits ? " and the commits only it held" : ""}.`
         }
 
         for (let stash of preview.stashes) {
@@ -284,7 +298,7 @@ export async function mutateLocal(
     } else if (request.action == "commit") {
         if (!preview.branch)
             throw new Error("Create a branch for this worktree before committing.")
-        return expectedRefs.worktree(path, async (): Promise<LocalResult> => {
+        return expectedRefs.index(path, async (): Promise<LocalResult> => {
             let previous = await head(repository, path)
             if (request.amend && !previous)
                 throw new Error("There is no commit to amend yet.")

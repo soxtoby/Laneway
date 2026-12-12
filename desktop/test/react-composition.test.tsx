@@ -28,8 +28,8 @@ describe("React composition", () => {
                 let files = result.inventory.files.map((file, index) => ({ ...file, staged: staged && index == 0, unstaged: true }))
                 return { ok: true, inventory: { ...result.inventory, version: String(staged), files } }
             },
-            localOperation: async (id, request, token) => {
-                if (!token)
+            localOperation: async (id, request) => {
+                if (request.action == "commit-info")
                     return scenario.api.localOperation(id, request)
                 stages.push(request)
                 staged = request.action == "stage" && !request.unstage

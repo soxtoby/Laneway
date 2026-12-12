@@ -273,8 +273,10 @@ describe("React Working Changes", () => {
                 return { ok: true, inventory: { ...result.inventory, version: String(version), files } }
             },
             localOperation: async (_id, request, token) => {
-                if (!token)
-                    return previewResult({ token: String(version), staged })
+                if (request.action == "commit-info")
+                    return previewResult({ token: request.review ? String(version) : "", staged })
+                if (request.action == "commit" && token != String(version))
+                    throw new Error("Stale commit preview")
                 mutations.push(request)
                 if (request.action == "stage")
                     staged = !request.unstage
@@ -434,9 +436,9 @@ describe("React Working Changes", () => {
                     parents: [],
                 },
             }),
-            localOperation: async (_id, request, token) => {
-                if (!token)
-                    return previewResult({})
+            localOperation: async (_id, request) => {
+                if (request.action == "commit-info")
+                    return previewResult({ token: request.review ? "reviewed" : "" })
                 operations.push(request)
                 return performed()
             },

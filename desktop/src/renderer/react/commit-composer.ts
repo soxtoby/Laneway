@@ -1,11 +1,11 @@
-import type { ChangedFile, CommitDraft, LocalPreview, LocalRequest, LocalResult } from "@laneway/shared"
+import { type ChangedFile, type CommitDraft, isImmediateLocal, type LocalPreview, type LocalRequest, type LocalResult } from "@laneway/shared"
 import { errorMessage, type Notice } from "./notice"
 import { createStore, type Store } from "./store"
 
 type Api = Window["laneway"]
 
 export interface ComposerSnapshot {
-    /** The saved draft and the first preview have arrived; Commit… waits for them. */
+    /** The saved draft and HEAD have arrived. Commit… waits for them. */
     loaded: boolean
     /** The commit form shows. */
     composing: boolean
@@ -71,7 +71,7 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
     })
     let state = store.snapshot
     let set = (change: Partial<ComposerSnapshot>) => store.publish({ ...state(), ...change })
-    // A preview refresh in flight; operations wait for it so they always send the newest token.
+    // Reviewed operations wait for the newest preview. Staging acts directly on the chosen paths.
     let refreshing: Promise<void> | undefined
     let previewGeneration = 0
 
@@ -99,44 +99,46 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
     }
 
     async function run(request: LocalRequest) {
-        await refreshing
-        let response = await api.localOperation(repositoryId, request, state().preview?.token)
+        let immediate = isImmediateLocal(request)
+        if (!immediate)
+            await refreshing
+        let token = immediate ? undefined : state().preview?.token
+        if (!immediate && !token)
+            throw new Error(state().error ?? "Refresh Working Changes and try again.")
+        let response = await api.localOperation(repositoryId, request, token)
         if (!response.ok) {
             // A rejected token means Working Changes moved on; show the current files for another attempt.
             await changed(false)
             refreshInBackground()
             throw new Error(response.error.message)
         }
-        // Only stashes and performed commits change what the Branch Graph shows; staging just moves files.
-        await changed(request.action.startsWith("stash") || request.action == "commit" && response.result.status == "performed")
-        refreshInBackground()
-        if (response.result.status == "failed") {
-            await changed(true)
+        let { status } = response.result
+        // The next commit needs a fresh token only while the form stays open.
+        refreshInBackground(status != "performed" || state().composing && request.action != "commit")
+        await changed(status == "failed" || request.action.startsWith("stash") || request.action == "commit" && status == "performed")
+        if (status == "failed")
             throw new Error(response.result.message)
-        }
         return response.result
     }
 
     // Previews take a second of Git work, so they never block the form; the engine checks the token
     // when it runs an operation, and a stale one is refreshed and reported.
-    function refreshInBackground() {
-        refreshing = refreshPreview()
-            .catch(error => set({ error: errorMessage(error) }))
-            .finally(() => refreshing = undefined)
+    function refreshInBackground(review = true) {
+        refreshing = refreshPreview(review).catch(error => set({ error: errorMessage(error) }))
     }
 
-    async function refreshPreview() {
+    async function refreshPreview(review: boolean) {
         if (blocked)
             return
         // Overlapping refreshes may finish out of order; only the newest result may become the preview.
         let generation = ++previewGeneration
-        let result = await api.localOperation(repositoryId, { action: "stage", path, unstage: false })
+        let result = await api.localOperation(repositoryId, { action: "commit-info", path, review })
+        if (generation != previewGeneration)
+            return
         if (!result.ok && result.error.code == "operation.recovery-blocked")
             return
         if (!result.ok)
             throw new Error(result.error.message)
-        if (generation != previewGeneration)
-            return
         let preview = result.result.preview
         let draft = state().draft
         set({ preview, draft: draft.branch ? draft : { ...draft, branch: preview?.suggestedBranch ?? "" } })
@@ -171,7 +173,7 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
         async start() {
             try {
                 set({ draft: await api.readCommitDraft(repositoryId, path) })
-                await refreshPreview()
+                await refreshPreview(false)
                 set({ loaded: true })
             } catch (error) {
                 set({ error: errorMessage(error) })
@@ -222,7 +224,10 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
 
         dismissHook: () => set({ hook: undefined }),
 
-        openStash: () => set({ stashing: true }),
+        openStash() {
+            set({ stashing: true })
+            refreshInBackground()
+        },
 
         cancelStash: () => set({ stashing: false }),
 

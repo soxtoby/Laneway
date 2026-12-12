@@ -219,6 +219,7 @@ function Header({ onOpenLens, graph, tabs, actions, update, appearance, busy, on
     let appearanceLabel = appearance == "dark" ? "Switch to light appearance" : "Switch to dark appearance"
     return (
         <header className="header drag-region">
+            {actions?.busy && <div className="columns-progress operation-progress" role="progressbar" aria-label="Git operation in progress" />}
             <span className="brand">
                 <BrandMark />
                 Laneway

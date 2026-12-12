@@ -23,6 +23,7 @@ export function changeObjects(changes: Change[]) {
     for (let change of changes) {
         switch (change.type) {
             case "ref":
+            case "index":
                 objects.push(change.before, change.after)
                 break
             case "head":
@@ -49,6 +50,7 @@ export function relocateChanges(changes: Change[], from: string, to: string): Ch
         switch (change.type) {
             case "head":
             case "tree":
+            case "index":
                 return { ...change, path: moved(change.path) }
             case "worktree":
                 return {
@@ -90,6 +92,8 @@ export async function applyChanges(repo: RepositoryGit, changes: Change[], recor
 
     for (let change of ofType(changes, "head"))
         await applyHead(repo, change)
+    for (let change of ofType(changes, "index"))
+        await applyIndex(repo, change, recorder)
     for (let change of ofType(changes, "tree"))
         await applyTree(repo, change, recorder, context.action)
     for (let change of ofType(changes, "stashes"))
@@ -155,12 +159,30 @@ async function applyHead(repo: RepositoryGit, change: Extract<Change, { type: "h
         await repo.command(worktree.path, ["update-ref", "--no-deref", "HEAD", change.after])
 }
 
+/** Reset just the paths this operation staged or unstaged. Later staging elsewhere and all files on disk stay put. */
+async function applyIndex(repo: RepositoryGit, change: Extract<Change, { type: "index" }>, recorder: ChangeRecorder) {
+    let worktree = (await readRegisteredWorktrees(repo)).find(w => !w.missing && normalize(w.path) == normalize(change.path))
+    if (!worktree)
+        return
+    let path = worktree.path
+    let paths = await repo.command(path, ["diff-tree", "-r", "--no-renames", "--name-only", "-z", change.before, change.after])
+    if (paths.length) {
+        await recorder.index(
+            path,
+            () => repo.command(path, ["--literal-pathspecs", "reset", "-q", change.after, "--pathspec-from-file=-", "--pathspec-file-nul"], paths),
+        )
+    }
+}
+
 /**
  * Moves a worktree's index and files to the trees the change leaves. Working Changes made since the trees it starts
  * from are stashed first and reapplied over the result under the Working Changes contract, so edits on other paths
  * stay in place and colliding ones become a Working Changes Conflict.
  */
 async function applyTree(repo: RepositoryGit, change: Extract<Change, { type: "tree" }>, recorder: ChangeRecorder, action: string) {
+    // Older staging entries recorded the same files on both sides.
+    if (change.before.files == change.after.files)
+        return applyIndex(repo, { type: "index", path: change.path, before: change.before.index, after: change.after.index }, recorder)
     let worktree = (await readRegisteredWorktrees(repo)).find(w => !w.missing && normalize(w.path) == normalize(change.path))
     if (!worktree || !await pathExists(worktree.path))
         return

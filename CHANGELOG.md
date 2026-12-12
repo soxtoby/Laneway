@@ -23,6 +23,7 @@
 
 ### Changed
 
+- Staging, commits, checkouts, and branch, tag and stash actions run faster. A progress bar under the toolbar shows when Git is busy. Undoing staging leaves later edits and unrelated staged files alone.
 - Find and Go to line float over the diff without moving its contents. Find keeps its input width as you step through matches; Go to line stays at the top of its file's diff. Find searches rendered Markdown without switching to source, including text across formatting and in folded blocks.
 - **Create branch** checks the new branch out in the Main Worktree. Choose another worktree, a new worktree, or **Don't check out** from **Check out in**. One Undo removes the branch and returns the worktree to where it was. `lane worktree switch --new-branch` and `lane worktree create --new-branch` do the same from the command line.
 - Comparisons, File History, merge parent choices, and change reviews identify commits by subject. Copy commit hash is still available from commit menus.

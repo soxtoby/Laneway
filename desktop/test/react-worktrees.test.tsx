@@ -337,6 +337,30 @@ describe("React worktree actions", () => {
         expect(executed.at(-1)).toEqual({ action: "remove", path: "D:\\Source\\inspection", preserve: true })
     })
 
+    test("progress stays visible until the operation's graph refresh finishes", async () => {
+        let scenario = inspectionScenario()
+        let release!: () => void
+        let waiting = new Promise<void>(resolve => release = resolve)
+        let refreshing = false
+        let app = await startReactApp({
+            ...scenario.api,
+            transitionOperation: async () => {
+                refreshing = true
+                return { ok: true }
+            },
+            readBranchGraph: async (...args) => {
+                if (refreshing)
+                    await waiting
+                return scenario.api.readBranchGraph(...args)
+            },
+        })
+        let progress = () => document.querySelector('[role=progressbar][aria-label="Git operation in progress"]')
+        await app.act(() => press(button(document.body, "Undo last operation")))
+        expect(progress() != null).toBe(true)
+        await app.act(release)
+        expect(progress() == null).toBe(true)
+    })
+
     test("undo and redo run from the header and the keyboard, and an undo into a taken directory asks for another name", async () => {
         let scenario = inspectionScenario()
         let transitions: [string, string | undefined][] = []
@@ -398,8 +422,8 @@ describe("React worktree actions", () => {
                 sources.push(args[2].source)
                 return scenario.api.readChanges(...args)
             },
-            localOperation: async (id, request, token) => {
-                if (!token)
+            localOperation: async (id, request) => {
+                if (request.action == "commit-info")
                     return scenario.api.localOperation(id, request)
                 requests.push(request)
                 // Dropping a stash takes it from the Branch Graph.
@@ -454,8 +478,8 @@ describe("React worktree actions", () => {
         let requests: LocalRequest[] = []
         let app = await startReactApp({
             ...scenario.api,
-            localOperation: async (id, request, token) => {
-                if (!token)
+            localOperation: async (id, request) => {
+                if (request.action == "commit-info")
                     return scenario.api.localOperation(id, request)
                 requests.push(request)
                 return { ok: true, result: { type: "result", command: "local", status: "performed" } }
@@ -487,8 +511,8 @@ describe("React worktree actions", () => {
         let requests: LocalRequest[] = []
         let app = await startReactApp({
             ...scenario.api,
-            localOperation: async (id, request, token) => {
-                if (!token)
+            localOperation: async (id, request) => {
+                if (request.action == "commit-info")
                     return scenario.api.localOperation(id, request)
                 requests.push(request)
                 other.markers = []

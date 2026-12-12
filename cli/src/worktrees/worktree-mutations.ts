@@ -2,10 +2,16 @@ import { branchSlug, hasUniqueCommits, normalize, populatedSubmodules, type Repo
 import { type RegisteredWorktree, trackingBranchName, type WorktreePreview } from "@laneway/shared"
 import { mkdir } from "node:fs/promises"
 import { dirname } from "node:path"
-import type { ChangeRecorder } from "../operations/change-recorder"
+import { type ChangeRecorder, workingStatus } from "../operations/change-recorder"
 import { recoveryBackupPath, removeLinkedWorktree } from "./worktree-directory"
 
-export async function mutateWorktree(repository: RepositoryGit, preview: WorktreePreview, operationId: string, branchPrefix: string, changes: ChangeRecorder) {
+export async function mutateWorktree(
+    repository: RepositoryGit,
+    preview: Pick<WorktreePreview, "request" | "worktrees" | "destination" | "tracking">,
+    operationId: string,
+    branchPrefix: string,
+    changes: ChangeRecorder,
+) {
     let changedRefs = new Set<string>()
     let { request, worktrees, destination, tracking } = preview
     let main = repository.descriptor.mainWorktree
@@ -74,7 +80,7 @@ export async function mutateWorktree(repository: RepositoryGit, preview: Worktre
 export async function preserveBeforeSwitch(repository: RepositoryGit, worktree: RegisteredWorktree, branchPrefix: string, changedRefs: Set<string>) {
     let branch = worktree.branchRef?.replace(/^refs\/heads\//, "")
     let paths = [...await populatedSubmodules(repository, worktree.path)].reverse()
-    let dirty = (await repository.command(worktree.path, ["status", "--porcelain", "--untracked-files=all"])).length > 0
+    let dirty = (await workingStatus(repository, worktree.path)).length > 0
 
     if (!branch && (dirty || await hasUniqueCommits(repository, worktree))) {
         branch = await protectBranch(repository, worktree, branchPrefix, changedRefs)
@@ -82,7 +88,7 @@ export async function preserveBeforeSwitch(repository: RepositoryGit, worktree: 
     }
 
     for (let path of [...paths, worktree.path]) {
-        let status = await repository.command(path, ["status", "--porcelain", "--untracked-files=all"])
+        let status = await workingStatus(repository, path)
         if (status.length) {
             await repository.command(path, ["stash", "push", "--include-untracked", "-m", `Laneway: ${branch ?? worktree.name}`])
             if (path == worktree.path)

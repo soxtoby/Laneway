@@ -1,4 +1,5 @@
 import { isText, normalize, previewWorktree, readRegisteredWorktrees } from "@laneway/git"
+import { isImmediateLocal } from "@laneway/shared"
 import { CommitDraftSchema, type ConflictActionResult, ConflictRequestSchema, DiscardRequestSchema, type DiscardResult, type DiscardUndoResult, type FetchActionResult, FetchRequestSchema, type FetchResult, type GitLockfileRemovalResult, type HistoricalEditActionResult, HistoricalEditRequestSchema, type LocalActionResult, LocalRequestSchema, type PublishActionResult, type PublishProgress, type PublishRequest, PublishRequestSchema, type PullActionResult, type PullProgress, PullRequestSchema, type RecoveryActionResult, RecoveryRequestSchema, type WorktreeActionResult, type WorktreePreviewResult, WorktreeRequestSchema } from "@laneway/shared"
 import { ipcMain, type WebContents } from "electron"
 import { mkdtemp, rm, rmdir, writeFile } from "node:fs/promises"
@@ -298,7 +299,11 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
                     enginePath,
                     cwd: repository.descriptor.mainWorktree,
                     args: [
-                        token ? "local" : request.action == "compose" || request.action == "reword" ? "local-transfer" : "local-preview",
+                        token || isImmediateLocal(request)
+                            ? "local"
+                            : request.action == "compose" || request.action == "reword"
+                            ? "local-transfer"
+                            : "local-preview",
                         ...requestArgs,
                         ...(token ? ["--expected", token] : []),
                         "--git-path",

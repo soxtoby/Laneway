@@ -1,9 +1,9 @@
 import { connectRepository, GitError, type RepositoryGit } from "@laneway/git"
-import { pathExists, previewWorktree, readHistoricalEdits, readHistoricalEditSessions, worktreeBasename } from "@laneway/git"
+import { pathExists, planWorktree, previewWorktree, readHistoricalEdits, readHistoricalEditSessions, worktreeBasename } from "@laneway/git"
 import { normalize, readRegisteredWorktrees } from "@laneway/git"
 import { type OperationAvailability, type OperationAvailabilityReason, type OperationHistoryEntry, type OperationHistoryResult, type OperationSummary, type OperationTransitionResult, type RecoveredExecution, type RecoveryResult, type TestMutationResult } from "@laneway/shared"
 import { trackingBranchName, type WorktreeRequest, type WorktreeResult } from "@laneway/shared"
-import type { LocalRequest, LocalResult } from "@laneway/shared"
+import { isImmediateLocal, type LocalRequest, type LocalResult } from "@laneway/shared"
 import type { ConflictRequest, ConflictResult } from "@laneway/shared"
 import type { BranchGraphReadOptions, FetchRequest, FetchResult, PublishRequest, PublishResult, PullRequest, PullResult } from "@laneway/shared"
 import type { RecoveryRequest, RecoveryStatusResult, WorktreeRecovery } from "@laneway/shared"
@@ -166,8 +166,11 @@ class OperationRuntime {
     }
 
     async applyLocal(request: LocalRequest, token?: string, crashAfter?: JournalPhase, prefix = "worktree/"): Promise<LocalResult> {
-        let { preview } = await prepareLocal(this.repository, request, prefix, token)
-        if (!token || token != preview.token)
+        if (request.action == "commit-info")
+            throw new OperationRuntimeError("operation.precondition-failed", "Commit information is read-only.")
+        let immediate = token == undefined && isImmediateLocal(request)
+        let { preview } = await prepareLocal(this.repository, request, prefix, token, immediate)
+        if (!immediate && (!token || token != preview.token))
             throw new OperationRuntimeError("operation.precondition-failed", "Repository content changed. Refresh and review the operation again.")
         return this.applyPreparedLocal(request, preview, crashAfter)
     }
@@ -243,7 +246,9 @@ class OperationRuntime {
 
     async applyWorktree(request: WorktreeRequest, token?: string, crashAfter?: JournalPhase, branchPrefix = "worktree/"): Promise<WorktreeResult> {
         await this.repository.command(this.repository.descriptor.mainWorktree, ["check-ref-format", "--branch", `${branchPrefix}worktree`])
-        let preview = await previewWorktree(this.repository, request)
+        let preview = !token && (request.action == "switch" || request.action == "create")
+            ? await planWorktree(this.repository, request)
+            : await previewWorktree(this.repository, request)
         request = preview.request
         if (request.action == "switch" || request.action == "remove") {
             let path = request.path
@@ -252,7 +257,7 @@ class OperationRuntime {
             if (editing && (await readHistoricalEditSessions(this.repository)).some(stored => stored.session.worktreeId == editing.id))
                 throw new OperationRuntimeError("operation.precondition-failed", "Return from the Historical Edit in this worktree first.")
         }
-        if (token && token != preview.token)
+        if (token && (!("token" in preview) || token != preview.token))
             throw new OperationRuntimeError("operation.precondition-failed", "Worktree state changed after preview. Review it again.")
         let tracking = preview.tracking
         if ((request.action == "create" || request.action == "switch") && tracking?.taken && !request.local) {

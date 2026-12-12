@@ -290,7 +290,7 @@ export function createAppController(api: Api): AppController {
         mutating,
         graph: () => columns.snapshot().graph,
         checkOut: (repositoryId, request) => worktrees.checkOut(repositoryId, request),
-        completed: async (repositoryId, request, preview, result) => {
+        completed: async (repositoryId, request, result) => {
             if (request.action == "branch-rename") {
                 columns.renamed(`refs/heads/${request.name}`, `refs/heads/${request.newName}`)
                 inspection.renamed(`refs/heads/${request.name}`, `refs/heads/${request.newName}`)
@@ -298,10 +298,8 @@ export function createAppController(api: Api): AppController {
             await columns.refresh(false)
             if (request.action == "branch-create")
                 columns.open(`branch:refs/heads/${request.name}`)
-            if (request.action == "branch-delete") {
-                let commits = preview.uniqueCommits ? " and the commits only it held" : ""
-                offerUndo(repositoryId, "branch.deleted", `Deleted branch ${request.name}${commits}.`)
-            }
+            if (request.action == "branch-delete")
+                offerUndo(repositoryId, "branch.deleted", result.message ?? `Deleted branch ${request.name}.`)
             if (request.action == "move-into-base")
                 offerUndo(repositoryId, "branch.moved-into-base", result.message ?? "Moved the commits.")
             if (request.action == "tag-create")
@@ -595,9 +593,7 @@ export function createAppController(api: Api): AppController {
                 notify,
                 mutating,
                 changed: async refreshGraph => {
-                    await inspection.readWorking(columnId, true)
-                    if (refreshGraph)
-                        await columns.refresh(false)
+                    await Promise.all([inspection.readWorking(columnId, true), refreshGraph && columns.refresh(false)])
                 },
             }),
 

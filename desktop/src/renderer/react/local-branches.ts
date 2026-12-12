@@ -1,4 +1,4 @@
-import type { BranchGraph, BranchGraphBranchNode, LocalPreview, LocalRequest, LocalResult } from "@laneway/shared"
+import type { BranchGraph, BranchGraphBranchNode, LocalRequest, LocalResult } from "@laneway/shared"
 import { errorMessage, type Notice } from "./notice"
 import { createStore, type Store } from "./store"
 import type { CheckoutRequest } from "./worktree-actions"
@@ -56,8 +56,8 @@ export interface LocalBranches extends Store<LocalBranchesSnapshot> {
 
 interface LocalBranchesOptions {
     api: Api
-    /** Runs after an operation succeeds and before the dialog closes, with the review it ran from. */
-    completed(repositoryId: string, request: LocalRequest, preview: LocalPreview, result: LocalResult): Promise<void>
+    /** Runs after an operation succeeds and before the dialog closes. */
+    completed(repositoryId: string, request: LocalRequest, result: LocalResult): Promise<void>
     /** Creates a branch and checks it out as one operation; throws its failure for the dialog to show. */
     checkOut(repositoryId: string, request: CheckoutRequest): Promise<void>
     mutating(busy: boolean): void
@@ -76,20 +76,13 @@ export function createLocalBranches({ api, completed, checkOut, mutating, notify
             store.publish({ repositoryId, dialog, busy: false })
     }
 
-    async function inspect(repositoryId: string, request: LocalRequest) {
+    async function run(repositoryId: string, request: LocalRequest) {
         let response = await api.localOperation(repositoryId, request)
         if (!response.ok)
             throw new Error(response.error.message)
-        return response.result.preview!
-    }
-
-    async function run(repositoryId: string, request: LocalRequest, preview: LocalPreview) {
-        let response = await api.localOperation(repositoryId, request, preview.token)
-        if (!response.ok)
-            throw new Error(response.error.message)
-        if (response.result.status == "failed")
+        if (response.result.status != "performed")
             throw new Error(response.result.message)
-        await completed(repositoryId, request, preview, response.result)
+        await completed(repositoryId, request, response.result)
     }
 
     // Deleting a branch and moving it into its base go without asking: Undo in their notice takes them back.
@@ -99,7 +92,7 @@ export function createLocalBranches({ api, completed, checkOut, mutating, notify
         set({ busy: true })
         mutating(true)
         try {
-            await run(repositoryId, value, await inspect(repositoryId, value))
+            await run(repositoryId, value)
         } catch (error) {
             notify({ code: failure, message: errorMessage(error) })
         } finally {
@@ -181,7 +174,7 @@ export function createLocalBranches({ api, completed, checkOut, mutating, notify
                 if (checkout)
                     await checkOut(repositoryId, checkout)
                 else
-                    await run(repositoryId, value, await inspect(repositoryId, value))
+                    await run(repositoryId, value)
                 store.publish({ busy: false })
             } catch (error) {
                 set({ error: errorMessage(error) })
@@ -200,7 +193,7 @@ export function createLocalBranches({ api, completed, checkOut, mutating, notify
         async perform(repositoryId, value) {
             mutating(true)
             try {
-                await run(repositoryId, value, await inspect(repositoryId, value))
+                await run(repositoryId, value)
             } finally {
                 mutating(false)
             }

@@ -250,8 +250,8 @@ describe("React Commit Trail", () => {
         let requests: LocalRequest[] = []
         let app = await startReactApp({
             ...scenario.api,
-            localOperation: async (id, request, token) => {
-                if (!token)
+            localOperation: async (id, request) => {
+                if (request.action == "commit-info")
                     return scenario.api.localOperation(id, request)
                 requests.push(request)
                 return { ok: true, result: { type: "result", command: "local", status: "performed", message: "Created tag v1 here and on origin." } }
@@ -373,8 +373,8 @@ describe("React Commit Trail", () => {
         let requests: LocalRequest[] = []
         let app = await startReactApp({
             ...scenario.api,
-            localOperation: async (id, request, token) => {
-                if (!token)
+            localOperation: async (id, request) => {
+                if (request.action == "commit-info")
                     return scenario.api.localOperation(id, request)
                 requests.push(request)
                 if (request.action != "branch-rename")
@@ -430,10 +430,12 @@ describe("React Commit Trail", () => {
             ...scenario.api,
             localOperation: async (id, request, token) => {
                 calls.push({ request, token })
-                if (token)
-                    return performed()
-                let preview = (await scenario.api.localOperation(id, request)) as Extract<LocalActionResult, { ok: true }>
-                return { ok: true, result: { ...preview.result, preview: { ...preview.result.preview!, token: "reviewed", uniqueCommits: true } } }
+                if (request.action != "branch-delete")
+                    return scenario.api.localOperation(id, request)
+                return {
+                    ok: true,
+                    result: { type: "result", command: "local", status: "performed", message: "Deleted branch feature/laneway and the commits only it held." },
+                }
             },
             transitionOperation: async (_id, action) => {
                 transitions.push(action)
@@ -445,10 +447,7 @@ describe("React Commit Trail", () => {
         await app.act(() => key(column, "Delete"))
 
         let deletion: LocalRequest = { action: "branch-delete", name: "feature/laneway", confirmed: true }
-        expect(calls.filter(call => call.request.action == "branch-delete")).toEqual([{ request: deletion, token: undefined }, {
-            request: deletion,
-            token: "reviewed",
-        }])
+        expect(calls.filter(call => call.request.action == "branch-delete")).toEqual([{ request: deletion, token: undefined }])
         expect(document.querySelector("[role=dialog]") == null).toBe(true)
         expect(toast()?.textContent).toContain("Deleted branch feature/laneway and the commits only it held.")
         await app.act(() => press(button(toast()!, "Undo")))
@@ -464,7 +463,7 @@ describe("React Commit Trail", () => {
             ...scenario.api,
             localOperation: async (id, request, token) => {
                 calls.push({ request, token })
-                return token
+                return request.action == "move-into-base"
                     ? { ok: true, result: { type: "result", command: "local", status: "performed", message: "Moved 1 commit into main." } }
                     : scenario.api.localOperation(id, request)
             },
@@ -478,10 +477,7 @@ describe("React Commit Trail", () => {
         await app.act(() => press(menuItem("Move 1 commit into main")))
 
         let move: LocalRequest = { action: "move-into-base", branch: branch!.preferredRef, tip: branch!.tip, base: main!.preferredRef, baseTip: main!.tip }
-        expect(calls.filter(call => call.request.action == "move-into-base")).toEqual([{ request: move, token: undefined }, {
-            request: move,
-            token: "fixture",
-        }])
+        expect(calls.filter(call => call.request.action == "move-into-base")).toEqual([{ request: move, token: undefined }])
         expect(toast()?.textContent).toContain("Moved 1 commit into main.")
         await app.act(() => press(button(toast()!, "Undo")))
         expect(transitions).toEqual(["undo"])
@@ -505,7 +501,7 @@ describe("React Commit Trail", () => {
         let scenario = inspectionScenario()
         let app = await startReactApp({
             ...scenario.api,
-            localOperation: async (id, request, token) => token ? performed() : scenario.api.localOperation(id, request),
+            localOperation: async (id, request) => request.action == "branch-delete" ? performed() : scenario.api.localOperation(id, request),
         })
         let column = document.querySelector<HTMLElement>("[data-column-id='branch:refs/heads/feature/laneway']")!
         await app.act(() => key(column, "Delete"))
