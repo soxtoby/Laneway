@@ -1,11 +1,12 @@
 import { z } from "zod"
-import { CompositionPreviewSchema, CompositionRequestSchema, RewordRequestSchema } from "./composition"
+import { CommitActionRequestSchema, CompositionPreviewSchema, CompositionRequestSchema, isCommitAction, RewordRequestSchema, type RewriteRequest } from "./composition"
 
 let oid = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/)
 
 export let LocalRequestSchema = z.discriminatedUnion("action", [
     CompositionRequestSchema,
     RewordRequestSchema,
+    CommitActionRequestSchema,
     /** The commit form needs only HEAD until it opens for review. This request never mutates Git. */
     z.object({ action: z.literal("commit-info"), path: z.string(), review: z.boolean() }),
     z.object({
@@ -32,6 +33,10 @@ export let LocalRequestSchema = z.discriminatedUnion("action", [
     z.object({ action: z.literal("stash-move"), objectId: oid, branch: z.string().min(1).nullable() }),
 ])
 export type LocalRequest = z.infer<typeof LocalRequestSchema>
+
+export function isRewriteRequest(request: LocalRequest): request is RewriteRequest {
+    return request.action == "compose" || request.action == "reword" || isCommitAction(request.action)
+}
 
 /** These requests already name everything the user chose. The Engine checks and performs them under one lock. */
 export function isImmediateLocal(request: LocalRequest) {

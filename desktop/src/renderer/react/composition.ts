@@ -1,5 +1,5 @@
 import { draggable, dropTargetForElements, monitorForElements } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter"
-import type { CompositionRequest, CompositionSource, CompositionTarget, LocalPreview, LocalResult } from "@laneway/shared"
+import type { CommitActionRequest, CompositionRequest, CompositionSource, CompositionTarget, LocalPreview, LocalResult } from "@laneway/shared"
 import { errorMessage, type Notice } from "./notice"
 import { createStore, type Store } from "./store"
 
@@ -40,7 +40,7 @@ export interface CompositionSnapshot {
     active?: TransferSelection
     mode: "move" | "copy"
     /** A transfer landed on its destination and under review there, by the destination's key. */
-    pending?: { key: string; selection: TransferSelection; request: CompositionRequest; preview?: LocalPreview }
+    pending?: { key: string; repositoryId: string; label: string; request: CompositionRequest | CommitActionRequest; preview?: LocalPreview }
     busy: boolean
     /** Progress or a failure, shown in the review at the destination. */
     notice?: string
@@ -60,6 +60,7 @@ export interface Composition extends Store<CompositionSnapshot> {
     key(repositoryId: string, target: CompositionTarget): string
     accepts(selection: TransferSelection | undefined, landing: Landing): boolean
     land(selection: TransferSelection, landing: Landing, copy: boolean): void
+    actOnCommit(repositoryId: string, request: CommitActionRequest, subject: string): Promise<void>
     setMessage(message: string): void
     setDescendants(descendants: boolean): void
     prepare(): Promise<void>
@@ -78,6 +79,7 @@ export interface Composition extends Store<CompositionSnapshot> {
 interface CompositionOptions {
     api: Pick<Api, "localOperation">
     notify(notice: Notice): () => void
+    offerUndo?(repositoryId: string, code: string, message: string): void
     /** Runs after a transfer, which can rewrite commits anywhere in the repository. */
     changed(repositoryId: string): Promise<void>
     mutating(busy: boolean): void
@@ -90,7 +92,7 @@ let overEdges = { above: "above", on: "on", below: "below" } as const
 // What a drag can't start from inside its source.
 let controls = "button, a[href], input, select, textarea, [contenteditable], [role=button], .file-diff"
 
-export function createComposition({ api, notify, changed, mutating, resolve }: CompositionOptions): Composition {
+export function createComposition({ api, notify, offerUndo, changed, mutating, resolve }: CompositionOptions): Composition {
     let store = createStore<CompositionSnapshot>({ mode: "move", busy: false })
     let state = store.snapshot
     let set = (change: Partial<CompositionSnapshot>) => store.publish({ ...state(), ...change })
@@ -174,15 +176,28 @@ export function createComposition({ api, notify, changed, mutating, resolve }: C
             descendants: true,
             allowConflicts: false,
         }
-        store.publish({ active: selection, mode, pending: { key: key(repositoryId, target), selection, request }, busy: false })
+        store.publish({ active: selection, mode, pending: { key: key(repositoryId, target), repositoryId, label: selection.label, request }, busy: false })
         // Only a file selection landing on a seam needs a message for its new commit; a whole commit brings its own.
         if (target.kind != "seam" || wholeCommit(selection))
             await prepare()
     }
 
-    async function completed(repositoryId: string, result: LocalResult) {
+    async function actOnCommit(repositoryId: string, request: CommitActionRequest, subject: string) {
+        if (state().busy)
+            return
+        dismissGuidance()
+        let target = { kind: "commit" as const, objectId: request.objectId, branch: request.branch }
+        store.publish({ mode: "move", pending: { key: key(repositoryId, target), repositoryId, label: subject, request }, busy: false })
+        await prepare()
+    }
+
+    async function completed({ repositoryId, request }: NonNullable<CompositionSnapshot["pending"]>, result: LocalResult) {
         let output = result.hookFailure?.output
-        notify({ code: "composition.transferred", message: result.message ?? "Changes transferred.", output, transient: output == undefined })
+        let message = result.message ?? "Changes transferred."
+        if (request.action != "compose" && offerUndo && result.operationId && !result.hookFailure)
+            offerUndo(repositoryId, request.action, message)
+        else
+            notify({ code: "composition.transferred", message, output, transient: output == undefined })
         store.publish({ mode: "move", busy: true })
         await changed(repositoryId)
     }
@@ -192,10 +207,10 @@ export function createComposition({ api, notify, changed, mutating, resolve }: C
         if (!current || state().busy)
             return
         let version = ++generation
-        set({ busy: true, notice: "Transferring…" })
+        set({ busy: true, notice: current.request.action == "compose" ? "Transferring…" : "Preparing…" })
         mutating(true)
         try {
-            let response = await api.localOperation(current.selection.repositoryId, current.request)
+            let response = await api.localOperation(current.repositoryId, current.request)
             if (version != generation || state().pending != current)
                 return
             if (!response.ok)
@@ -203,7 +218,7 @@ export function createComposition({ api, notify, changed, mutating, resolve }: C
             if (response.result.status == "failed")
                 throw new Error(response.result.message)
             if (response.result.command == "local" && response.result.status == "performed")
-                await completed(current.selection.repositoryId, response.result)
+                await completed(current, response.result)
             else
                 set({ pending: { ...current, preview: response.result.preview }, notice: undefined })
         } catch (error) {
@@ -216,7 +231,8 @@ export function createComposition({ api, notify, changed, mutating, resolve }: C
         let reviewed = state().pending
         let preview = reviewed?.preview?.composition
         if (
-            reviewed && preview && reviewed.request.source.kind != "branch" && !preview.conflicts.length && !preview.removed.length && !preview.published.length
+            reviewed && preview && reviewed.request.action == "compose" && reviewed.request.source.kind != "branch" && !preview.conflicts.length
+            && !preview.removed.length && !preview.published.length
         ) {
             await execute(false)
         }
@@ -226,18 +242,18 @@ export function createComposition({ api, notify, changed, mutating, resolve }: C
         let current = state().pending
         if (!current?.preview || state().busy)
             return
-        set({ busy: true, notice: "Transferring…" })
+        set({ busy: true, notice: current.request.action == "compose" ? "Transferring…" : "Applying…" })
         mutating(true)
         try {
             let request = { ...current.request, allowConflicts: !!current.preview.composition?.conflicts.length }
-            let result = await api.localOperation(current.selection.repositoryId, request, current.preview.token)
+            let result = await api.localOperation(current.repositoryId, request, current.preview.token)
             if (!result.ok)
                 throw new Error(result.error.message)
             if (result.result.status == "failed")
                 throw new Error(result.result.message)
-            await completed(current.selection.repositoryId, result.result)
+            await completed(current, result.result)
             if (resolveNow)
-                resolve?.(current.selection.repositoryId)
+                resolve?.(current.repositoryId)
         } catch (error) {
             let pending = state().pending
             set({ notice: errorMessage(error), pending: pending && { ...pending, preview: undefined } })
@@ -250,13 +266,13 @@ export function createComposition({ api, notify, changed, mutating, resolve }: C
     // While a selection chooses its destination, the arrow keys move between the destinations that take it.
     function keyboard(event: KeyboardEvent) {
         let { active, busy, mode } = state()
-        if (!active || busy || (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable=true]")))
+        if (busy || (event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable=true]")))
             return
-        if (event.key == "Escape") {
+        if (event.key == "Escape" && (active || event.target instanceof Element && event.target.closest(".transfer-review"))) {
             event.preventDefault()
             event.stopPropagation()
             cancel()
-        } else if (event.key == "ArrowDown" || event.key == "ArrowUp") {
+        } else if (active && (event.key == "ArrowDown" || event.key == "ArrowUp")) {
             // Destinations register as React mounts them, so they are put back in the order they appear.
             let available = [...targets]
                 .filter(([element, landing]) => element.isConnected && element.getClientRects().length && accepts(active, landing()))
@@ -268,7 +284,7 @@ export function createComposition({ api, notify, changed, mutating, resolve }: C
                 event.stopPropagation()
                 next[0].focus()
             }
-        } else if (event.key == "Enter" && event.target instanceof HTMLElement) {
+        } else if (active && event.key == "Enter" && event.target instanceof HTMLElement) {
             let landing = targets.get(event.target)?.()
             if (landing && accepts(active, landing)) {
                 event.preventDefault()
@@ -307,16 +323,17 @@ export function createComposition({ api, notify, changed, mutating, resolve }: C
         key,
         accepts,
         land,
+        actOnCommit,
 
         setMessage(message) {
             let pending = state().pending
-            if (pending)
+            if (pending?.request.action == "compose")
                 set({ pending: { ...pending, request: { ...pending.request, message }, preview: undefined } })
         },
 
         setDescendants(descendants) {
             let pending = state().pending
-            if (pending) {
+            if (pending?.request.action == "compose") {
                 set({ pending: { ...pending, request: { ...pending.request, descendants }, preview: undefined } })
                 void prepare()
             }

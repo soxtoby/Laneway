@@ -10,6 +10,9 @@ let topics: Record<string, string> = {
     stash: "lane [options] stash [git stash arguments]\nGit stash syntax and semantics, including push, apply, pop, drop, and list.",
     move: compositionHelp("move"),
     copy: compositionHelp("copy"),
+    drop: commitActionHelp("drop", "Remove the commit and replay dependent history."),
+    revert: commitActionHelp("revert", "Append a commit reversing the change on the selected branch."),
+    squash: commitActionHelp("squash", "Combine two consecutive commits on the same branch, keeping both messages, and replay dependent history."),
     rebase: `lane rebase <branch> --onto <branch> [--preview] [--yes] [--allow-conflicts]
 Rebase a branch and its descendants using Laneway composition.`,
     reword: `lane reword <commit> -m <message> [--branch <branch>] [--preview] [--yes]
@@ -96,6 +99,9 @@ Laneway workflows:
   move, copy        Transfer changes between worktrees, commits, and branches
   rebase           Rebase a branch and its descendants
   reword           Edit a commit message and restack descendants
+  drop             Remove a commit and restack descendants
+  revert           Add a commit reversing an earlier change
+  squash           Merge a commit with the previous commit
   worktree         Create, switch, rename, repair, remove, unlock, list
   pull             Fetch and synchronize Active Stacks
   fetch            Fetch and fast-forward branches nothing has checked out
@@ -111,6 +117,12 @@ Run lane <command> --help for syntax. --version prints the engine version.
 Git wrappers preserve Git behavior and record operation-specific undo.
 Undo checks affected state; unrelated edits are preserved.
 ${common}`
+}
+
+function commitActionHelp(command: string, description: string) {
+    return `lane ${command} <commit> [--branch <branch>] [--preview] [--yes] [--allow-conflicts]
+${description} Branch defaults to the current branch.
+--yes approves published rewrites or empty commit removal. --allow-conflicts permits deferred conflicts.`
 }
 
 function compositionHelp(mode: string) {

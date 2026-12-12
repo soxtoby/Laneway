@@ -1,5 +1,5 @@
 import { normalize, pathExists, readRegisteredWorktrees, redactGitText, type RepositoryGit, stashLabel } from "@laneway/git"
-import type { LocalPreview, LocalRequest, LocalResult } from "@laneway/shared"
+import { isRewriteRequest, type LocalPreview, type LocalRequest, type LocalResult } from "@laneway/shared"
 import { createHash } from "node:crypto"
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -25,7 +25,7 @@ export async function prepareLocal(
     expectedToken?: string,
     immediate = false,
 ): Promise<{ preview: LocalPreview; before: { refs: Record<string, string>; trees?: Trees } }> {
-    if (request.action == "compose" || request.action == "reword")
+    if (isRewriteRequest(request))
         return prepareComposition(repository, request, expectedToken)
     if (repository.descriptor.shallow || repository.descriptor.partial || repository.descriptor.sparse)
         throw new Error("Local mutations require a complete, non-sparse repository.")
@@ -169,7 +169,7 @@ export async function mutateLocal(
     cancelled?: () => boolean,
     reviewedTrees?: Trees,
 ): Promise<LocalResult> {
-    if (request.action == "compose" || request.action == "reword")
+    if (isRewriteRequest(request))
         return mutateComposition(repository, request, preview, expectedRefs, cancelled)
 
     let path = "path" in request && request.path ? request.path : repository.descriptor.mainWorktree

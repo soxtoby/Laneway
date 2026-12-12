@@ -176,6 +176,20 @@ test("reword resolves revisions, previews, restacks, and supports undo", async (
     expect(git(path, "rev-parse", "HEAD")).toBe(old)
 })
 
+test("squash combines the first two commits into a root commit and undo restores both", async () => {
+    let path = await repository()
+    await writeFile(join(path, "README.md"), "updated\n")
+    git(path, "commit", "-am", "Second")
+    let old = git(path, "rev-parse", "HEAD")
+
+    expect((await lane(path, "squash", "HEAD")).exitCode).toBe(0)
+    expect(git(path, "rev-list", "--count", "HEAD")).toBe("1")
+    expect(git(path, "show", "-s", "--format=%B")).toBe("Initial\n\nSecond")
+    expect(git(path, "show", "HEAD:README.md")).toBe("updated")
+    expect((await lane(path, "undo")).exitCode).toBe(0)
+    expect(git(path, "rev-parse", "HEAD")).toBe(old)
+}, 60_000)
+
 test("composition uses named endpoints and worktree-relative file selections", async () => {
     let path = await repository()
     git(path, "commit", "--allow-empty", "-m", "Target")

@@ -2,7 +2,7 @@ import { GitError, parseGitVersion } from "@laneway/git"
 import { readSettings, SettingsError } from "@laneway/settings"
 import { type EngineMessage, engineVersion, type ErrorEvent, ExitCode } from "@laneway/shared"
 import { type WorktreeRequest, WorktreeRequestSchema } from "@laneway/shared"
-import { type LocalRequest, LocalRequestSchema } from "@laneway/shared"
+import { isRewriteRequest, type LocalRequest, LocalRequestSchema } from "@laneway/shared"
 import { type ConflictRequest, ConflictRequestSchema } from "@laneway/shared"
 import { type PublishRequest, PublishRequestSchema } from "@laneway/shared"
 import { type FetchRequest, FetchRequestSchema, type PullRequest, PullRequestSchema } from "@laneway/shared"
@@ -483,7 +483,7 @@ function parseOperationArguments(command: Exclude<OperationCommand["command"], "
         return invalidOperationArgument(command, json, "A worktree request is required.", "--request")
     if ((command == "local" || command == "local-preview" || command == "local-transfer") && !localRequest)
         return invalidOperationArgument(command, json, "A local operation request is required.", "--request")
-    if (command == "local-transfer" && localRequest?.action != "compose" && localRequest?.action != "reword")
+    if (command == "local-transfer" && localRequest && !isRewriteRequest(localRequest))
         return invalidOperationArgument(command, json, "Choose a change transfer.", "--request")
 
     return {

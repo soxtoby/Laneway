@@ -1,6 +1,6 @@
 import { connectRepository, GitError, readRegisteredWorktrees } from "@laneway/git"
 import { readSettings, SettingsError } from "@laneway/settings"
-import { ConflictRequestSchema, type ErrorEvent, ExitCode, HistoricalEditRequestSchema, LocalRequestSchema, RecoveryRequestSchema, WorktreeRequestSchema } from "@laneway/shared"
+import { commitActions, ConflictRequestSchema, type ErrorEvent, ExitCode, HistoricalEditRequestSchema, isCommitAction, LocalRequestSchema, RecoveryRequestSchema, WorktreeRequestSchema } from "@laneway/shared"
 import type { BranchGraphReadOptions } from "@laneway/shared"
 import { resolve } from "node:path"
 import { ZodError } from "zod"
@@ -12,6 +12,7 @@ import { compositionRequest, conflictRequest, currentBranch, historicalApplyRequ
 import { executeOperationCommand, OperationCancelledError, type OperationCommand, OperationRuntimeError } from "./operations/operation-runtime"
 
 let wrappers: Record<string, string[]> = { commit: ["commit"], stage: ["add"], unstage: ["restore", "--staged"], branch: ["branch"], stash: ["stash"] }
+let compositionCommands = ["move", "copy", "rebase", "reword", ...commitActions]
 let compositionOptions = {
     preview: "boolean",
     yes: "boolean",
@@ -80,10 +81,7 @@ export async function runCommandLine(argv: string[]): Promise<number | undefined
         && ![
             ...Object.keys(wrappers),
             "help",
-            "move",
-            "copy",
-            "rebase",
-            "reword",
+            ...compositionCommands,
             "worktree",
             "pull",
             "fetch",
@@ -150,7 +148,7 @@ export async function runCommandLine(argv: string[]): Promise<number | undefined
         let progress = (message: string, completed: number, total: number) => writeCommandResult({ type: "progress", command, message, completed, total }, json)
         let operation: OperationCommand
 
-        if (["move", "copy", "rebase", "reword"].includes(command) || command == "edit" && action == "apply") {
+        if (compositionCommands.includes(command) || command == "edit" && action == "apply") {
             let request = LocalRequestSchema.parse(
                 command == "edit" ? await historicalApplyRequest(args, repo, cwd) : await compositionRequest(command, args, repo, cwd),
             )
@@ -285,6 +283,8 @@ function workflowArguments(command: string, rest: string[]) {
         definitions = compositionOptions
     else if (command == "reword")
         definitions = { branch: "string", message: "multiple", "message-file": "string", preview: "boolean", yes: "boolean", remote: "string" }
+    else if (isCommitAction(command))
+        definitions = { branch: "string", preview: "boolean", yes: "boolean", "allow-conflicts": "boolean", remote: "string" }
     else if (command == "rebase")
         definitions = { onto: "string", preview: "boolean", yes: "boolean", "allow-conflicts": "boolean", remote: "string" }
     else if (command == "pull")

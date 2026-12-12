@@ -158,23 +158,26 @@ export function TransferReview({ composition, repositoryId, target }: { composit
     if (!pending || pending.key != composition.key(repositoryId, target))
         return null
     let review = pending.preview?.composition
-    let whole = pending.selection.source.kind == "commit" && !pending.selection.files
-    let needsMessage = target.kind == "seam" && !whole
+    let request = pending.request
+    let transfer = request.action == "compose" ? request : undefined
+    let needsMessage = transfer != undefined && target.kind == "seam" && !(transfer.source.kind == "commit" && !transfer.files)
+    let message = transfer?.message ?? ""
+    let action = request.action == "compose" ? "Transfer" : commitActionLabels[request.action]
     return (
-        <section className="transfer-review" aria-label="Review transfer">
-            <strong>{pending.request.mode == "move" ? "Move" : "Copy"} {pending.selection.label}</strong>
+        <section className="transfer-review" aria-label={transfer ? "Review transfer" : action}>
+            <strong>{transfer ? `${transfer.mode == "move" ? "Move" : "Copy"} ${pending.label}` : `${action} “${pending.label}”`}</strong>
             {needsMessage && (
                 <TextField
                     aria-label="New commit message"
                     placeholder="Commit message"
-                    value={pending.request.message}
+                    value={message}
                     onChange={composition.setMessage}
                     isDisabled={busy}
                     autoFocus
                 />
             )}
-            {pending.request.source.kind == "branch" && (
-                <Checkbox isSelected={pending.request.descendants} onChange={composition.setDescendants} isDisabled={busy}>
+            {transfer?.source.kind == "branch" && (
+                <Checkbox isSelected={transfer.descendants} onChange={composition.setDescendants} isDisabled={busy}>
                     Move descendant branches too
                 </Checkbox>
             )}
@@ -182,7 +185,7 @@ export function TransferReview({ composition, repositoryId, target }: { composit
             <RemovedCommits preview={review} />
             {!!review?.published.length && (
                 <p className="transfer-warning" role="alert">
-                    Rewrites history already published on {review.published.join(", ")}. The next Publish needs force-with-lease.
+                    Rewrites history already published on {review.published.join(", ")}. Publishing may require force-with-lease.
                 </p>
             )}
             {!!review?.conflicts.length && <p>Conflicts: {review.conflicts.map(conflict => `${conflict.subject}: ${conflict.files.join(", ")}`).join("; ")}</p>}
@@ -191,12 +194,8 @@ export function TransferReview({ composition, repositoryId, target }: { composit
             <div className="commit-actions">
                 <Button variant="secondary" isDisabled={busy} onPress={composition.cancel}>Cancel</Button>
                 {!pending.preview && (
-                    <Button
-                        variant="accent"
-                        isDisabled={busy || needsMessage && !pending.request.message.trim()}
-                        onPress={() => void composition.prepare()}
-                    >
-                        Review transfer
+                    <Button variant="accent" isDisabled={busy || needsMessage && !message.trim()} onPress={() => void composition.prepare()}>
+                        {transfer ? "Review transfer" : "Retry"}
                     </Button>
                 )}
                 {pending.preview && review?.conflicts.length
@@ -208,8 +207,10 @@ export function TransferReview({ composition, repositoryId, target }: { composit
                             <Button variant="accent" isDisabled={busy} onPress={() => void composition.execute(false)}>Continue and resolve later</Button>
                         </>
                     )
-                    : pending.preview && <Button variant="accent" isDisabled={busy} onPress={() => void composition.execute(false)}>Transfer</Button>}
+                    : pending.preview && <Button variant="accent" isDisabled={busy} onPress={() => void composition.execute(false)}>{action}</Button>}
             </div>
         </section>
     )
 }
+
+export let commitActionLabels = { drop: "Drop commit", revert: "Revert commit", squash: "Merge with previous commit" }

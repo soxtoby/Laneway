@@ -321,6 +321,60 @@ describe("React Commit Trail", () => {
         expect(await copyFrom("Start", "Copy commit message")).toBe("Start")
     })
 
+    test("commit menus revert or merge on the owning branch and wait for review before dropping published history", async () => {
+        let scenario = inspectionScenario()
+        let branch = scenario.graph.branches[1]!
+        let previous = "4".repeat(40)
+        let calls: { request: LocalRequest; token?: string }[] = []
+        let app = await startReactApp({
+            ...scenario.api,
+            readBranchHistory: async (_id, request) => ({
+                ok: true,
+                page: {
+                    branchRef: request.branchRef,
+                    tip: request.tip,
+                    baseTips: request.baseTips,
+                    commits: [commit(branch.tip, "Latest", [previous]), commit(previous, "Earlier", [scenario.graph.branches[0]!.tip])],
+                },
+            }),
+            localOperation: async (id, request, token) => {
+                if (request.action != "revert" && request.action != "drop" && request.action != "squash")
+                    return scenario.api.localOperation(id, request, token)
+                calls.push({ request, token })
+                if (request.action != "drop" || token)
+                    return { ok: true, result: { type: "result", command: "local", status: "performed", operationId: "op", message: "Done." } }
+                let preview = await scenario.api.localOperation(id, request) as Extract<LocalActionResult, { ok: true }>
+                let composition = { branches: [branch.name], removed: [], conflicts: [], published: [branch.name], skipped: [], noop: false }
+                return { ok: true, result: { ...preview.result, preview: { ...preview.result.preview!, token: "reviewed", composition } } }
+            },
+        })
+
+        await app.act(() => press(button(commitRows()[1]!, "Actions for commit Earlier")))
+        expect(document.querySelector("[role=menu]")?.textContent).not.toContain("Merge with previous commit")
+        await app.act(() => press(menuItem("Revert commit")))
+        expect(toast()?.textContent).toContain("Undo")
+        await app.act(() => press(button(commitRows()[0]!, "Actions for commit Latest")))
+        await app.act(() => press(menuItem("Merge with previous commit")))
+        await app.act(() => press(button(commitRows()[0]!, "Actions for commit Latest")))
+        await app.act(() => press(menuItem("Drop commit")))
+
+        let review = commitRows()[0]!.querySelector<HTMLElement>("[aria-label='Drop commit']")!
+        expect(review.textContent).toContain("Rewrites history already published")
+        await app.act(() => press(button(commitRows()[1]!, "Actions for commit Earlier")))
+        await app.act(() => key(menuItem("Revert commit"), "Escape"))
+        expect(document.querySelector("[role=menu]") == null).toBe(true)
+        expect(review.isConnected).toBe(true)
+        expect(calls).toHaveLength(3)
+        await app.act(() => press(button(review, "Drop commit")))
+        let common = { branch: branch.preferredRef, tip: branch.tip, selectedRemote: "origin", allowConflicts: false }
+        expect(calls).toEqual([
+            { request: { ...common, action: "revert", objectId: previous }, token: undefined },
+            { request: { ...common, action: "squash", objectId: branch.tip }, token: undefined },
+            { request: { ...common, action: "drop", objectId: branch.tip }, token: undefined },
+            { request: { ...common, action: "drop", objectId: branch.tip }, token: "reviewed" },
+        ])
+    })
+
     test("rewords a commit from its menu, and confirms published rewrites first", async () => {
         let scenario = inspectionScenario()
         let branch = scenario.graph.branches[1]!

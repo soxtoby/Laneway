@@ -3,7 +3,7 @@ import { pathExists, planWorktree, previewWorktree, readHistoricalEdits, readHis
 import { normalize, readRegisteredWorktrees } from "@laneway/git"
 import { type OperationAvailability, type OperationAvailabilityReason, type OperationHistoryEntry, type OperationHistoryResult, type OperationSummary, type OperationTransitionResult, type RecoveredExecution, type RecoveryResult, type TestMutationResult } from "@laneway/shared"
 import { trackingBranchName, type WorktreeRequest, type WorktreeResult } from "@laneway/shared"
-import { isImmediateLocal, type LocalRequest, type LocalResult } from "@laneway/shared"
+import { isImmediateLocal, isRewriteRequest, type LocalRequest, type LocalResult } from "@laneway/shared"
 import type { ConflictRequest, ConflictResult } from "@laneway/shared"
 import type { BranchGraphReadOptions, FetchRequest, FetchResult, PublishRequest, PublishResult, PullRequest, PullResult } from "@laneway/shared"
 import type { RecoveryRequest, RecoveryStatusResult, WorktreeRecovery } from "@laneway/shared"
@@ -188,13 +188,13 @@ class OperationRuntime {
     }
 
     async transfer(request: LocalRequest, crashAfter?: JournalPhase, prefix = "worktree/"): Promise<LocalResult> {
-        if (request.action != "compose" && request.action != "reword")
+        if (!isRewriteRequest(request))
             throw new OperationRuntimeError("operation.precondition-failed", "Choose a change transfer.")
-        // A reword applies in the same invocation unless its preview reports a decision for the user; a separate
+        // A commit action applies in the same invocation unless its preview reports a decision for the user; a separate
         // apply would launch the engine and prepare again for nothing.
         let prepared = await prepareLocal(this.repository, request, prefix)
         let composition = prepared.preview.composition
-        let immediate = request.action == "reword"
+        let immediate = request.action != "compose"
             ? !composition?.published.length && !composition?.removed.length && !composition?.conflicts.length
             : isFileExtraction(prepared.preview)
         if (immediate)

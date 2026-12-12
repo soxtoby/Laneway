@@ -1,5 +1,5 @@
 import { connectRepository, normalize, readHistoricalEdits, readRegisteredWorktrees, type RepositoryGit } from "@laneway/git"
-import type { CompositionTarget, ConflictRequest, HistoricalEditRequest, LocalRequest, PublishRequest, WorktreeRequest } from "@laneway/shared"
+import { type CompositionTarget, type ConflictRequest, type HistoricalEditRequest, isCommitAction, type LocalRequest, type PublishRequest, type WorktreeRequest } from "@laneway/shared"
 import { readFile } from "node:fs/promises"
 import { posix, resolve } from "node:path"
 import { type Arguments, flag, multiple, operands, option, requiredOption, UsageError } from "./command-arguments"
@@ -7,7 +7,16 @@ import type { OperationCommand, OperationCommandResult } from "./operations/oper
 
 export async function compositionRequest(command: string, args: Arguments, repo: RepositoryGit, cwd: string): Promise<LocalRequest> {
     let branch = () => currentBranch(repo)
-    if (command == "reword") {
+    if (isCommitAction(command)) {
+        let [revision] = operands(args, 1)
+        return {
+            action: command,
+            objectId: await commitId(repo, revision!),
+            branch: option(args, "branch") ?? await branch(),
+            allowConflicts: flag(args, "allow-conflicts"),
+            selectedRemote: option(args, "remote"),
+        }
+    } else if (command == "reword") {
         let [revision] = operands(args, 1)
         let message = await commitMessage(args, cwd)
         if (!message.trim())

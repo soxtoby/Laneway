@@ -387,6 +387,7 @@ export function createAppController(api: Api): AppController {
     let composition = createComposition({
         api,
         notify,
+        offerUndo,
         mutating,
         changed: rewritten,
         resolve: repositoryId => void resolveFirstConflict(repositoryId),

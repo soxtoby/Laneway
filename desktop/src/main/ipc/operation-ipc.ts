@@ -1,5 +1,5 @@
 import { isText, normalize, previewWorktree, readRegisteredWorktrees } from "@laneway/git"
-import { isImmediateLocal } from "@laneway/shared"
+import { isImmediateLocal, isRewriteRequest } from "@laneway/shared"
 import { CommitDraftSchema, type ConflictActionResult, ConflictRequestSchema, DiscardRequestSchema, type DiscardResult, type DiscardUndoResult, type FetchActionResult, FetchRequestSchema, type FetchResult, type GitLockfileRemovalResult, type HistoricalEditActionResult, HistoricalEditRequestSchema, type LocalActionResult, LocalRequestSchema, type PublishActionResult, type PublishProgress, type PublishRequest, PublishRequestSchema, type PullActionResult, type PullProgress, PullRequestSchema, type RecoveryActionResult, RecoveryRequestSchema, type WorktreeActionResult, type WorktreePreviewResult, WorktreeRequestSchema } from "@laneway/shared"
 import { ipcMain, type WebContents } from "electron"
 import { mkdtemp, rm, rmdir, writeFile } from "node:fs/promises"
@@ -285,7 +285,7 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
                 let request = LocalRequestSchema.parse(value)
                 let repository = repositories.worktreeRepository(repositoryId)
                 let requestArgs = ["--request", JSON.stringify(request)]
-                if (request.action == "compose" || request.action == "reword") {
+                if (isRewriteRequest(request)) {
                     requestDirectory = await mkdtemp(join(tmpdir(), "laneway-composition-request-"))
                     let requestPath = join(requestDirectory, "request.json")
                     await writeFile(requestPath, JSON.stringify(request))
@@ -300,7 +300,7 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
                         args: [
                             token || isImmediateLocal(request)
                                 ? "local"
-                                : request.action == "compose" || request.action == "reword"
+                                : isRewriteRequest(request)
                                 ? "local-transfer"
                                 : "local-preview",
                             ...requestArgs,

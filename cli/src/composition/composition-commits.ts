@@ -52,7 +52,7 @@ export async function commitAuthor(repo: RepositoryGit, source: string) {
 
 /** A commit to create. A source commit supplies the author and, unless a message is given, the message. */
 export interface ComposedCommit {
-    parent: string
+    parent?: string
     tree: string
     source?: string
     message?: string
@@ -83,7 +83,7 @@ export async function compositionCommit(context: CommitContext, commit: Composed
     if (cancelled())
         throw new Error("Transfer cancelled while preparing commits.")
 
-    return gitText(repo, ["commit-tree", tree, "-p", parent, ...(context.signing ? ["-S"] : [])], message, env)
+    return gitText(repo, ["commit-tree", tree, ...parent ? ["-p", parent] : [], ...(context.signing ? ["-S"] : [])], message, env)
 }
 
 /** Whether a worktree has a pre-commit hook, in its hooks directory or as `hook.*` configuration. */

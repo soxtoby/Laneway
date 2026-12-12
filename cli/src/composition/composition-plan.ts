@@ -13,7 +13,7 @@ export interface RefsBefore {
 
 export interface CommitPlan {
     oid: string
-    parent: string
+    parent?: string
     tree: string
     source?: string
     message?: string
@@ -57,7 +57,7 @@ let PlanSchema = z.object({
     commits: z.array(
         z.object({
             oid: z.string(),
-            parent: z.string(),
+            parent: z.string().optional(),
             tree: z.string(),
             source: z.string().optional(),
             message: z.string().optional(),

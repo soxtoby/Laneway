@@ -161,7 +161,7 @@ async function planStack(reading: PublishReading, branch: string): Promise<{ pla
     return { plan: { stack: names, updates, token: digest(updates), blocked }, refs }
 }
 
-async function readLocalBranches(repo: RepositoryGit, remotes: string[]) {
+export async function readLocalBranches(repo: RepositoryGit, remotes: string[]) {
     let format = "%(refname)%00%(objectname)%00%(upstream)%00%(upstream:remotename)%00%(upstream:remoteref)"
     let lines = (await gitText(repo, ["for-each-ref", `--format=${format}`, "refs/heads/"])).split("\n").filter(Boolean)
     return new Map(lines.map(line => {
@@ -172,12 +172,10 @@ async function readLocalBranches(repo: RepositoryGit, remotes: string[]) {
     }))
 }
 
-// Destinations are same-named branches. A branch without one as its upstream records it, as `git push -u` does.
 async function planUpdate(repo: RepositoryGit, ref: string, local: LocalBranch, selected: string): Promise<PublishUpdate | undefined> {
     let name = shortName(ref)
-    let remote = local.upstream?.remote ?? selected
-    let sameNamed = local.upstream?.remoteRef == ref
-    let expected = await repo.resolveRef(sameNamed ? local.upstream!.tracking : `refs/remotes/${remote}/${name}`)
+    let { remote, tracking, sameNamed } = publishDestination(ref, local, selected)!
+    let expected = await repo.resolveRef(tracking)
     // A branch behind its remote has nothing to publish; pushing it would rewind the remote.
     let kind = expected == null
         ? "create" as const
@@ -187,6 +185,16 @@ async function planUpdate(repo: RepositoryGit, ref: string, local: LocalBranch, 
         ? "update" as const
         : "force" as const
     return kind && { branch: name, remote, ref, expected, target: local.tip, kind, setUpstream: !sameNamed }
+}
+
+// Publish always targets a same-named branch, even when the upstream has another name.
+export function publishDestination(ref: string, local: LocalBranch, selected?: string) {
+    let remote = local.upstream?.remote ?? selected
+    if (!remote)
+        return undefined
+    let sameNamed = local.upstream?.remoteRef == ref
+    let tracking = sameNamed ? local.upstream!.tracking : `refs/remotes/${remote}/${shortName(ref)}`
+    return { remote, tracking, sameNamed }
 }
 
 // A fetch that moved an upstream the branch hasn't pulled since brought commits the branch lacks, and a lease taken from

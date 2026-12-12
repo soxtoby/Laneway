@@ -1,19 +1,18 @@
 import { blob, conflictHunks, conflictStateRef, gitText, historicalEditPrefix, normalize, pathExists, readConflictState, readRegisteredWorktrees, readStoredHistoricalEdits, replaceTreeFiles, replayTree, type RepositoryGit, retainedDocument, storeConflictState, storeHistoricalEdit, temporaryBranchPrefix, treeEntries } from "@laneway/git"
-import type { CompositionPreview, CompositionRequest, ConflictSubject, LocalPreview, LocalResult, ReplayStep, ResolutionCandidate, RewordRequest, UnresolvedStack } from "@laneway/shared"
-import { CompositionRequestSchema, HistoricalEditSessionSchema, RewordRequestSchema } from "@laneway/shared"
+import type { CommitActionRequest, CompositionPreview, ConflictSubject, LocalPreview, LocalResult, ReplayStep, ResolutionCandidate, RewordRequest, RewriteRequest, UnresolvedStack } from "@laneway/shared"
+import { HistoricalEditSessionSchema, LocalRequestSchema } from "@laneway/shared"
 import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { type ChangeRecorder, worktreeTrees } from "../operations/change-recorder"
 import { readRecordedRefs } from "../operations/repository-snapshot"
+import { publishDestination, readLocalBranches } from "../publish"
 import { commitAuthor, compositionCommit, hasPreCommit, prepareCommitContext, rawCommit } from "./composition-commits"
 import { type CommitPlan, type Plan, readPlan, type RefsBefore, type WorkingPlan, writePlan } from "./composition-plan"
 import { selectionTrees, workingTree } from "./composition-source"
 import { extractFiles, isFileExtraction, prepareFileExtraction } from "./file-extraction"
 
 type TreeChange = Awaited<ReturnType<typeof replayTree>>
-/** Requests that rewrite history through replay: transfers, branch rebases, and rewords. */
-export type RewriteRequest = CompositionRequest | RewordRequest
 let plans = new WeakMap<LocalPreview, Plan>()
 let stableIdentity = { GIT_COMMITTER_DATE: "2000-01-01T00:00:00Z", GIT_AUTHOR_DATE: "2000-01-01T00:00:00Z" }
 
@@ -25,7 +24,6 @@ export async function prepareComposition(
     if (repo.descriptor.shallow || repo.descriptor.partial || repo.descriptor.sparse)
         throw new Error("Composition requires a complete, non-sparse repository.")
 
-    // A reword changes one commit's message and replays its descendants, so it shares the transfer machinery.
     let compose = request.action == "compose" ? request : undefined
     let reworded = request.action == "reword" ? request.objectId : undefined
     let workingSource = compose && compose.source.kind == "working" ? compose.source.worktreePath : undefined
@@ -63,7 +61,7 @@ export async function prepareComposition(
         remoteRefs,
         configuration,
         attributes,
-        JSON.stringify(compose ? CompositionRequestSchema.parse({ ...compose, allowConflicts: false }) : RewordRequestSchema.parse(request)),
+        JSON.stringify(LocalRequestSchema.parse({ ...request, allowConflicts: false })),
     )
 
     let cached = expectedToken == token ? await readPlan(repo, token) : undefined
@@ -105,7 +103,7 @@ export async function prepareComposition(
             trees.set(value, readTree(repo, value))
         return trees.get(value)!
     }
-    let draft = async (parent: string, value: string, source?: string, message?: string) => {
+    let draft = async (parent: string | undefined, value: string, source?: string, message?: string) => {
         let oid = await draftCommit(repo, parent, value, source, message)
         trees.set(oid, Promise.resolve(value))
         return oid
@@ -133,6 +131,9 @@ export async function prepareComposition(
     let oldSubjects = new Map(originalState.stacks.flatMap(s => s.steps.filter(s => s.conflict).map(s => [s.current, s.conflict!] as const)))
     let mutations = new Map<string, TreeChange>(), inserted = new Map<string, string>(), overrides = new Map<string, string>()
     let messages = new Map<string, string>()
+    let replacements = new Map<string, string>()
+    let newTips = new Map(tips)
+    let stepByCommit = new Map<string, ReplayStep>(originalState.stacks.flatMap(s => s.steps.map(step => [step.current, step] as const)))
     let deleted = new Set<string>(), onlyBranches = new Set<string>()
     let sourceWorking: TreeChange | undefined, destinationWorking: TreeChange | undefined
     let merge = async (base: string, left: string, right: string, label: string, source?: string): Promise<TreeChange> => {
@@ -157,7 +158,9 @@ export async function prepareComposition(
             mutations.set(at, { tree: await tree(repo, at) })
             messages.set(at, message)
         }
-    } else if (request.source.kind == "branch") {
+    } else if (request.action != "compose")
+        await planCommitAction(request)
+    else if (request.source.kind == "branch") {
         let { branch } = request.source
         if (request.target.kind != "branch" || request.mode != "move")
             throw new Error("Rebase a branch by moving it onto another branch.")
@@ -174,8 +177,7 @@ export async function prepareComposition(
         if (await ancestor(repo, source, destination))
             throw new Error(`${displayName(target)} already contains ${displayName(branch)}.`)
 
-        let node = graph.branches.find(b => b.localRefs.includes(refName(branch)))
-        let bases = !node ? [] : node.base.status == "known" ? [node.base.tip] : node.base.candidates.map(candidate => candidate.tip)
+        let bases = baseTips(branch)
         if (!bases.length)
             throw new Error(`Laneway can't tell where ${displayName(branch)}'s own commits begin, because it has no Base Branch.`)
 
@@ -293,8 +295,7 @@ export async function prepareComposition(
         }
     }
 
-    let mapped = new Map<string, string>(),
-        stepByCommit = new Map<string, ReplayStep>(originalState.stacks.flatMap(s => s.steps.map(step => [step.current, step] as const)))
+    let mapped = new Map<string, string>()
     // A rewritten step's source, its mutation on the old parent, is only drafted once an unresolved stack records the step.
     let lazySources = new Map<string, () => Promise<string>>()
     let descendants = new Map<string, string[]>()
@@ -303,7 +304,7 @@ export async function prepareComposition(
             descendants.set(parent, [...(descendants.get(parent) ?? []), oid])
     }
 
-    let affectedCommits = new Set([...mutations.keys(), ...overrides.keys(), ...inserted.keys()])
+    let affectedCommits = new Set([...mutations.keys(), ...overrides.keys(), ...inserted.keys(), ...replacements.keys()])
     for (let oid of affectedCommits) {
         for (let child of descendants.get(oid) ?? [])
             affectedCommits.add(child)
@@ -311,8 +312,7 @@ export async function prepareComposition(
 
     let visiting = new Set<string>()
     let insertedResults = new Map<string, string>()
-    let newTips = new Map(tips)
-    if (!preview.noop) {
+    if (!preview.noop && affectedCommits.size) {
         for (let [ref, old] of tips) {
             if (onlyBranches.size && !onlyBranches.has(ref))
                 continue
@@ -355,18 +355,16 @@ export async function prepareComposition(
     preview.skipped = [...new Set(preview.skipped)]
     preview.branches = changedBranches.map(ref => ref.slice(11))
 
+    let locals = request.action == "drop" || request.action == "squash" ? await readLocalBranches(repo, graph.availableRemotes) : undefined
     for (let ref of changedBranches) {
-        // Git resolves @{upstream} for branch names only, not for full ref names.
-        let name = ref.slice(11)
-        let upstream = (await repo.run(repo.descriptor.mainWorktree, ["rev-parse", "--symbolic-full-name", `${name}@{upstream}`])).stdout.toString().trim()
-        // The Primary Branch's remote counterpart counts as published history even without tracking configuration.
-        let remoteTip = upstream ? await repo.resolveRef(upstream) ?? tips.get(ref)! : ref == primaryLocal ? publishedTip : null
+        let remoteTip = await publishedBranchTip(ref)
         if (remoteTip && !(await ancestor(repo, remoteTip, newTips.get(ref)!)))
             preview.published.push(ref.slice(11))
     }
 
     let refs: Plan["refs"] = [], affectedStacks = state.stacks.filter(s => s.branches.some(b => changedBranches.includes(b.ref)))
     state.stacks = state.stacks.filter(s => !affectedStacks.includes(s))
+    let retainedStacks = new Map(state.stacks.flatMap(stack => stack.branches.map(branch => [branch.current, stack] as const)))
     let stackByBranch = new Map<string, UnresolvedStack>()
     let resolvedBranches = new Set<string>()
     let commitLookup = new Map(commits.map(c => [c.oid, c]))
@@ -422,8 +420,9 @@ export async function prepareComposition(
         let stashBase = target ? selection!.base : head
         let stashTree = target ? selection!.selected : files.tree
         let stashIndex = target ? selection!.base : staged.tree
-        // A commit emptied by this transfer leaves the session on its parent.
-        let newHead = edit && !preview.noop ? await rewrite(head, inheritsTarget(edit.edit.branch)) : ref ? newTips.get(ref) ?? head : head
+        // A session on either half of a squash follows the combined commit. Other branches at its parent stay put.
+        let edited = request.action == "squash" && parentMap.get(request.objectId)?.[0] == head ? request.objectId : head
+        let newHead = edit && !preview.noop ? await rewrite(edited, inheritsTarget(edit.edit.branch)) : ref ? newTips.get(ref) ?? head : head
         if (edit && commits.find(c => c.oid == newHead)?.conflict)
             throw new Error("This transfer would leave the commit being edited conflicted. Apply it to a later commit instead.")
         if (!await sameTree(head, newHead)) {
@@ -497,6 +496,81 @@ export async function prepareComposition(
     await writePlan(repo, local, plan)
     return { before, preview: local }
 
+    async function publishedBranchTip(ref: string) {
+        if (locals) {
+            let local = locals.get(ref)
+            if (!local)
+                throw new Error("The branch moved. Refresh its commits and try again.")
+            let destination = publishDestination(ref, local, graph.selectedRemote)
+            return destination ? repo.resolveRef(destination.tracking) : null
+        }
+
+        // Git resolves @{upstream} for branch names only, not for full ref names.
+        let branchName = ref.slice(11)
+        let result = await repo.run(repo.descriptor.mainWorktree, ["rev-parse", "--symbolic-full-name", `${branchName}@{upstream}`])
+        let upstream = result.stdout.toString().trim()
+        return upstream ? await repo.resolveRef(upstream) ?? tips.get(ref)! : ref == primaryLocal ? publishedTip : null
+    }
+
+    function baseTips(branch: string) {
+        let node = graph.branches.find(b => b.localRefs.includes(refName(branch)))
+        return !node ? [] : node.base.status == "known" ? [node.base.tip] : node.base.candidates.map(candidate => candidate.tip)
+    }
+
+    async function planCommitAction({ action, objectId, branch, tip: expectedTip }: CommitActionRequest) {
+        let head = tip(branch)
+        if (expectedTip && head != expectedTip)
+            throw new Error("The branch moved. Refresh its commits and try again.")
+        if (!parentMap.has(objectId) || !await ancestor(repo, objectId, head))
+            throw new Error("The commit is not in the selected branch.")
+        if (oldSubjects.has(objectId))
+            throw new Error("Resolve this commit's conflicts first.")
+
+        if (action == "revert")
+            await revertCommit(branch, head, objectId)
+        else {
+            await editable(objectId)
+            let [previous] = await parents(repo, objectId)
+            replacements.set(objectId, action == "drop" ? previous : await squashCommit(branch, previous, objectId))
+        }
+    }
+
+    async function revertCommit(branch: string, head: string, objectId: string) {
+        let commitParents = await parents(repo, objectId)
+        if (commitParents.length > 1)
+            throw new Error("Reverting merge commits is unavailable.")
+
+        let parent = commitParents[0] ?? await gitText(repo, ["mktree"], "")
+        let result = await merge(objectId, head, parent, "revert", objectId)
+        if (result.tree == await tree(repo, head) && !result.conflict)
+            preview.noop = true
+        else {
+            let subject = (await repo.commitDetails([objectId]))[objectId]?.subject ?? "Untitled commit"
+            let message = `Revert "${subject}"\n\nThis reverts commit ${objectId}.\n`
+            let oid = await draft(head, result.tree, undefined, message)
+            commits.push({ oid, parent: head, message, ...result })
+            stepByCommit.set(oid, { id: result.conflict?.id ?? id(oid), source: oid, current: oid, conflict: result.conflict })
+            newTips.set(refName(branch), oid)
+        }
+    }
+
+    async function squashCommit(branch: string, previous: string, objectId: string) {
+        let ancestors = await parents(repo, previous)
+        if (ancestors.length > 1 || oldSubjects.has(previous))
+            throw new Error("Choose a previous commit without merges or unresolved conflicts.")
+        for (let base of baseTips(branch)) {
+            if (await ancestor(repo, previous, base))
+                throw new Error("The previous commit belongs to a Base Branch. Choose two commits on the same branch.")
+        }
+
+        let parent = ancestors[0]
+        let value = await tree(repo, objectId)
+        let message = await combinedMessage(repo, previous, objectId)
+        let oid = await draft(parent, value, previous, message)
+        commits.push({ oid, parent, tree: value, source: previous, message })
+        return oid
+    }
+
     async function skippedAt(destination: string, result: TreeChange) {
         if (compose?.mode != "copy" || !selection)
             return
@@ -524,6 +598,8 @@ export async function prepareComposition(
     async function rewrite(old: string, includeInsert: boolean): Promise<string> {
         if (!affectedCommits.has(old))
             return old
+        if (replacements.has(old))
+            return replacements.get(old)!
         let key = `${old}:${includeInsert}`
         if (mapped.has(key))
             return mapped.get(key)!
@@ -717,13 +793,14 @@ export async function prepareComposition(
         let cursor = tip, upstream: string | undefined
         for (;;) {
             upstream = cursor == tip ? undefined : changedBranches.find(other => other != ref && newTips.get(other) == cursor)
-            if (upstream || !commitLookup.has(cursor) && !oldSubjects.has(cursor))
+            // Unchanged replay steps can sit between the new tip and a conflict that still needs resolving.
+            if (upstream || retainedStacks.has(cursor) || !commitLookup.get(cursor)?.parent && !stepByCommit.has(cursor))
                 break
             path.unshift(cursor)
             cursor = commitLookup.get(cursor)?.parent ?? (await parents(repo, cursor))[0]
         }
 
-        let parentStack = upstream ? await branchStack(upstream) : state.stacks.find(s => s.branches.some(b => b.current == cursor))
+        let parentStack = upstream ? await branchStack(upstream) : retainedStacks.get(cursor)
         let steps = path.map(current => stepByCommit.get(current) ?? { id: id(current), source: current, current })
         let unresolved = steps.some(s => s.conflict) || parentStack
         if (!unresolved) {
@@ -774,7 +851,7 @@ export async function mutateComposition(
     let plan = plans.get(preview)
     if (!plan)
         throw new Error("Prepare the transfer before executing it.")
-    if (plan.preview.conflicts.length && !(request.action == "compose" && request.allowConflicts))
+    if (plan.preview.conflicts.length && !("allowConflicts" in request && request.allowConflicts))
         throw new Error("The transfer would conflict. Choose resolve now or resolve later before continuing.")
     if (plan.preview.noop) {
         return {
@@ -783,7 +860,9 @@ export async function mutateComposition(
             status: "performed",
             message: request.action == "reword"
                 ? "The commit message is unchanged."
-                : request.source.kind == "branch" && request.target.kind == "branch"
+                : request.action == "revert"
+                ? "The commit's changes are already absent."
+                : request.action == "compose" && request.source.kind == "branch" && request.target.kind == "branch"
                 ? `${displayName(request.source.branch)} is already on top of ${displayName(request.target.branch)}.`
                 : "Already present",
         }
@@ -880,12 +959,16 @@ export async function mutateComposition(
         type: "result",
         command: "local",
         status: "performed",
-        message: plan.preview.conflicts.length
-            ? "Transfer completed with unresolved conflicts."
-            : request.action == "reword"
-            ? "Commit reworded."
-            : "Changes transferred.",
+        message: {
+            compose: plan.preview.conflicts.length ? "Transfer completed with unresolved conflicts." : "Changes transferred.",
+            reword: "Commit reworded.",
+            drop: "Commit dropped.",
+            revert: "Commit reverted.",
+            squash: "Merged with previous commit.",
+        }[request.action],
     }
+    if (plan.preview.conflicts.length && request.action != "compose")
+        result.message += " Unresolved conflicts remain."
     // Composed commits run no commit hooks, so pre-commit checks the result in each worktree whose checked-out
     // content changed, where the tools it uses are installed. The commits already exist, so it can only report a
     // failure; the files it edits belong to this operation, and Undo reverses them with it.
@@ -912,7 +995,7 @@ export async function mutateComposition(
         let commit = drafts.get(value)
         if (!commit)
             return value
-        let parent = await finalize(commit.parent)
+        let parent = commit.parent && await finalize(commit.parent)
         let created = await compositionCommit(context!, { ...commit, parent }, cancelled)
         final.set(value, created)
         return created
@@ -920,14 +1003,14 @@ export async function mutateComposition(
 }
 
 // A source commit supplies the author and, unless a message is given, the message.
-async function draftCommit(repo: RepositoryGit, parent: string, value: string, source?: string, message?: string) {
+async function draftCommit(repo: RepositoryGit, parent: string | undefined, value: string, source?: string, message?: string) {
     let env: Record<string, string> = { ...stableIdentity }
     if (source) {
         let author = await commitAuthor(repo, source)
         Object.assign(env, author.env)
         message ||= author.message
     }
-    return gitText(repo, ["commit-tree", value, "-p", parent], message || "Composed changes", env)
+    return gitText(repo, ["commit-tree", value, ...parent ? ["-p", parent] : []], message || "Composed changes", env)
 }
 
 function id(...values: string[]) {

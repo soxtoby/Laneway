@@ -48,6 +48,21 @@ export let RewordRequestSchema = z.object({
     selectedRemote: z.string().optional(),
 })
 
+export let commitActions = ["drop", "revert", "squash"] as const
+
+export function isCommitAction(value: string): value is typeof commitActions[number] {
+    return commitActions.some(action => action == value)
+}
+
+export let CommitActionRequestSchema = z.object({
+    action: z.enum(commitActions),
+    objectId: oid,
+    branch,
+    tip: oid.optional(),
+    selectedRemote: z.string().optional(),
+    allowConflicts: z.boolean().default(false),
+})
+
 export let CompositionPreviewSchema = z.object({
     branches: z.array(z.string()),
     removed: z.array(z.string()),
@@ -65,3 +80,5 @@ export type CompositionSource = z.infer<typeof CompositionSourceSchema>
 export type CompositionTarget = z.infer<typeof CompositionTargetSchema>
 export type CompositionPreview = z.infer<typeof CompositionPreviewSchema>
 export type RewordRequest = z.infer<typeof RewordRequestSchema>
+export type CommitActionRequest = z.infer<typeof CommitActionRequestSchema>
+export type RewriteRequest = CompositionRequest | RewordRequest | CommitActionRequest

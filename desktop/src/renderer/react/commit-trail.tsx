@@ -28,7 +28,7 @@ import { PullButton } from "./pull-control"
 import { incoming, type PullLatest } from "./pull-latest"
 import { RemovedCommits } from "./removed-commits"
 import type { Reword } from "./reword"
-import { TransferGrip, TransferReview, TransferSeam, useTransferScope, useTransferTarget } from "./transfer"
+import { commitActionLabels, TransferGrip, TransferReview, TransferSeam, useTransferScope, useTransferTarget } from "./transfer"
 import { useSnapshot } from "./use-snapshot"
 import { FileList, FileListViewMenu } from "./working-changes"
 
@@ -274,9 +274,10 @@ function StackBranch(props: StackBranchProps) {
                             {history.error} <Button variant="quiet" onPress={() => inspection.readHistory(column.id, branch.id)}>Retry</Button>
                         </p>
                     )}
-                    {history?.page?.commits.filter(commit => !inspected?.conflictsOnly || commit.conflictId).map(commit => (
-                        <TrailCommit key={commit.objectId} {...props} commit={commit} />
-                    ))}
+                    {page?.commits.map((commit, index) =>
+                        (!inspected?.conflictsOnly || commit.conflictId)
+                        && <TrailCommit key={commit.objectId} {...props} commit={commit} previous={page.commits[index + 1]} />
+                    )}
                     {history?.page?.nextOffset != undefined && (
                         <Button
                             variant="quiet"
@@ -312,8 +313,8 @@ function BaseChoice({ branch, column, inspected, inspection, candidates }: Stack
     )
 }
 
-function TrailCommit(props: StackBranchProps & { commit: BranchHistoryCommit }) {
-    let { commit, branch, below, column, inspected, inspection, view, onViewChange, rewording, onReword } = props
+function TrailCommit(props: StackBranchProps & { commit: BranchHistoryCommit; previous?: BranchHistoryCommit }) {
+    let { commit, previous, branch, below, column, inspected, inspection, view, onViewChange, rewording, onReword } = props
     let files = inspected?.files[commit.objectId]
     let open = files?.open == true
     // Only a local branch's history can be reworded, and merge commits can't be. Historical Edit also leaves the Primary Branch alone.
@@ -322,6 +323,18 @@ function TrailCommit(props: StackBranchProps & { commit: BranchHistoryCommit }) 
     let edit = column.worktree?.historicalEdit
     let editing = edit?.commit == commit.objectId
     let tags = props.tags.get(commit.objectId)
+    let scope = useTransferScope()
+    let canChange = scope && !branch.remoteOnly && !commit.conflictId && commit.parentIds.length <= 1
+    let canMerge = previous && previous.objectId == commit.parentIds[0] && previous.parentIds.length <= 1 && !previous.conflictId
+    let act = (action: keyof typeof commitActionLabels) =>
+        void scope?.composition.actOnCommit(scope.repositoryId, {
+            action,
+            objectId: commit.objectId,
+            branch: branch.preferredRef,
+            tip: branch.tip,
+            selectedRemote: scope.selectedRemote,
+            allowConflicts: false,
+        }, commit.subject)
     let menu = {
         label: `Actions for commit ${commit.subject}`,
         items: () => (
@@ -330,6 +343,9 @@ function TrailCommit(props: StackBranchProps & { commit: BranchHistoryCommit }) 
                 <MenuItem onAction={() => props.compareWith(comparisonCommit(commit))}>Compare with…</MenuItem>
                 {editFrom && rewordable && !branch.primary && <MenuItem onAction={() => editFrom(commit)}>Edit from here</MenuItem>}
                 {rewordable && <MenuItem onAction={() => onReword(commit.objectId)}>Reword commit…</MenuItem>}
+                {canChange && canMerge && <MenuItem isDisabled={props.busy} onAction={() => act("squash")}>{commitActionLabels.squash}</MenuItem>}
+                {canChange && <MenuItem isDisabled={props.busy} onAction={() => act("revert")}>{commitActionLabels.revert}</MenuItem>}
+                {canChange && rewordable && <MenuItem isDisabled={props.busy} onAction={() => act("drop")}>{commitActionLabels.drop}</MenuItem>}
                 <MenuItem onAction={() => props.createBranchAt(commit)}>Create branch here…</MenuItem>
                 <MenuItem onAction={() => props.createTagAt(commit)}>Create tag here…</MenuItem>
                 <Separator />
@@ -339,7 +355,6 @@ function TrailCommit(props: StackBranchProps & { commit: BranchHistoryCommit }) 
     }
     let { row: rowRef, openMenu } = useRowMenu(menu)
     // A commit takes files and other commits, and a pointer near its top or bottom edge inserts beside it.
-    let scope = useTransferScope()
     let commitTarget = { kind: "commit" as const, objectId: commit.objectId, branch: branch.preferredRef }
     let parentId = commit.parentIds[0]
     let edges = branch.remoteOnly ? {} : {
