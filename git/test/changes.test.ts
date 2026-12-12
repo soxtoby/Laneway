@@ -422,6 +422,25 @@ describe("Working Changes and committed diff reads", () => {
         })
     }
 
+    test("a path refresh matches a full inventory and leaves unrelated edits for the background read", async () => {
+        let { path, api, source } = await repository()
+        await writeFile(resolve(path, "file.txt"), "new\n")
+        await writeFile(resolve(path, "other.txt"), "untracked\n")
+        let initial = await api.startReadChanges({ source }).result
+        git(path, "add", "file.txt")
+        let refresh = { paths: ["file.txt"], version: initial.version }
+        let partial = await api.startReadChanges({ source, refresh }).result
+        expect(partial.partial).toBe(true)
+        expect(partial.files[0]!.staged).toBe(true)
+        expect(partial.version).toBe((await api.startReadChanges({ source }).result).version)
+        await writeFile(resolve(path, "other.txt"), "outside edit\n")
+        git(path, "restore", "--staged", "file.txt")
+        let reverted = await api.startReadChanges({ source, refresh: { ...refresh, version: partial.version } }).result
+        expect(reverted.workingVersions!["other.txt"]).toBe(initial.workingVersions!["other.txt"])
+        expect((await api.startReadChanges({ source }).result).workingVersions!["other.txt"]).not.toBe(initial.workingVersions!["other.txt"])
+        expect((await api.startReadChanges({ source, refresh: { ...refresh, version: "expired" } }).result).partial).toBeUndefined()
+    })
+
     test("keeps index-only differences visible when the worktree matches HEAD", async () => {
         let { path, api, source } = await repository()
         let initial = await readFile(resolve(path, "file.txt"))

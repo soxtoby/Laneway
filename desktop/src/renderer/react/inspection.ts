@@ -202,7 +202,7 @@ export interface Inspection extends RepositoryStore<InspectionSnapshot> {
     /** Reads every Working Changes list again, keeping each on screen until a different one arrives. */
     refreshWorking(): void
     /** Staging affects just this worktree and comparisons that include its changes. */
-    refreshIndex(repositoryId: string, path: string, stagedToken?: string): Promise<void>
+    refreshIndex(repositoryId: string, path: string, stagedToken?: string, paths?: string[]): Promise<void>
     /** Reads a column's Working Changes again; `quiet` keeps the current list until a different one arrives. */
     readWorking(columnId: string, quiet?: boolean): Promise<void>
     /** Reads a list again after it failed. */
@@ -861,7 +861,7 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
         return state && diff ? { state, diff } : undefined
     }
 
-    async function read(repositoryId: string, state: ColumnState, group: string, source: DiffSource, quiet = false) {
+    async function read(repositoryId: string, state: ColumnState, group: string, source: DiffSource, quiet = false, paths?: string[]) {
         let files = state.files[group] ?? { source, loading: false, open: true }
         let generation = (state.generations[group] ?? 0) + 1
         state.generations[group] = generation
@@ -875,11 +875,18 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
         let next: FilesState
         try {
             let includeIgnored = group == "working" && state.showIgnored
-            let result = await api.readChanges(repositoryId, requestId(state, group), { source, includeIgnored })
+            let refresh = paths?.length && files.inventory ? { version: files.inventory.version, paths } : undefined
+            let result = await api.readChanges(repositoryId, requestId(state, group), { source, includeIgnored, refresh })
             if (state.generations[group] != generation)
                 return
             if (!result.ok)
                 throw new Error(result.error.message)
+            if (result.inventory.partial) {
+                queueMicrotask(() => {
+                    if (alive(state) && state.generations[group] == generation)
+                        void readWorkingFor(repositoryId, state, true)
+                })
+            }
             if (keep && files.inventory?.version == result.inventory.version && !files.error)
                 return
             next = { ...state.files[group]!, source: result.inventory.source, inventory: result.inventory, loading: false, error: undefined }
@@ -1028,9 +1035,9 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
         return { label, files: targets }
     }
 
-    function readWorkingFor(repositoryId: string, state: ColumnState, quiet: boolean) {
+    function readWorkingFor(repositoryId: string, state: ColumnState, quiet: boolean, paths?: string[]) {
         if (state.worktreePath)
-            return read(repositoryId, state, "working", { kind: "working", worktreePath: state.worktreePath }, quiet)
+            return read(repositoryId, state, "working", { kind: "working", worktreePath: state.worktreePath }, quiet, paths)
         return Promise.resolve()
     }
 
@@ -1123,13 +1130,13 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
             histories.refresh(activeId)
         },
 
-        async refreshIndex(repositoryId, path, stagedToken) {
+        async refreshIndex(repositoryId, path, stagedToken, paths) {
             await Promise.all(
                 allStates(repositoryId).map(state => {
                     if (state.worktreePath == path) {
                         state.indexRevision = (state.indexRevision ?? 0) + 1
                         state.stagedToken = stagedToken
-                        return readWorkingFor(repositoryId, state, true)
+                        return readWorkingFor(repositoryId, state, true, paths)
                     }
                     let source = state.comparisonSource
                     if (source?.kind == "refs" && (source.fromWorktreePath == path || source.worktreePath == path))

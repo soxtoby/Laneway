@@ -353,7 +353,12 @@ export function createAppController(api: Api): AppController {
                 offerUndo(repositoryId, "worktree.checked-out", `Checked out ${target} in ${into} (detached).`)
             }
         },
-        transitioned: (repositoryId, path) => path ? inspection.refreshIndex(repositoryId, path) : rewritten(),
+        transitioned: (repositoryId, path) => {
+            if (!path)
+                return rewritten()
+            let pending = columns.snapshotFor(repositoryId)?.columns.find(column => column.worktree?.path == path)?.pendingIndex
+            return inspection.refreshIndex(repositoryId, path, undefined, pending && [...pending.keys()])
+        },
     })
 
     let conflicts = createConflicts({
@@ -605,11 +610,11 @@ export function createAppController(api: Api): AppController {
                 notify,
                 mutating,
                 staged: feedback.staged,
-                changed: async (refreshGraph, stagedToken, committed) => {
+                changed: async (refreshGraph, stagedToken, committed, paths) => {
                     if (refreshGraph)
                         await Promise.all([inspection.readWorking(columnId, true), columns.reconcile(repositoryId, committed)])
                     else
-                        await inspection.refreshIndex(repositoryId, path, stagedToken)
+                        await inspection.refreshIndex(repositoryId, path, stagedToken, paths)
                 },
             }),
 

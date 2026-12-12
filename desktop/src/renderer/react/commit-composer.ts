@@ -58,7 +58,7 @@ export interface ComposerOptions {
     blocked: boolean
     notify(notice: Notice): void
     /** Reads Working Changes again, and the Branch Graph too when the operation changed what it shows. */
-    changed(refreshGraph: boolean, stagedToken?: string, committed?: LocalResult["committed"]): Promise<void>
+    changed(refreshGraph: boolean, stagedToken?: string, committed?: LocalResult["committed"], paths?: string[]): Promise<void>
     /** Marks a local operation running or finished, so quiet refreshes wait for it. */
     mutating(busy: boolean, keepFeedback?: boolean): void
     staged(repositoryId: string, id: string | undefined, path: string, files: ChangedFile[], unstage: boolean): void
@@ -126,7 +126,7 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
                     staged(repositoryId, response.result.operationId, path, files, request.unstage)
                     token = response.result.stagedToken
                 }
-                await changed(false, token)
+                await changed(false, token, undefined, [...state().staging.keys()])
             } while (queue.length)
         } catch (error) {
             // Later gestures may depend on the failed move. Keep earlier successes and reconcile against Git.

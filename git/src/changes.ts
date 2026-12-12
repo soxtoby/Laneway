@@ -16,8 +16,7 @@ interface ChangesSnapshot {
     inventory: ChangesInventory
     cwd: string
     headId: string
-    indexPath?: string
-    indexEntries?: string
+    includeIgnored?: boolean
     attributes: Map<string, string>
 }
 
@@ -31,7 +30,7 @@ export function startChangesRead(
     cache?: ChangesReadCache,
 ): GitTask<ChangesInventory> {
     let reader = operation(start)
-    let result = readSnapshot(descriptor, reader, request).then(snapshot => {
+    let result = readSnapshot(descriptor, reader, request, cache).then(snapshot => {
         reader.check()
         if (cache) {
             let key = snapshotKey(snapshot.inventory.source, snapshot.inventory.version)
@@ -158,7 +157,10 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
     if (before && (before.headId != headId || before.attributes != attributes))
         throw stale()
     let evidence = source.kind == "working"
-        ? await Promise.all([snapshot.indexEntries, ...[file.path, ...(file.oldPath ? [file.oldPath] : [])].map(path => stamp(resolve(cwd, path)))])
+        ? await Promise.all([
+            snapshot.inventory.workingVersions?.[file.path],
+            ...[file.path, ...(file.oldPath ? [file.oldPath] : [])].map(path => stamp(resolve(cwd, path))),
+        ])
         : undefined
     let collector = patchCollector(request.offset ?? 0, Boolean(stage))
     let summary = collector.summary
@@ -514,7 +516,22 @@ function snapshotKey(source: DiffSource, version: string) {
     return JSON.stringify([source, version])
 }
 
-async function readSnapshot(descriptor: RepositoryDescriptor, reader: Reader, request: ChangesRequest): Promise<ChangesSnapshot> {
+// Rename detection, submodules and attribute rules can cross the path boundary. Keep those reads whole.
+function canRefresh(previous: ChangesSnapshot, paths: Set<string>) {
+    if (!previous.inventory.workingVersions || !paths.size || paths.size >= previous.inventory.files.length || [...paths].join(" ").length > 12000)
+        return false
+    let found = 0
+    for (let file of previous.inventory.files) {
+        if (!paths.has(file.path))
+            continue
+        if (file.status != "modified" || file.oldPath || file.submodule || /(^|\/)\.git(attributes|ignore)$/.test(file.path))
+            return false
+        found++
+    }
+    return found == paths.size
+}
+
+async function readSnapshot(descriptor: RepositoryDescriptor, reader: Reader, request: ChangesRequest, cache?: ChangesReadCache): Promise<ChangesSnapshot> {
     let cwd = await directory(descriptor, reader, request.source)
 
     if (request.source.kind == "refs" || request.source.kind == "comparison") {
@@ -551,31 +568,56 @@ async function readSnapshot(descriptor: RepositoryDescriptor, reader: Reader, re
     }
     if (request.source.kind == "working") {
         let headBefore = await head(reader, cwd)
-        let status = await workingStatus(reader, cwd, request.includeIgnored)
-        let files = parseStatus(status)
+        let previous = request.refresh && cache?.get(snapshotKey(request.source, request.refresh.version))
+        let paths = new Set(request.refresh?.paths)
+        let reuse = previous && previous.cwd == cwd && previous.headId == headBefore
+                && previous.includeIgnored == !!request.includeIgnored && canRefresh(previous, paths)
+            ? previous
+            : undefined
+        let records = new Map<string, string>()
+        let status = await workingStatus(reader, cwd, request.includeIgnored, reuse ? [...paths] : [])
+        let files = parseStatus(status, records)
+        if (reuse && files.some(file => !paths.has(file.path) || file.status != "modified" || file.oldPath))
+            return readSnapshot(descriptor, reader, { source: request.source, includeIgnored: request.includeIgnored })
 
-        let [headAfter, attributes, stamps, indexPath, indexEntries] = await Promise.all([
+        let [headAfter, attributes, stamps] = await Promise.all([
             head(reader, cwd),
             readAttributes(reader, cwd, request.source, files),
-            Promise.all(files.filter(file => !file.ignored).map(file => stamp(resolve(cwd, file.path)))),
-            reader.run(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]),
-            reader.run(cwd, ["ls-files", "--stage", "-z"]),
+            Promise.all(files.map(file => file.ignored ? undefined : stamp(resolve(cwd, file.path)))),
         ])
         if (headBefore != headAfter)
             throw stale()
 
+        // Porcelain v2 carries the index object IDs, stages and modes for every changed path.
+        let versions = new Map(
+            files.map((file, i) => [file.path, hash(JSON.stringify([headBefore, records.get(file.path), stamps[i], attributes.get(file.path)]))]),
+        )
+        if (reuse) {
+            for (let file of reuse.inventory.files) {
+                if (paths.has(file.path))
+                    continue
+                files.push(file)
+                versions.set(file.path, reuse.inventory.workingVersions![file.path]!)
+                let attrs = reuse.attributes.get(file.path)
+                if (attrs)
+                    attributes.set(file.path, attrs)
+            }
+            files.sort((left, right) => left.path.localeCompare(right.path))
+        }
+        let version = hash(headBefore + files.map(file => versions.get(file.path)).join(""))
         return {
             inventory: {
                 source: request.source,
-                version: hash(headBefore + status + JSON.stringify(stamps) + JSON.stringify([...attributes]) + indexEntries),
+                version,
                 parents: [],
                 files,
+                workingVersions: Object.fromEntries(versions),
+                ...(reuse ? { partial: true } : {}),
             },
             cwd,
             headId: headBefore,
-            indexPath: indexPath.trim(),
-            indexEntries,
             attributes,
+            includeIgnored: !!request.includeIgnored,
         }
     }
 
@@ -720,7 +762,7 @@ async function readAttributes(reader: Reader, cwd: string, source: DiffSource, f
     return attributes
 }
 
-function parseStatus(output: string): ChangedFile[] {
+function parseStatus(output: string, records?: Map<string, string>): ChangedFile[] {
     let fields = output.split("\0")
     let files: ChangedFile[] = []
     for (let index = 0; index < fields.length; index++) {
@@ -729,6 +771,9 @@ function parseStatus(output: string): ChangedFile[] {
             continue
         let type = record[0]
         if (type == "?" || type == "!") {
+            // A staged deletion can also have an untracked replacement at the same path.
+            let path = record.slice(2)
+            records?.set(path, (records.get(path) ?? "") + record)
             files.push({
                 path: record.slice(2),
                 status: type == "?" ? "added" : "ignored",
@@ -744,6 +789,7 @@ function parseStatus(output: string): ChangedFile[] {
         if (!count)
             continue
         let parts = record.split(" ")
+        records?.set(parts.slice(count).join(" "), type == "2" ? record + "\0" + fields[index + 1] : record)
         let xy = parts[1]
         let code = xy.replaceAll(".", "")[0] ?? "M"
         files.push({

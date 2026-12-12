@@ -23,6 +23,7 @@
 
 ### Changed
 
+- Staging and Undo refresh affected files first, then check the rest of the worktree in the background.
 - Commits run faster and stop if another Git client changes HEAD or the index during signing.
 - Commits, branch renames and tags appear while the rest of the Branch Graph refreshes.
 - Undo and Redo show recent staging changes, branch renames and tags while Git works.

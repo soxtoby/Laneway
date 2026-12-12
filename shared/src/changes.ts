@@ -58,12 +58,17 @@ export interface ChangedFile {
 
 export interface ChangesRequest {
     source: DiffSource
+    /** Recheck the staged paths against a cached Working Changes list first. */
+    refresh?: { version: string; paths: string[] }
     includeIgnored?: boolean
     offset?: number
 }
 
 export interface ChangesInventory {
     source: DiffSource
+    workingVersions?: Record<string, string>
+    /** Reused other paths. Follow with a full quiet read. */
+    partial?: boolean
     version: string
     files: ChangedFile[]
     parents: string[]
@@ -208,6 +213,7 @@ export let FileListViewSchema = z.object({
 
 export let ChangesRequestSchema = z.object({
     source: DiffSourceSchema,
+    refresh: z.object({ version: z.string(), paths: z.array(z.string()) }).optional(),
     includeIgnored: z.boolean().optional(),
     offset: z.number().int().nonnegative().optional(),
 })
