@@ -23,6 +23,7 @@
 
 ### Changed
 
+- Staging a file keeps unrelated diffs and their selections in place.
 - Staging several files in quick succession runs faster. Each action still has its own Undo.
 - Staging and Undo stay responsive while open comparisons refresh.
 - Staging and Undo refresh affected files first, then check the rest of the worktree in the background.

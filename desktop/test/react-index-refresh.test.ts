@@ -1,6 +1,68 @@
 import { expect, test } from "bun:test"
-import { createInspection } from "../src/renderer/react/inspection"
+import { createInspection, diffKey } from "../src/renderer/react/inspection"
 import { inspectionScenario } from "./renderer-fixtures"
+
+test("staging rereads only changed diffs and preserves selections through reconciliation", async () => {
+    let { api, graph } = inspectionScenario(["a", "b"])
+    let path = graph.branches[1].checkedOut[0].path
+    let reads: string[] = []
+    let version = "first"
+    let delayed = Promise.withResolvers<void>()
+    let inspection = createInspection({
+        api: {
+            ...api,
+            async readChanges(...args) {
+                let result = await api.readChanges(...args)
+                if (result.ok) {
+                    result.inventory.version = version
+                    result.inventory.workingVersions = { a: version, b: "stable" }
+                    if (version == "staged")
+                        result.inventory.files = result.inventory.files.map(file => file.path == "a" ? { ...file, unstaged: false } : file)
+                    result.inventory.partial = !!args[2].refresh
+                }
+                return result
+            },
+            async readFileDiff(...args) {
+                let request = args[2]
+                reads.push(request.path)
+                if (request.inventoryVersion == "second")
+                    await delayed.promise
+                let result = await api.readFileDiff(...args)
+                if (result.ok)
+                    result.page.version = request.inventoryVersion!
+                return result
+            },
+        },
+        notify: () => () => {},
+        displayOrder: files => files,
+    })
+    inspection.retain(graph.repositoryId, [{ id: "work", worktreePath: path }], graph)
+    await Bun.sleep(0)
+    let group = "working-unstaged"
+    let column = () => inspection.snapshot().columns.work
+    let key = diffKey(group, "b")
+    inspection.openDiffColumn("work", group)
+    await Bun.sleep(0)
+    expect(reads).toEqual(["a", "b"])
+    inspection.select("work", group, column().files[group].inventory!.files)
+    inspection.selectLines("work", key, [2])
+    version = "second"
+    await inspection.refreshIndex(graph.repositoryId, path, undefined, ["a"])
+    await Bun.sleep(0)
+    expect(reads).toEqual(["a", "b", "a"])
+    version = "third"
+    await inspection.refreshIndex(graph.repositoryId, path)
+    delayed.resolve()
+    await Bun.sleep(0)
+    expect(reads).toEqual(["a", "b", "a", "a"])
+    expect(column().diffs[diffKey(group, "a")].page?.version).toBe("third")
+    expect(column().selected).toEqual(["working-unstaged:b"])
+    expect(column().diffs[key].selection?.lineIds).toEqual([2])
+    version = "staged"
+    await inspection.refreshIndex(graph.repositoryId, path)
+    expect(column().diffs[diffKey(group, "a")]).toBeUndefined()
+    expect(reads).toEqual(["a", "b", "a", "a"])
+})
 
 test("a slow comparison neither blocks staging nor overwrites a newer result", async () => {
     let { api, graph } = inspectionScenario()

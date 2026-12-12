@@ -27,6 +27,7 @@ export interface FileDiffState {
 interface DiffInput {
     source?: DiffSource
     inventoryVersion?: string
+    workingVersions?: Record<string, string>
     entireFile?: boolean
     ignoreWhitespace?: boolean
     unavailable?: boolean
@@ -79,7 +80,7 @@ export function createDiffSession(options: Options) {
 
     async function load(diff: FileDiffState, input: DiffInput, more: boolean, how: "fresh" | "refresh" | "reread") {
         let source = input.source
-        if (!source || !options.alive() || how == "refresh" && (diff.loading || diff.refreshing))
+        if (!source || !options.alive())
             return
 
         let previous = diff.page
@@ -175,7 +176,8 @@ export function createDiffSession(options: Options) {
 let viewChanged = "Diff view changed. Change Selection cleared."
 
 function pageKey(input: DiffInput, path: string, view: DiffView) {
-    return JSON.stringify([input.source, input.inventoryVersion, path, view, !!input.entireFile, !!input.ignoreWhitespace])
+    let version = input.workingVersions?.[path] ?? input.inventoryVersion
+    return JSON.stringify([input.source, version, path, view, !!input.entireFile, !!input.ignoreWhitespace])
 }
 
 function textLength(page: FileDiffPage) {

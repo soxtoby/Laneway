@@ -698,6 +698,7 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
         return {
             source: files?.source,
             inventoryVersion: files?.inventory?.version,
+            workingVersions: files?.inventory?.workingVersions,
             entireFile: state.diffColumn?.entireFiles,
             ...(ignoreWhitespace ? { ignoreWhitespace } : {}),
             unavailable: !!files?.error,
@@ -890,9 +891,6 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
             if (keep && files.inventory?.version == result.inventory.version && !files.error)
                 return
             next = { ...state.files[group]!, source: result.inventory.source, inventory: result.inventory, loading: false, error: undefined }
-            // A changed list can't keep a selection made in the old one.
-            if (files.inventory && files.inventory.version != result.inventory.version)
-                state.selected = state.selected.filter(id => !id.startsWith(`${group}:`) && !(group == "working" && id.startsWith("working-")))
         } catch (error) {
             if (state.generations[group] != generation)
                 return
@@ -903,16 +901,16 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
         let shownBefore = shown && listsFiles(state.files[shown.group])
         state.files[group] = next
         let inventory = next.inventory
-        for (let diff of Object.values(state.diffs)) {
-            if (diff.group != group && !(group == "working" && diff.group.startsWith("working-")))
-                continue
-            if (next.error || !inventory) {
-                diff.selection = undefined
-                diff.page = undefined
-            } else if (!inventory.files.some(file => file.path == diff.path && !file.ignored))
-                closeDiff(state, diff)
-            else if (quiet)
-                queueMicrotask(() => void state.session.read(diff, diffInput(state, diff.group), false, true))
+        function unchanged(path: string) {
+            let version = files.inventory?.workingVersions?.[path]
+            return typeof version == "string" && version == inventory?.workingVersions?.[path]
+        }
+        if (!next.error && files.inventory && files.inventory.version != inventory?.version) {
+            state.selected = state.selected.filter(id => {
+                if (group == "working" && (id.startsWith("working:") || id.startsWith("working-")))
+                    return unchanged(id.slice(id.indexOf(":") + 1))
+                return !id.startsWith(`${group}:`)
+            })
         }
         // Working Changes show as a staged list above an unstaged one, both views of the one inventory.
         if (group == "working" && next.inventory) {
@@ -924,6 +922,29 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
                         files: next.inventory.files.filter(file => view == "staged" ? file.staged : file.unstaged || file.untracked),
                     },
                 }
+            }
+        }
+        let visible = new Map<string, Set<string>>()
+        for (let diff of Object.values(state.diffs)) {
+            if (diff.group != group && !(group == "working" && diff.group.startsWith("working-")))
+                continue
+            if (next.error || !inventory) {
+                diff.selection = undefined
+                diff.page = undefined
+                continue
+            }
+            let paths = visible.get(diff.group)
+            if (!paths) {
+                paths = new Set(state.files[diff.group]?.inventory?.files.filter(file => !file.ignored).map(file => file.path))
+                visible.set(diff.group, paths)
+            }
+            if (!paths.has(diff.path))
+                closeDiff(state, diff)
+            else if (quiet && (!unchanged(diff.path) || diff.error || files.error)) {
+                queueMicrotask(() => {
+                    if (state.diffs[diffKey(diff.group, diff.path)] == diff && state.files[group] == next)
+                        void state.session.read(diff, diffInput(state, diff.group), false, true)
+                })
             }
         }
         // A diff column whose list has emptied, as once every Working Change is committed, has nothing left to show.
