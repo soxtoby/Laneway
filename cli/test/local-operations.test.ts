@@ -27,7 +27,8 @@ test("reading the commit header, creating a branch and staging a file skip unrel
     await executeOperationCommand({ command: "local", request: branch, noWait: false }, path)
     expect(git(path, "rev-parse", "topic")).toBe(branch.commit!)
     let stage: LocalRequest = { action: "stage", path, files: ["a.txt"], unstage: false }
-    await executeOperationCommand({ command: "local", request: stage, noWait: false }, path)
+    let result = await executeOperationCommand({ command: "local", request: stage, noWait: false }, path) as LocalResult
+    expect(result.stagedToken).toBe((await preview(path, { action: "commit-info", path, review: true })).token)
     expect(git(path, "show", ":a.txt")).toBe("selected")
     await transition(path, "undo")
     expect(git(path, "show", ":a.txt")).toBe("base")

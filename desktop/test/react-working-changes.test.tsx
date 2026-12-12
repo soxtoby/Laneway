@@ -316,7 +316,7 @@ describe("React Working Changes", () => {
 
     test("the commit composer stages, keeps a cancelled draft, and commits the staged files", async () => {
         let scenario = inspectionScenario()
-        let staged = false, committed = false, version = 0
+        let staged = false, committed = false, version = 0, reviews = 0
         let draft = { title: "", message: "", branch: "" }
         let mutations: LocalRequest[] = []
         let app = await startReactApp({
@@ -333,8 +333,11 @@ describe("React Working Changes", () => {
                 return { ok: true, inventory: { ...result.inventory, version: String(version), files } }
             },
             localOperation: async (_id, request, token) => {
-                if (request.action == "commit-info")
+                if (request.action == "commit-info") {
+                    if (request.review)
+                        reviews++
                     return previewResult({ token: request.review ? String(version) : "", staged })
+                }
                 if (request.action == "commit" && token != String(version))
                     throw new Error("Stale commit preview")
                 mutations.push(request)
@@ -343,6 +346,8 @@ describe("React Working Changes", () => {
                 if (request.action == "commit")
                     committed = true
                 version++
+                if (request.action == "stage")
+                    return { ok: true, result: { type: "result", command: "local", status: "performed", stagedToken: String(version) } }
                 return performed()
             },
         })
@@ -360,6 +365,7 @@ describe("React Working Changes", () => {
         expect(button(workingChanges(), "Commit all changes (2)").hasAttribute("disabled")).toBe(false)
 
         await app.act(() => press(button(workingChanges(), "Stage all")))
+        expect(reviews).toBe(1)
         expect(mutations[0]).toEqual({ action: "stage", path: "D:\\Source\\inspection", files: ["src/file.txt", "other.txt"], unstage: false })
         expect(rowNames(tree("Staged files"))).toContain("src/file.txt")
         expect(rowNames(tree("Staged files"))).not.toContain("other.txt")

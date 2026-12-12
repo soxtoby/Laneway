@@ -8,7 +8,7 @@ import { Menu, MenuItem, MenuSection, MenuTrigger, Separator } from "@laneway/ui
 import { TextArea, TextField } from "@laneway/ui/kit/TextField"
 import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import clsx from "clsx"
-import { memo, type ReactNode, type RefObject, useCallback, useEffect, useState } from "react"
+import { memo, type ReactNode, type RefObject, useCallback, useEffect, useEffectEvent, useState } from "react"
 import { Button as AriaButton, Form } from "react-aria-components"
 import type { ColumnView } from "./branch-workspace"
 import { type CommitComposer, defaultBranchName } from "./commit-composer"
@@ -53,7 +53,7 @@ export function WorkingChanges(
 ) {
     let [composer] = useState(createComposer)
     useEffect(() => void composer.start(), [composer])
-    useEffect(() => composer.indexChanged(), [composer, inspected?.indexRevision])
+
     let state = useSnapshot(composer)
     let [expanded, setExpanded] = useState(true)
     let working = inspected?.files.working
@@ -66,6 +66,8 @@ export function WorkingChanges(
         })
     }
     let staged = files.filter(file => file.staged)
+    let indexChanged = useEffectEvent(() => composer.indexChanged(working?.inventory?.files.some(file => file.staged) ? inspected?.stagedToken : undefined))
+    useEffect(() => indexChanged(), [inspected?.indexRevision])
     let unstaged = files.filter(file => file.unstaged || file.untracked)
     let disabled = state.busy || blocked || stagingFiles
     let clean = working?.inventory != undefined && files.length == 0 && !state.composing && !state.stashing

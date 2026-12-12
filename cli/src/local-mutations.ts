@@ -120,6 +120,10 @@ export async function prepareLocal(
     }
 }
 
+function stagedToken(current: Awaited<ReturnType<typeof readRegisteredWorktrees>>[number], index: string) {
+    return createHash("sha256").update(JSON.stringify(["staged", current.path, current.head, current.branchRef, index])).digest("hex")
+}
+
 async function localReview(repository: RepositoryGit, path: string, worktrees: Awaited<ReturnType<typeof readRegisteredWorktrees>>, committing: boolean) {
     let diff = await repository.run(path, ["diff", "--cached", "--quiet", "--exit-code"])
     if (diff.exitCode != 0 && diff.exitCode != 1)
@@ -129,8 +133,7 @@ async function localReview(repository: RepositoryGit, path: string, worktrees: A
         // A staged commit consumes HEAD and the index. Never run clean filters on unrelated working files.
         let current = worktrees.find(w => normalize(w.path) == normalize(path))!
         let index = await text(repository, path, ["write-tree"])
-        let token = createHash("sha256").update(JSON.stringify(["staged", current.path, current.head, current.branchRef, index])).digest("hex")
-        return { refs: {}, token, staged }
+        return { refs: {}, token: stagedToken(current, index), staged }
     }
     let [refs, remotes, trees] = await Promise.all([
         readRecordedRefs(repository),
@@ -174,6 +177,8 @@ export async function mutateLocal(
         if (files && !files.length)
             throw new Error("Choose at least one file.")
 
+        // Reuse the worktree read from preparation and the index tree retained for Undo.
+        let current = (await readRegisteredWorktrees(repository)).find(w => normalize(w.path) == normalize(path))!
         await expectedRefs.index(path, async () => {
             if (request.unstage) {
                 if (await head(repository, path))
@@ -184,6 +189,9 @@ export async function mutateLocal(
                 await run(["--literal-pathspecs", "add", "-A", "--", ...(files ?? ["."])])
             }
         })
+        let change = expectedRefs.trees.at(-1)
+        if (change?.type == "index")
+            result.stagedToken = stagedToken(current, change.after)
     } else if (request.action == "branch-create") {
         let parent = request.commit ?? await head(repository, path)
         if (parent)

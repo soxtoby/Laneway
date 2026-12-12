@@ -38,7 +38,7 @@ export interface CommitComposer extends Store<ComposerSnapshot> {
     /** Names the branch a detached worktree's commit creates. */
     nameBranch(name: string): void
     stage(files: ChangedFile[], unstage: boolean): Promise<void>
-    indexChanged(): void
+    indexChanged(stagedToken?: string): void
     /** Commits the staged files, or every change when none are staged, amending the last commit in its form; continues past a hook review. */
     commit(): Promise<void>
     dismissHook(): void
@@ -58,7 +58,7 @@ export interface ComposerOptions {
     blocked: boolean
     notify(notice: Notice): void
     /** Reads Working Changes again, and the Branch Graph too when the operation changed what it shows. */
-    changed(refreshGraph: boolean): Promise<void>
+    changed(refreshGraph: boolean, stagedToken?: string): Promise<void>
     /** Marks a local operation running or finished, so quiet refreshes wait for it. */
     mutating(busy: boolean): void
 }
@@ -114,14 +114,16 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
         mutating(true)
         try {
             do {
+                let token: string | undefined
                 while (queue.length) {
                     let response = await api.localOperation(repositoryId, queue.shift()!)
                     if (!response.ok)
                         throw new Error(response.error.message)
                     if (response.result.status != "performed")
                         throw new Error(response.result.message ?? "Staging failed.")
+                    token = response.result.stagedToken
                 }
-                await changed(false)
+                await changed(false, token)
             } while (queue.length)
         } catch (error) {
             // Later gestures may depend on the failed move. Keep earlier successes and reconcile against Git.
@@ -265,9 +267,15 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
 
         stage,
 
-        indexChanged() {
-            if (state().composing || state().stashing)
+        indexChanged(stagedToken) {
+            let { composing, stashing, preview } = state()
+            if (stagedToken && composing && preview && !stashing) {
+                previewGeneration++
+                refreshing = undefined
+                set({ preview: { ...preview, staged: true, token: stagedToken } })
+            } else if (composing || stashing) {
                 refreshInBackground()
+            }
         },
 
         commit: () => act(commit),

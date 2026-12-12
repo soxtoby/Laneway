@@ -78,6 +78,8 @@ export let LocalResultSchema = z.object({
     command: z.enum(["local", "local-preview"]),
     status: z.enum(["performed", "preview", "hook-review", "failed"]),
     preview: LocalPreviewSchema.optional(),
+    /** Valid for a staged commit only. An empty index diff still requires a review of all working files. */
+    stagedToken: z.string().optional(),
     message: z.string().optional(),
     changedFiles: z.array(z.string()).optional(),
     hookToken: z.string().optional(),

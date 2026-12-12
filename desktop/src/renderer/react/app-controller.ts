@@ -592,11 +592,11 @@ export function createAppController(api: Api): AppController {
                 blocked,
                 notify,
                 mutating,
-                changed: async refreshGraph => {
+                changed: async (refreshGraph, stagedToken) => {
                     if (refreshGraph)
                         await Promise.all([inspection.readWorking(columnId, true), columns.refresh(false)])
                     else
-                        await inspection.refreshIndex(repositoryId, path)
+                        await inspection.refreshIndex(repositoryId, path, stagedToken)
                 },
             }),
 
