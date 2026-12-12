@@ -27,8 +27,8 @@ type ParsedOperationArguments =
 
 type OpenedRepository = { version: string; commonDirectory: string }
 
-let commandLineExitCode = args[0] == "--stage-stream"
-    ? await stageStream(args.slice(1))
+let commandLineExitCode = args[0] == "--operation-stream"
+    ? await operationStream(args.slice(1))
     : args[0] == "--compact-recovery" && args.length == 3
     ? await compactWhenIdle(process.cwd(), args[1]!, args[2]!).then(() => 0, () => 1)
     : await runCommandLine(args)
@@ -179,27 +179,44 @@ async function echo(message: string, delayMs: number, json: boolean) {
 }
 
 // Only the process is shared. Each gesture reopens the repository, takes the lock and records its own operation.
-async function stageStream(flags: string[]) {
-    for await (let request of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
-        let code = await runOperationCommand("local", [...flags, "--json", "--request", request], true)
+async function operationStream(flags: string[]) {
+    for await (let line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+        let message
+        try {
+            message = JSON.parse(line)
+        } catch {
+            message = undefined
+        }
+        let { request, token } = message ?? {}
+        let action = request?.action
+        let args = [...flags, "--json"]
+        let command: "local" | "local-preview" | "undo" | "redo"
+        if (action == "undo" || action == "redo")
+            command = action
+        else if (action == "commit-info" || action == "commit" || action == "stage" && request.files?.length) {
+            command = action == "stage" || token ? "local" : "local-preview"
+            args.push("--request", JSON.stringify(request))
+            if (typeof token == "string" && token)
+                args.push("--expected", token)
+        } else {
+            writeError({ type: "error", code: "usage.invalid-argument", message: "Choose a supported desktop operation." }, true)
+            return ExitCode.usage
+        }
+        let code = await runOperationCommand(command, args, true)
         if (code != ExitCode.ok)
             return code
     }
     return ExitCode.ok
 }
 
-async function runOperationCommand(command: Exclude<OperationCommand["command"], "git">, commandArguments: string[], staging = false) {
+async function runOperationCommand(command: Exclude<OperationCommand["command"], "git">, commandArguments: string[], streaming = false) {
     let parsed = parseOperationArguments(command, commandArguments)
     if (!parsed.ok) {
         writeError(parsed.error, parsed.json)
         return ExitCode.usage
     }
 
-    if (staging && (parsed.command.command != "local" || parsed.command.request.action != "stage" || !parsed.command.request.files?.length)) {
-        writeError({ type: "error", code: "usage.invalid-argument", message: "Choose files to stage or unstage." }, true)
-        return ExitCode.usage
-    }
-    let cancellation = staging ? undefined : monitorCancellation()
+    let cancellation = streaming ? undefined : monitorCancellation()
     try {
         let settings = await readSettings(process.env.LANEWAY_SETTINGS_PATH)
         let command = parsed.command.command == "pull" || parsed.command.command == "fetch" || parsed.command.command == "publish"

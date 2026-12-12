@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
-import { type EngineCommandResult, runRepositoryCommand, stageFiles } from "../src/main/engine"
+import { type EngineCommandResult, runDesktopOperation } from "../src/main/engine"
 
 let samples = Number(process.argv[2] ?? 10)
 assert(Number.isSafeInteger(samples) && samples > 0, "Provide a positive sample count.")
@@ -43,7 +43,11 @@ try {
     let repository = await openRepository(path)
     let { descriptor } = repository
     let source = { kind: "working" as const, worktreePath: path }
-    let command = (...args: string[]) => runRepositoryCommand(descriptor, { enginePath, args }).result
+    let command = (request: Parameters<typeof runDesktopOperation>[2], token?: string) => {
+        let run = runDesktopOperation(enginePath, descriptor, request, token)
+        closed = run.closed
+        return run.result
+    }
     let read = () => repository.startReadChanges({ source }).result
     let paths = files.slice(0, 2)
     console.log(`Git ${descriptor.git.version}, ${tracked} tracked files, ${changed} modified files, 3 worktrees, ${samples} samples after warmup`)
@@ -61,11 +65,11 @@ try {
         assert.equal(partial.version, full.version)
         assert.deepEqual(partial.files, full.files)
         assert.deepEqual(full.files.filter(file => file.staged).map(file => file.path), paths)
-        performed(await measure("Undo", () => command("undo")))
+        performed(await measure("Undo", () => command({ action: "undo" })))
         assert.equal(git("diff", "--name-only", "--cached"), paths[0])
-        performed(await measure("Redo", () => command("redo")))
-        let request = JSON.stringify({ action: "commit", path, title: `Round ${i}`, message: "" })
-        performed(await measure("Commit", () => command("local", "--request", request, "--expected", second.token)))
+        performed(await measure("Redo", () => command({ action: "redo" })))
+        let request = { action: "commit" as const, path, title: `Round ${i}`, message: "" }
+        performed(await measure("Commit", () => command(request, second.token)))
         assert.equal(git("log", "-1", "--format=%s"), `Round ${i}`)
         if (i == 0)
             timings.clear()
@@ -77,7 +81,7 @@ try {
     })))
 
     async function stage(file: string) {
-        let run = stageFiles(enginePath, descriptor, { action: "stage", path, files: [file], unstage: false })
+        let run = runDesktopOperation(enginePath, descriptor, { action: "stage", path, files: [file], unstage: false })
         closed = run.closed
         let result = performed(await run.result)
         assert(result.command == "local" && result.stagedToken)

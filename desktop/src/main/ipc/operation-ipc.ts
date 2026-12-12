@@ -7,7 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { CommitDrafts } from "../commit-drafts"
 import { WorkingDiscards } from "../discard"
-import { type EngineCommandResult, runRepositoryCommand, stageFiles } from "../engine"
+import { type EngineCommandResult, runDesktopOperation, runRepositoryCommand } from "../engine"
 import { removeGitLockfiles } from "../git-lockfiles"
 import { runPublish } from "../publish"
 import type { OpenRepositories } from "../repositories"
@@ -292,8 +292,8 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
                     requestArgs = ["--request-file", requestPath]
                 }
 
-                let output = request.action == "stage" && request.files?.length && !token
-                    ? await stageFiles(enginePath, repository.descriptor, request).result
+                let output = request.action == "stage" && request.files?.length && !token || request.action == "commit" || request.action == "commit-info"
+                    ? await runDesktopOperation(enginePath, repository.descriptor, request, token).result
                     : await runRepositoryCommand(repository.descriptor, {
                         enginePath,
                         args: [
@@ -429,10 +429,9 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
                     throw new Error("Choose undo or redo.")
 
                 let repository = repositories.worktreeRepository(repositoryId)
-                let result = await runRepositoryCommand(repository.descriptor, {
-                    enginePath,
-                    args: [action, ...(action == "undo" && typeof basename == "string" ? ["--worktree-basename", basename] : [])],
-                }).result
+                let result = action == "undo" && typeof basename == "string"
+                    ? await runRepositoryCommand(repository.descriptor, { enginePath, args: [action, "--worktree-basename", basename] }).result
+                    : await runDesktopOperation(enginePath, repository.descriptor, { action }).result
                 if (result.exitCode)
                     throw new Error(result.messages.find(message => message.type == "error")?.message ?? result.diagnostics)
 

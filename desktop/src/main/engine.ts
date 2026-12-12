@@ -94,21 +94,23 @@ export function runRepositoryCommand(repository: RepositoryDescriptor, options: 
     return run
 }
 
-let staging = new Map<string, ReturnType<typeof startStaging>>()
+let idleSessions = new Map<string, ReturnType<typeof startSession>>()
 
-/** The composer waits for each reply before sending the next gesture. Never retry an ambiguous write. */
-export function stageFiles(enginePath: string, repository: RepositoryDescriptor, request: Extract<LocalRequest, { action: "stage" }>) {
-    let key = JSON.stringify([enginePath, repository.mainWorktree, repository.commonDirectory, repository.git, request.path])
-    let session = staging.get(key) ?? startStaging(enginePath, repository, key)
-    staging.delete(key)
-    return { pid: session.pid, closed: session.closed, result: session.send(request) }
+type DesktopOperation = Extract<LocalRequest, { action: "stage" | "commit-info" | "commit" }> | { action: "undo" | "redo" }
+
+/** Only idle processes can be reused. Concurrent commands have independent replies. Never retry an ambiguous write. */
+export function runDesktopOperation(enginePath: string, repository: RepositoryDescriptor, request: DesktopOperation, token?: string) {
+    let key = JSON.stringify([enginePath, repository.mainWorktree, repository.commonDirectory, repository.git])
+    let session = idleSessions.get(key) ?? startSession(enginePath, repository, key)
+    idleSessions.delete(key)
+    return { pid: session.pid, closed: session.closed, result: session.send(request, token) }
 }
 
-function startStaging(enginePath: string, repository: RepositoryDescriptor, key: string) {
+function startSession(enginePath: string, repository: RepositoryDescriptor, key: string) {
     let { mainWorktree, commonDirectory, git } = repository
     let child = spawn(
         enginePath,
-        ["--stage-stream", "--git-path", git.path, "--opened-repository", JSON.stringify({ commonDirectory, version: git.version })],
+        ["--operation-stream", "--git-path", git.path, "--opened-repository", JSON.stringify({ commonDirectory, version: git.version })],
         {
             cwd: mainWorktree,
             stdio: ["pipe", "pipe", "ignore"],
@@ -120,33 +122,34 @@ function startStaging(enginePath: string, repository: RepositoryDescriptor, key:
     let failure: Error | undefined
     function close(error?: Error) {
         clearTimeout(idle)
-        if (staging.get(key) == session)
-            staging.delete(key)
+        if (idleSessions.get(key) == session)
+            idleSessions.delete(key)
         failure ??= error
         child.stdin.end()
     }
     child.once("error", close)
     child.stdin.on("error", close)
-    child.once("close", () => close(new Error("The staging Engine closed unexpectedly.")))
+    child.once("close", () => close(new Error("The Laneway Engine closed unexpectedly.")))
     let session = {
         pid: child.pid,
         closed: new Promise<void>(resolve => child.once("close", () => resolve())),
-        async send(request: LocalRequest) {
+        async send(request: DesktopOperation, token?: string) {
             clearTimeout(idle)
             try {
-                child.stdin.write(JSON.stringify(request) + "\n")
+                child.stdin.write(JSON.stringify({ request, token }) + "\n")
                 let line = await lines.next()
                 if (line.done)
-                    throw failure ?? new Error("The staging Engine closed without a reply.")
+                    throw failure ?? new Error("The Laneway Engine closed without a reply.")
                 let message = parseEngineMessage(line.value)
-                if (message.type == "result" && message.command == "local" && message.status == "performed" && !failure && !staging.has(key)) {
-                    staging.set(key, session)
+                let failed = message.type == "error" || "status" in message && message.status == "failed"
+                if (!failed && message.type == "result" && !failure && !idleSessions.has(key)) {
+                    idleSessions.set(key, session)
                     idle = setTimeout(close, 1000).unref()
                 } else {
                     close()
                 }
                 scheduleMaintenance(enginePath, repository)
-                return { messages: [message], diagnostics: "", exitCode: message.type == "error" ? 1 : 0 }
+                return { messages: [message], diagnostics: "", exitCode: failed ? 1 : 0 }
             } catch (error) {
                 close()
                 throw error

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { inspectEngine, parseEngineIdentity, parseEngineMessage, resolveEnginePath, runEngineCommand, runRepositoryCommand, stageFiles } from "../src/main/engine"
+import { inspectEngine, parseEngineIdentity, parseEngineMessage, resolveEnginePath, runDesktopOperation, runEngineCommand, runRepositoryCommand } from "../src/main/engine"
 import { runPublish } from "../src/main/publish"
 
 let enginePath = join(import.meta.dir, "../../cli/bin/lane.exe")
@@ -64,7 +64,7 @@ describe("Laneway Engine client", () => {
     test("rapid staging shares an Engine while Undo reverses one gesture at a time", async () => {
         let path = await repositoryWithoutRemote()
         let { descriptor } = await openRepository(path)
-        let stage = (file: string) => stageFiles(enginePath, descriptor, { action: "stage", path, files: [file], unstage: false })
+        let stage = (file: string) => runDesktopOperation(enginePath, descriptor, { action: "stage", path, files: [file], unstage: false })
         await writeFile(join(path, "file.txt"), "first\n")
         let first = stage("file.txt")
         expect((await first.result).messages[0]).toMatchObject({ status: "performed" })
@@ -76,11 +76,25 @@ describe("Laneway Engine client", () => {
         expect(staged()).toBe("file.txt\nother.txt")
         await writeFile(join(path, "file.txt"), "later\n")
         for (let remaining of ["file.txt", ""]) {
-            expect((await runRepositoryCommand(descriptor, { enginePath, args: ["undo"] }).result).exitCode).toBe(0)
+            let undo = runDesktopOperation(enginePath, descriptor, { action: "undo" })
+            expect(undo.pid).toBe(first.pid)
+            expect((await undo.result).exitCode).toBe(0)
             expect(staged()).toBe(remaining)
         }
         expect(await Bun.file(join(path, "file.txt")).text()).toBe("later\n")
-        await second.closed
+        let redo = runDesktopOperation(enginePath, descriptor, { action: "redo" })
+        expect(redo.pid).toBe(first.pid)
+        expect((await redo.result).exitCode).toBe(0)
+        let review = runDesktopOperation(enginePath, descriptor, { action: "commit-info", path, review: true })
+        expect(review.pid).toBe(first.pid)
+        let result = (await review.result).messages[0]
+        if (result.type != "result" || result.command != "local-preview" || !result.preview)
+            throw new Error(JSON.stringify(result))
+        let commit = runDesktopOperation(enginePath, descriptor, { action: "commit", path, title: "First only", message: "" }, result.preview.token)
+        expect(commit.pid).toBe(first.pid)
+        expect((await commit.result).messages[0]).toMatchObject({ status: "performed" })
+        expect(await Bun.file(join(path, "file.txt")).text()).toBe("later\n")
+        await commit.closed
     }, 30000)
 
     test("reuses an opened repository only while Git still reports the same common directory", async () => {
