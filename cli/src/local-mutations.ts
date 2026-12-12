@@ -7,7 +7,7 @@ import { basename, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { mutateComposition, prepareComposition } from "./composition/composition"
 import { commitAuthor, rawCommit } from "./composition/composition-commits"
 import { applyStashConflict } from "./conflicts/conflict-operations"
-import { type ChangeRecorder, workingStatus, worktreeTrees } from "./operations/change-recorder"
+import { changedPaths, type ChangeRecorder, indexPaths, workingStatus, worktreeTrees } from "./operations/change-recorder"
 import { readRecordedRefs } from "./operations/repository-snapshot"
 import { captureWorktreeState as captureHookFiles } from "./worktrees/worktree-state"
 
@@ -40,7 +40,8 @@ export async function prepareLocal(
         if (current && await pathExists(join(current.gitDirectory, marker)))
             throw new Error("Finish or abort the existing Git operation first.")
     }
-    if ((await repository.command(path, ["ls-files", "--unmerged", "-z"])).length)
+    // Immediate staging must write the existing index tree before it can change anything. Git rejects unmerged entries there.
+    if (!(immediate && request.action == "stage") && (await repository.command(path, ["ls-files", "--unmerged", "-z"])).length)
         throw new Error("Resolve existing index conflicts first.")
 
     let branch = current?.branchRef?.replace(/^refs\/heads\//, "")
@@ -192,7 +193,11 @@ export async function mutateLocal(
         let change = expectedRefs.trees.at(-1)
         if (change?.type == "index") {
             result.stagedToken = stagedToken(current, change.after)
-            result.indexPaths = files
+            // The selected paths may include unchanged entries or entire directories.
+            // If this optional read fails, replay can still recover the paths from the retained trees.
+            let paths = await changedPaths(repository, path, change.before, change.after).then(indexPaths, () => undefined)
+            if (paths)
+                change.paths = result.indexPaths = paths
         }
     } else if (request.action == "branch-create") {
         let parent = request.commit ?? await head(repository, path)

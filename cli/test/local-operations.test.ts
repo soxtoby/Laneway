@@ -35,6 +35,22 @@ test("reading the commit header, creating a branch and staging a file skip unrel
     expect(git(path, "show", ":a.txt")).toBe("base")
 }, 60_000)
 
+test("Undo ignores an unchanged selected file that another client stages later", async () => {
+    let path = await fixture()
+    await commitFile(path, "b.txt", "unchanged")
+    await writeFile(join(path, "a.txt"), "updated\n")
+    let request: LocalRequest = { action: "stage", path, files: ["a.txt", "b.txt"], unstage: false }
+    let result = await executeOperationCommand({ command: "local", request, noWait: false }, path) as LocalResult
+    expect(result.indexPaths).toEqual(["a.txt"])
+    await writeFile(join(path, "b.txt"), "later\n")
+    git(path, "add", "b.txt")
+    await transition(path, "undo")
+    expect(git(path, "diff", "--cached", "--name-only")).toBe("b.txt")
+    await transition(path, "redo")
+    expect(git(path, "show", ":b.txt")).toBe("later")
+    expect(git(path, "show", ":a.txt")).toBe("updated")
+}, 60_000)
+
 test("undo and redo stage only the chosen path, keeping later edits and unrelated staging", async () => {
     let path = await fixture()
     await writeFile(join(path, "a.txt"), "staged\n")

@@ -3,7 +3,7 @@ import { rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { applyStashConflict, dropStash } from "../conflicts/conflict-operations"
 import { moveRegistration, recreateRegistration, registrationObjects, removeRegistration, setRegistrationLock } from "../worktrees/worktree-registration"
-import { type ChangeRecorder, type Trees, worktreeTrees } from "./change-recorder"
+import { changedPaths, type ChangeRecorder, indexPaths, type Trees, worktreeTrees } from "./change-recorder"
 import { OperationRuntimeError } from "./operation-contracts"
 import type { Change } from "./operation-record"
 import { metadataPath, readStashList } from "./repository-snapshot"
@@ -174,18 +174,18 @@ async function applyIndex(repo: RepositoryGit, change: Extract<Change, { type: "
     if (!worktree)
         return
     let path = worktree.path
-    let paths = await changedPaths(repo, path, change.before, change.after)
-    recorder.indexPaths = paths.toString().split("\0").filter(Boolean)
+    let paths = change.paths ? Buffer.from(change.paths.join("\0") + "\0") : await changedPaths(repo, path, change.before, change.after)
+    recorder.indexPaths = change.paths ?? indexPaths(paths)
     if (paths.length) {
         await recorder.index(
             path,
             () => repo.command(path, ["--literal-pathspecs", "reset", "-q", change.after, "--pathspec-from-file=-", "--pathspec-file-nul"], paths),
         )
+        // If another client changed the index, the reverse operation may affect a smaller set of paths.
+        let done = recorder.trees.at(-1)
+        if (done?.type == "index" && done.path == path && done.before == change.before && done.after == change.after && recorder.indexPaths)
+            done.paths = recorder.indexPaths
     }
-}
-
-function changedPaths(repo: RepositoryGit, path: string, before: string, after: string) {
-    return before == after ? Buffer.alloc(0) : repo.command(path, ["diff-tree", "-r", "--no-renames", "--name-only", "-z", before, after])
 }
 
 /** A file can also collide with a directory replacing it, in either direction. */

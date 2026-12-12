@@ -3,6 +3,19 @@ import type { Change, Registration } from "./operation-record"
 
 export type Trees = { index: string; files: string }
 
+export async function changedPaths(repo: RepositoryGit, path: string, before: string, after: string) {
+    return before == after ? Buffer.alloc(0) : repo.command(path, ["diff-tree", "-r", "--no-renames", "--name-only", "-z", before, after])
+}
+
+/** Large lists and names that cannot round-trip through JSON stay represented by their Git trees. */
+export function indexPaths(names: Buffer) {
+    if (!names.length || names.length > 64 * 1024)
+        return
+    let text = names.toString()
+    if (Buffer.from(text).equals(names))
+        return text.split("\0").filter(Boolean)
+}
+
 /**
  * Collects what a mutation changes. Refs it reports here are informational; the operation runtime finds ref, HEAD,
  * registration, stash, configuration and metadata changes by comparing snapshots, and only content changes to a

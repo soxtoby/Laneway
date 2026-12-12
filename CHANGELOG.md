@@ -23,6 +23,7 @@
 
 ### Changed
 
+- Undo and Redo reuse the list of files changed by staging.
 - Sidebar checks and background refreshes wait for interactive Git actions to finish.
 - Working Changes refreshes faster when several columns are open.
 - The commit form closes as soon as Git confirms a commit or amend.
