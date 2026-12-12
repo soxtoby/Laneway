@@ -140,6 +140,18 @@ for (let format of ["sha1", "sha256"]) {
     }, 30_000)
 }
 
+test("a completed migration skips later automatic scans but explicit recovery can import older clients' refs", async () => {
+    let { path, git, repo } = await fixture("sha1")
+    await migrateRecoveryRefs(repo)
+    let ref = "refs/laneway/recovery/older/before/0"
+    let head = git("rev-parse", "HEAD")
+    git("update-ref", ref, head)
+    await migrateRecoveryRefs(await connectRepository(path))
+    expect(git("rev-parse", ref)).toBe(head)
+    await migrateRecoveryRefs(await connectRepository(path), true)
+    expect(git("for-each-ref", ref)).toBe("")
+})
+
 test("desktop retention protects new objects immediately and consolidates them in a separate idle process", async () => {
     let { path, git, repo, keeps } = await fixture("sha1")
     deferCompaction(repo)

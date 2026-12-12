@@ -73,7 +73,22 @@ export async function releaseRecoveryObjects(repository: RepositoryGit, operatio
         await compactStore(repository, store, operations)
 }
 
-export async function migrateRecoveryRefs(repository: RepositoryGit) {
+/** Shared by all worktrees. An explicit recover can import refs left by an older client used after migration. */
+export async function migrateRecoveryRefs(repository: RepositoryGit, rescan = false) {
+    let directory = join(repository.descriptor.commonDirectory, "laneway")
+    let marker = join(directory, "recovery-refs-migrated-v1")
+    if (!rescan && await pathExists(marker))
+        return
+    await importRecoveryRefs(repository)
+    // Only mark a completed import. A lost marker simply repeats the check on the next invocation.
+    await mkdir(directory, { recursive: true })
+    await writeFile(marker, "", { flag: "wx" }).catch(error => {
+        if (error.code != "EEXIST")
+            throw error
+    })
+}
+
+async function importRecoveryRefs(repository: RepositoryGit) {
     let output = (await repository.command(repository.descriptor.mainWorktree, ["for-each-ref", "--format=%(refname) %(objectname)", "refs/laneway/recovery/"]))
         .toString()
     let refs = output.trim().split("\n").filter(Boolean).map(line => line.split(" "))

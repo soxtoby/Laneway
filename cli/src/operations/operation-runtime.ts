@@ -822,7 +822,7 @@ class OperationRuntime {
     }
 
     async recover(automatic = false): Promise<RecoveryResult> {
-        await migrateRecoveryRefs(this.repository)
+        await migrateRecoveryRefs(this.repository, !automatic)
         let pending = await this.store.readPendingExecutions()
         let recovered: RecoveredExecution[] = []
 
