@@ -28,6 +28,7 @@ test("reading the commit header, creating a branch and staging a file skip unrel
     expect(git(path, "rev-parse", "topic")).toBe(branch.commit!)
     let stage: LocalRequest = { action: "stage", path, files: ["a.txt"], unstage: false }
     let result = await executeOperationCommand({ command: "local", request: stage, noWait: false }, path) as LocalResult
+    expect(result.indexPaths).toEqual(["a.txt"])
     expect(result.stagedToken).toBe((await preview(path, { action: "commit-info", path, review: true })).token)
     expect(git(path, "show", ":a.txt")).toBe("selected")
     await transition(path, "undo")
@@ -42,12 +43,12 @@ test("undo and redo stage only the chosen path, keeping later edits and unrelate
     await writeFile(join(path, "b.txt"), "also staged\n")
     git(path, "add", "b.txt")
 
-    expect(await transition(path, "undo")).toMatchObject({ indexWorktree: path })
+    expect(await transition(path, "undo")).toMatchObject({ indexWorktree: path, indexPaths: ["a.txt"] })
     expect(git(path, "show", ":a.txt")).toBe("base")
     expect(git(path, "show", ":b.txt")).toBe("also staged")
     expect(await readFile(join(path, "a.txt"), "utf8")).toBe("later\n")
 
-    expect(await transition(path, "redo")).toMatchObject({ indexWorktree: path })
+    expect(await transition(path, "redo")).toMatchObject({ indexWorktree: path, indexPaths: ["a.txt"] })
     expect(git(path, "show", ":a.txt")).toBe("staged")
     expect(git(path, "show", ":b.txt")).toBe("also staged")
     expect(await readFile(join(path, "a.txt"), "utf8")).toBe("later\n")

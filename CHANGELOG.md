@@ -23,6 +23,7 @@
 
 ### Changed
 
+- Stage, unstage, Undo and Redo are ready for another action while Working Changes refreshes.
 - Staging a file keeps unrelated diffs and their selections in place.
 - Staging several files in quick succession runs faster. Each action still has its own Undo.
 - Staging and Undo stay responsive while open comparisons refresh.

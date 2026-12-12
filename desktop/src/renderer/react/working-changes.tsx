@@ -59,17 +59,20 @@ export function WorkingChanges(
     let working = inspected?.files.working
     let files = working?.inventory?.files.filter(file => !file.ignored) ?? []
     let stagingFiles = state.staging.size > 0 || !!column.pendingIndex
-    if (stagingFiles) {
+    if (stagingFiles || inspected?.confirmedIndex) {
         files = files.map(file => {
             let pending = column.pendingIndex?.get(file.path)
             if (pending)
                 return { ...file, ...pending }
             let staged = state.staging.get(file.path)
-            return staged == undefined ? file : { ...file, staged, unstaged: !staged, untracked: false }
+            if (staged != undefined)
+                return { ...file, staged, unstaged: !staged, untracked: false }
+            let confirmed = inspected?.confirmedIndex?.get(file.path)
+            return confirmed ? { ...file, ...confirmed } : file
         })
     }
     let staged = files.filter(file => file.staged)
-    let indexChanged = useEffectEvent(() => composer.indexChanged(working?.inventory?.files.some(file => file.staged) ? inspected?.stagedToken : undefined))
+    let indexChanged = useEffectEvent(() => composer.indexChanged(staged.length ? inspected?.stagedToken : undefined))
     useEffect(() => indexChanged(), [inspected?.indexRevision])
     let unstaged = files.filter(file => file.unstaged || file.untracked)
     let disabled = state.busy || blocked || stagingFiles

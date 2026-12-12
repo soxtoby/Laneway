@@ -10,6 +10,7 @@ import { readDiffContext, readDiffImage, readFileVersion, readMarkdownVersions }
 import { createDiscards } from "./discard"
 import { type BlameState, type CommitDiffState, createFileHistories, type FileHistoryState } from "./file-histories"
 import { fileKind } from "./file-list-view"
+import type { IndexPreview } from "./history-feedback"
 import { createDiffSession, type FileDiffState } from "./inspection-diff-session"
 import { errorMessage, type Notice } from "./notice"
 import { sharedSnapshot } from "./shared-snapshot"
@@ -50,6 +51,7 @@ export interface ColumnInspection {
     /** A stage, unstage or its Undo/Redo invalidates the open form's review. */
     indexRevision?: number
     stagedToken?: string
+    confirmedIndex?: IndexPreview
     /**
      * Lists by group: `working`, its `working-staged` and `working-unstaged` views, stash or commit object IDs, a
      * comparison's `comparison`, and a Stash Column's `stash`.
@@ -202,7 +204,7 @@ export interface Inspection extends RepositoryStore<InspectionSnapshot> {
     /** Reads every Working Changes list again, keeping each on screen until a different one arrives. */
     refreshWorking(): void
     /** Staging affects just this worktree and comparisons that include its changes. */
-    refreshIndex(repositoryId: string, path: string, stagedToken?: string, paths?: string[]): Promise<void>
+    refreshIndex(repositoryId: string, path: string, stagedToken?: string, paths?: string[], confirmed?: IndexPreview): Promise<void>
     /** Reads a column's Working Changes again; `quiet` keeps the current list until a different one arrives. */
     readWorking(columnId: string, quiet?: boolean): Promise<void>
     /** Reads a list again after it failed. */
@@ -479,6 +481,7 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
             worktreePath: state.worktreePath,
             indexRevision: state.indexRevision,
             stagedToken: state.stagedToken,
+            confirmedIndex: state.confirmedIndex,
             files: { ...state.files },
             selected: state.selected,
             showIgnored: state.showIgnored,
@@ -888,7 +891,7 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
                         void readWorkingFor(repositoryId, state, true)
                 })
             }
-            if (keep && files.inventory?.version == result.inventory.version && !files.error)
+            if (keep && files.inventory?.version == result.inventory.version && !files.error && !(group == "working" && state.confirmedIndex))
                 return
             next = { ...state.files[group]!, source: result.inventory.source, inventory: result.inventory, loading: false, error: undefined }
         } catch (error) {
@@ -896,6 +899,8 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
                 return
             next = { ...state.files[group]!, loading: false, error: errorMessage(error) }
         }
+        if (group == "working")
+            state.confirmedIndex = undefined
         let diffColumn = state.diffColumn
         let shown = diffColumn && (diffColumn.group == group || group == "working" && diffColumn.group.startsWith("working-")) ? diffColumn : undefined
         let shownBefore = shown && listsFiles(state.files[shown.group])
@@ -1151,13 +1156,27 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
             histories.refresh(activeId)
         },
 
-        async refreshIndex(repositoryId, path, stagedToken, paths) {
+        async refreshIndex(repositoryId, path, stagedToken, paths, confirmed) {
             await Promise.all(
                 allStates(repositoryId).map(state => {
                     if (state.worktreePath == path) {
                         state.indexRevision = (state.indexRevision ?? 0) + 1
                         state.stagedToken = stagedToken
-                        return readWorkingFor(repositoryId, state, true, paths)
+                        if (!paths?.length)
+                            return readWorkingFor(repositoryId, state, true)
+                        // A second gesture can finish before the first read. Recheck both sets of paths.
+                        let preview = new Map(state.confirmedIndex)
+                        for (let file of paths) {
+                            let status = confirmed?.get(file)
+                            if (status)
+                                preview.set(file, status)
+                            else
+                                preview.delete(file)
+                        }
+                        state.confirmedIndex = preview
+                        publishFor(repositoryId, state)
+                        void readWorkingFor(repositoryId, state, true, [...new Set([...paths, ...preview.keys()])])
+                        return
                     }
                     let source = state.comparisonSource
                     if (source?.kind == "refs" && (source.fromWorktreePath == path || source.worktreePath == path))

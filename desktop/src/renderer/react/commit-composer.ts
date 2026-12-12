@@ -58,7 +58,13 @@ export interface ComposerOptions {
     blocked: boolean
     notify(notice: Notice): void
     /** Reads Working Changes again, and the Branch Graph too when the operation changed what it shows. */
-    changed(refreshGraph: boolean, stagedToken?: string, committed?: LocalResult["committed"], paths?: string[]): Promise<void>
+    changed(
+        refreshGraph: boolean,
+        stagedToken?: string,
+        committed?: LocalResult["committed"],
+        paths?: string[],
+        destinations?: ReadonlyMap<string, boolean>,
+    ): Promise<void>
     /** Marks a local operation running or finished, so quiet refreshes wait for it. */
     mutating(busy: boolean, keepFeedback?: boolean): void
     staged(repositoryId: string, id: string | undefined, path: string, files: ChangedFile[], unstage: boolean): void
@@ -116,6 +122,7 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
         try {
             do {
                 let token: string | undefined
+                let paths = new Set<string>()
                 while (queue.length) {
                     let { files, request } = queue.shift()!
                     let response = await api.localOperation(repositoryId, request)
@@ -125,8 +132,10 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
                         throw new Error(response.result.message ?? "Staging failed.")
                     staged(repositoryId, response.result.operationId, path, files, request.unstage)
                     token = response.result.stagedToken
+                    for (let file of response.result.indexPaths ?? request.files ?? [])
+                        paths.add(file)
                 }
-                await changed(false, token, undefined, [...state().staging.keys()])
+                await changed(false, token, undefined, [...paths], state().staging)
             } while (queue.length)
         } catch (error) {
             // Later gestures may depend on the failed move. Keep earlier successes and reconcile against Git.

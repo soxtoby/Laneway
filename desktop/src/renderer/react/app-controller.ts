@@ -353,11 +353,11 @@ export function createAppController(api: Api): AppController {
                 offerUndo(repositoryId, "worktree.checked-out", `Checked out ${target} in ${into} (detached).`)
             }
         },
-        transitioned: (repositoryId, path) => {
+        transitioned: (repositoryId, path, paths) => {
             if (!path)
                 return rewritten()
             let pending = columns.snapshotFor(repositoryId)?.columns.find(column => column.worktree?.path == path)?.pendingIndex
-            return inspection.refreshIndex(repositoryId, path, undefined, pending && [...pending.keys()])
+            return inspection.refreshIndex(repositoryId, path, undefined, paths ?? (pending && [...pending.keys()]), pending)
         },
     })
 
@@ -610,11 +610,18 @@ export function createAppController(api: Api): AppController {
                 notify,
                 mutating,
                 staged: feedback.staged,
-                changed: async (refreshGraph, stagedToken, committed, paths) => {
+                changed: async (refreshGraph, stagedToken, committed, paths, destinations) => {
                     if (refreshGraph)
                         await Promise.all([inspection.readWorking(columnId, true), columns.reconcile(repositoryId, committed)])
-                    else
-                        await inspection.refreshIndex(repositoryId, path, stagedToken, paths)
+                    else {
+                        await inspection.refreshIndex(
+                            repositoryId,
+                            path,
+                            stagedToken,
+                            paths,
+                            destinations && new Map([...destinations].map(([file, staged]) => [file, { staged, unstaged: !staged, untracked: false }])),
+                        )
+                    }
                 },
             }),
 

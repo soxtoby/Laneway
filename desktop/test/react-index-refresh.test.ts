@@ -64,6 +64,37 @@ test("staging rereads only changed diffs and preserves selections through reconc
     expect(reads).toEqual(["a", "b", "a", "a"])
 })
 
+test("successive index operations release the UI before reconciliation and combine their paths", async () => {
+    let { api, graph } = inspectionScenario(["a", "b", "c"])
+    let path = graph.branches[1].checkedOut[0].path
+    let waiting = Promise.withResolvers<void>()
+    let reads: string[][] = []
+    let inspection = createInspection({
+        api: {
+            ...api,
+            async readChanges(...args) {
+                if (args[2].refresh) {
+                    reads.push(args[2].refresh.paths)
+                    await waiting.promise
+                }
+                return api.readChanges(...args)
+            },
+        },
+        notify: () => () => {},
+        displayOrder: files => files,
+    })
+    inspection.retain(graph.repositoryId, [{ id: "work", worktreePath: path }], graph)
+    await Bun.sleep(0)
+    let status = { staged: true, unstaged: false, untracked: false }
+    for (let name of ["a", "b"])
+        await inspection.refreshIndex(graph.repositoryId, path, undefined, [name], new Map([[name, status]]))
+    expect(inspection.snapshot().columns.work.confirmedIndex?.size).toBe(2)
+    expect(reads.map(paths => paths.sort())).toEqual([["a"], ["a", "b"]])
+    waiting.resolve()
+    await Bun.sleep(0)
+    expect(inspection.snapshot().columns.work.confirmedIndex).toBeUndefined()
+})
+
 test("a slow comparison neither blocks staging nor overwrites a newer result", async () => {
     let { api, graph } = inspectionScenario()
     let path = graph.branches[1].checkedOut[0].path

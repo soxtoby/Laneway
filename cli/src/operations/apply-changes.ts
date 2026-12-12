@@ -175,6 +175,7 @@ async function applyIndex(repo: RepositoryGit, change: Extract<Change, { type: "
         return
     let path = worktree.path
     let paths = await changedPaths(repo, path, change.before, change.after)
+    recorder.indexPaths = paths.toString().split("\0").filter(Boolean)
     if (paths.length) {
         await recorder.index(
             path,

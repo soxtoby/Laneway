@@ -80,6 +80,7 @@ export let LocalResultSchema = z.object({
     preview: LocalPreviewSchema.optional(),
     /** Valid for a staged commit only. An empty index diff still requires a review of all working files. */
     stagedToken: z.string().optional(),
+    indexPaths: z.array(z.string()).optional(),
     operationId: z.string().optional(),
     committed: z.object({
         action: z.literal("commit"),

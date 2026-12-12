@@ -9,6 +9,7 @@ export type Trees = { index: string; files: string }
  * worktree's index and files need reporting, as the trees they replaced and the trees they left.
  */
 export class ChangeRecorder extends Map<string, string | null> {
+    indexPaths?: string[]
     readonly trees: Extract<Change, { type: "tree" | "index" }>[] = []
     /** Registrations removed with their Working Changes retained, by worktree id. */
     readonly removing = new Map<string, Registration>()

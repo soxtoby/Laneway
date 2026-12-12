@@ -190,8 +190,10 @@ export async function mutateLocal(
             }
         })
         let change = expectedRefs.trees.at(-1)
-        if (change?.type == "index")
+        if (change?.type == "index") {
             result.stagedToken = stagedToken(current, change.after)
+            result.indexPaths = files
+        }
     } else if (request.action == "branch-create") {
         let parent = request.commit ?? await head(repository, path)
         if (parent)

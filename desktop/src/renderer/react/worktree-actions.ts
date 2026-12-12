@@ -61,7 +61,7 @@ interface WorktreeActionsOptions {
      */
     completed(repositoryId: string, request: WorktreeRequest, context: WorktreeActionContext, branch?: string, createdPath?: string): Promise<void>
     /** Runs after an undo or redo. */
-    transitioned(repositoryId: string, indexWorktree?: string): Promise<void>
+    transitioned(repositoryId: string, indexWorktree?: string, paths?: string[]): Promise<void>
     mutating(busy: boolean, keepFeedback?: boolean): void
     beginTransition(repositoryId: string, action: "undo" | "redo"): (id?: string) => void
 }
@@ -173,7 +173,7 @@ export function createWorktreeActions({ api, completed, transitioned, mutating, 
                         throw new Error(result.error.message)
                     }
                     set({ restore: undefined })
-                    await transitioned(repositoryId, result.indexWorktree)
+                    await transitioned(repositoryId, result.indexWorktree, result.indexPaths)
                     id = result.operationId
                 } finally {
                     finish(id)

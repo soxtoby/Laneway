@@ -505,6 +505,7 @@ class OperationRuntime {
 
         await this.store.appendJournalPhase(executionId, operation.id, action, "finalized")
         crashIfRequested("finalized", crashAfter)
+        return indexWorktree(operation) ? recorder.indexPaths : undefined
     }
 
     private async changesSince(before: Snapshot | undefined, recorder: ChangeRecorder): Promise<Change[]> {
@@ -588,9 +589,10 @@ class OperationRuntime {
 
         if (operation.nativeUndo)
             await replayNativeUndo(this.repository, this.store, operation, "undo")
-        else if (operation.changes)
-            await this.transition(operation, "undo", crashAfter, basename)
-        else if (basename)
+        else if (operation.changes) {
+            let indexPaths = await this.transition(operation, "undo", crashAfter, basename)
+            return { ...transitionResult("undo", operation), indexPaths }
+        } else if (basename)
             throw new OperationRuntimeError("operation.precondition-failed", "An alternate basename is only available when undoing worktree removal.")
         else if (operation.checkpoint)
             await this.restoreCheckpoint(operation, "undo", crashAfter)
@@ -611,9 +613,10 @@ class OperationRuntime {
 
         if (operation.nativeUndo)
             await replayNativeUndo(this.repository, this.store, operation, "redo")
-        else if (operation.changes)
-            await this.transition(operation, "redo", crashAfter)
-        else if (operation.checkpoint)
+        else if (operation.changes) {
+            let indexPaths = await this.transition(operation, "redo", crashAfter)
+            return { ...transitionResult("redo", operation), indexPaths }
+        } else if (operation.checkpoint)
             await this.restoreCheckpoint(operation, "redo", crashAfter)
         else
             await this.applyOperation(operation, "redo", [], crashAfter)
