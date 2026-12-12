@@ -173,13 +173,18 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
             throw new Error(response.error.message)
         }
         let { status } = response.result
+        let committed = request.action == "commit" && status == "performed"
+        // Reopening Amend must wait for the new HEAD, even while the previous list is still visible.
+        let preview = state().preview
+        if (committed && preview)
+            set({ preview: { ...preview, token: "", lastCommit: undefined } })
         // The next commit needs a fresh token only while the form stays open.
         refreshInBackground(status != "performed" || state().composing && request.action != "commit")
-        await changed(
-            status == "failed" || request.action.startsWith("stash") || request.action == "commit" && status == "performed",
-            undefined,
-            response.result.committed,
-        )
+        let refresh = changed(status == "failed" || request.action.startsWith("stash") || committed, undefined, response.result.committed)
+        if (committed)
+            void refresh.catch(error => notify({ code: "commit.refresh", message: `Commit saved. Refresh failed: ${errorMessage(error)}` }))
+        else
+            await refresh
         if (status == "failed")
             throw new Error(response.result.message)
         return response.result
@@ -229,7 +234,7 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
         if (result.status == "hook-review")
             return set({ hook: result })
         set({ hook: undefined, composing: false, draft: { title: "", message: "", branch: "" } })
-        await save()
+        void save()
         // A post-commit hook failure is reported in the message and deserves to stay until dismissed.
         notify({ code: "commit.created", message: result.message ?? "Commit created.", transient: !result.message })
     }

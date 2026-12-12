@@ -327,6 +327,7 @@ describe("React Working Changes", () => {
     test("the commit composer stages, keeps a cancelled draft, and commits the staged files", async () => {
         let scenario = inspectionScenario()
         let staged = false, committed = false, version = 0, reviews = 0
+        let refresh = Promise.withResolvers<void>()
         let draft = { title: "", message: "", branch: "" }
         let mutations: LocalRequest[] = []
         let app = await startReactApp({
@@ -339,6 +340,8 @@ describe("React Working Changes", () => {
                 let result = await scenario.api.readChanges(...args)
                 if (!result.ok)
                     return result
+                if (committed)
+                    await refresh.promise
                 let files = committed ? [] : result.inventory.files.map((file, index) => ({ ...file, staged: staged && index == 0, unstaged: true }))
                 return { ok: true, inventory: { ...result.inventory, version: String(version), files } }
             },
@@ -398,6 +401,9 @@ describe("React Working Changes", () => {
         expect(mutations[1]).toMatchObject({ action: "commit", title: "Keep snapshot" })
         expect(draft.title).toBe("")
         expect(document.querySelector("[aria-label='Commit title']") == null).toBe(true)
+        expect(button(header(), "Commit…").hasAttribute("disabled")).toBe(false)
+        expect(toast()?.textContent).toContain("Commit created.")
+        await app.act(() => refresh.resolve())
         expect(selectionSummary()).toBeUndefined()
         expect(document.querySelector(".commit-notice") == null).toBe(true)
         expect(toast()?.textContent).toContain("Commit created.")

@@ -23,6 +23,7 @@
 
 ### Changed
 
+- The commit form closes as soon as Git confirms a commit or amend.
 - Commit previews, commits, Undo and Redo reuse a recently started Engine to reduce waiting.
 - Stage, unstage, Undo and Redo are ready for another action while Working Changes refreshes.
 - Staging a file keeps unrelated diffs and their selections in place.
