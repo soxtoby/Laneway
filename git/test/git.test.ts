@@ -11,6 +11,16 @@ afterEach(async () => {
 })
 
 describe("system Git", () => {
+    test("repository checks recognize promisor remotes and the last sparse checkout setting", async () => {
+        let path = await temporaryDirectory("laneway git config ")
+        expect(runGit(path, "init", "--quiet").exitCode).toBe(0)
+        expect(runGit(path, "config", "core.sparseCheckout", "on").exitCode).toBe(0)
+        expect((await openRepository(path)).descriptor).toMatchObject({ sparse: true, partial: false })
+        expect(runGit(path, "config", "--add", "core.sparseCheckout", "off").exitCode).toBe(0)
+        expect(runGit(path, "config", "remote.upstream.promisor", "true").exitCode).toBe(0)
+        expect((await openRepository(path)).descriptor).toMatchObject({ sparse: false, partial: true })
+    })
+
     test("parses vendor versions and enforces the V1 floor", () => {
         expect(parseGitVersion("git version 2.51.1.windows.1\n")).toBe("2.51.1")
         expect(() => parseGitVersion("git version 2.40.9")).toThrow(GitError)

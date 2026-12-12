@@ -54,6 +54,15 @@ test("undo and redo stage only the chosen path, keeping later edits and unrelate
     expect(git(path, "stash", "list")).toBe("")
 }, 60_000)
 
+test("a commit without hooks keeps Git's distinct author and committer identities", async () => {
+    let path = await fixture()
+    git(path, "config", "author.name", "Original Author")
+    git(path, "config", "committer.name", "Local Committer")
+    await writeFile(join(path, "a.txt"), "updated\n")
+    await perform(path, { action: "commit", path, title: "Update", message: "" })
+    expect(git(path, "log", "-1", "--format=%an / %cn")).toBe("Original Author / Local Committer")
+}, 60_000)
+
 test("a change to the index during commit signing stops the commit and keeps the outside staging", async () => {
     let path = await fixture()
     let before = git(path, "rev-parse", "HEAD")

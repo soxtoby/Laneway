@@ -321,12 +321,9 @@ export async function mutateLocal(
         if (!preview.branch)
             throw new Error("Create a branch for this worktree before committing.")
         return expectedRefs.index(path, async (): Promise<LocalResult> => {
-            let [previous, author, committer, hooks, gitDirectory] = await Promise.all([
-                head(repository, path),
+            let [{ previous, previousTree, hooks, gitDirectory }, author] = await Promise.all([
+                commitContext(repository, path),
                 text(repository, path, ["var", "GIT_AUTHOR_IDENT"]),
-                text(repository, path, ["var", "GIT_COMMITTER_IDENT"]),
-                installedHooks(repository, path, ["pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"]),
-                text(repository, path, ["rev-parse", "--absolute-git-dir"]),
             ])
             if (request.amend && !previous)
                 throw new Error("There is no commit to amend yet.")
@@ -338,7 +335,11 @@ export async function mutateLocal(
                 ? [previous]
                 : []
             let env: Record<string, string> = { GIT_EDITOR: ":" }
+            // Git resolves its own committer unless a hook also needs the same identity and timestamp.
+            let committer = hooks.size ? await text(repository, path, ["var", "GIT_COMMITTER_IDENT"]) : undefined
             for (let [role, value] of [["AUTHOR", author], ["COMMITTER", committer]] as const) {
+                if (value == undefined)
+                    continue
                 let identity = /^(.*) <([^>]*)> (.+)$/.exec(value)
                 if (!identity)
                     throw new Error(`Configure a valid Git ${role.toLowerCase()} identity.`)
@@ -422,7 +423,11 @@ export async function mutateLocal(
 
             let [tree, parentTree, signing] = await Promise.all([
                 text(repository, path, ["write-tree"]),
-                parents[0] ? text(repository, path, ["rev-parse", `${parents[0]}^{tree}`]) : text(repository, path, ["hash-object", "-t", "tree", "--stdin"]),
+                previousTree && !request.amend
+                    ? previousTree
+                    : parents[0]
+                    ? text(repository, path, ["rev-parse", `${parents[0]}^{tree}`])
+                    : text(repository, path, ["hash-object", "-t", "tree", "--stdin"]),
                 repository.run(path, ["config", "--bool", "--get", "commit.gpgsign"]),
             ])
             if (tree == parentTree || !preparedMessage.trim())
@@ -516,12 +521,17 @@ function tagPushFailure(name: string, remote: string, stdout: string, stderr: st
     let reason = redactGitText((refused ? [refused, ...said] : [stderr]).join("\n")).trim()
     return `Couldn't create tag ${name} on ${remote}${reason ? `: ${reason}` : "."}`
 }
-/** Hook files present in the worktree's hooks directory, honoring core.hooksPath like Git does. */
-async function installedHooks(repository: RepositoryGit, path: string, names: string[]) {
-    let directory = resolve(path, await text(repository, path, ["rev-parse", "--git-path", "hooks"]))
+/** Resolve the worktree paths and parent together. An unborn branch has no revision lines. */
+async function commitContext(repository: RepositoryGit, path: string) {
+    let output = await text(repository, path, ["rev-parse", "--absolute-git-dir", "--git-path", "hooks", "--revs-only", "HEAD", "HEAD^{tree}"])
+    let [gitDirectory, hookPath, previous, previousTree, extra] = output.split(/\r?\n/)
+    if (!gitDirectory || !hookPath || extra || Boolean(previous) != Boolean(previousTree))
+        throw new Error("Could not read Git commit details.")
+    let directory = resolve(path, hookPath)
+    let names = ["pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"]
     let present = await Promise.all(names.map(name => pathExists(join(directory, name))))
-
-    return new Set(names.filter((_, index) => present[index]))
+    let hooks = new Set(names.filter((_, index) => present[index]))
+    return { gitDirectory, previous: previous ?? null, previousTree, hooks }
 }
 async function saveMetadata(repository: RepositoryGit, value: LocalMetadata) {
     let path = join(repository.descriptor.commonDirectory, "laneway-local.json")

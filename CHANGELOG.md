@@ -26,7 +26,7 @@
 - Staging several files in quick succession runs faster. Each action still has its own Undo.
 - Staging and Undo stay responsive while open comparisons refresh.
 - Staging and Undo refresh affected files first, then check the rest of the worktree in the background.
-- Commits run faster and stop if another Git client changes HEAD or the index during signing.
+- Commits start fewer Git processes and stop if another Git client changes HEAD or the index during signing.
 - Commits, branch renames and tags appear while the rest of the Branch Graph refreshes.
 - Undo and Redo show recent staging changes, branch renames and tags while Git works.
 - Files move immediately when you stage or unstage them. Keep staging while Git catches up. Each action keeps its own Undo.

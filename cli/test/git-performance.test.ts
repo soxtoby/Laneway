@@ -32,15 +32,15 @@ test("common desktop operations stay within their Git process budgets", async ()
         await writeFile(join(path, "README.md"), "staged\n")
         let info = { action: "commit-info", path, review: false }
         expect((await runEngineAt(path, ["local-preview", "--request", JSON.stringify(info), ...flags])).exitCode).toBe(0)
-        let stage = await measure("stage", 9, "local", "--request", JSON.stringify({ action: "stage", path, files: ["README.md"], unstage: false }))
+        let stage = await measure("stage", 8, "local", "--request", JSON.stringify({ action: "stage", path, files: ["README.md"], unstage: false }))
         expect(stage.stagedToken).toBeString()
-        await measure("undo", 8, "undo")
-        await measure("redo", 8, "redo")
-        let review = await measure("review", 8, "local-preview", "--request", JSON.stringify({ ...info, review: true }))
+        await measure("undo", 7, "undo")
+        await measure("redo", 7, "redo")
+        let review = await measure("review", 7, "local-preview", "--request", JSON.stringify({ ...info, review: true }))
         expect(review.preview.token).toBe(stage.stagedToken)
         let commit = await measure(
             "commit",
-            30,
+            25,
             "local",
             "--request",
             JSON.stringify({ action: "commit", path, title: "Staged", message: "" }),

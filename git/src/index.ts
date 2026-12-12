@@ -520,7 +520,7 @@ export async function connectRepository(path: string, git?: GitSelection, requir
         throw new GitError("git.invalid-root", `The selected path is not a valid Git repository root: ${selectedPath}.`, { path: selectedPath })
     }
 
-    let [bare, details, worktreesResult, partialResult, sparseResult] = await Promise.all([
+    let [bare, details, worktreesResult, config] = await Promise.all([
         openedCommonDirectory ? undefined : runGitProcess({ installation, cwd: selectedDirectory, args: ["rev-parse", "--is-bare-repository"] }),
         runGitProcess({
             installation,
@@ -536,8 +536,11 @@ export async function connectRepository(path: string, git?: GitSelection, requir
             ],
         }),
         openedCommonDirectory ? undefined : runGitProcess({ installation, cwd: selectedDirectory, args: ["worktree", "list", "--porcelain", "-z"] }),
-        runGitProcess({ installation, cwd: selectedDirectory, args: ["config", "--get-regexp", "^remote\\..*\\.promisor$"] }),
-        runGitProcess({ installation, cwd: selectedDirectory, args: ["config", "--bool", "--get", "core.sparseCheckout"] }),
+        runGitProcess({
+            installation,
+            cwd: selectedDirectory,
+            args: ["config", "--null", "--bool", "--get-regexp", "^(remote\\..*\\.promisor|core\\.sparsecheckout)$"],
+        }),
     ])
     if (bare && bare.exitCode != 0 && await hasMissingLinkedWorktreeTarget(selectedDirectory)) {
         throw new GitError(
@@ -559,6 +562,9 @@ export async function connectRepository(path: string, git?: GitSelection, requir
         throw commandFailure(details, "Git could not inspect the repository.")
     if (worktreesResult && worktreesResult.exitCode != 0)
         throw commandFailure(worktreesResult, "Git could not list Registered Worktrees.")
+    if (config.exitCode != 0 && config.exitCode != 1)
+        throw commandFailure(config, "Git could not check for partial clones and sparse checkouts.")
+    let settings = config.stdout.toString().split("\0")
 
     let [rootResult, commonResult, gitDirectoryResult, formatResult, shallowResult] = details.stdout.toString().trim().split(/\r?\n/)
     if (!rootResult || !commonResult || !gitDirectoryResult || !formatResult || !shallowResult)
@@ -608,8 +614,8 @@ export async function connectRepository(path: string, git?: GitSelection, requir
         gitDirectory,
         objectFormat,
         shallow: shallowResult.trim() == "true",
-        partial: partialResult.exitCode == 0 && partialResult.stdout.length > 0,
-        sparse: sparseResult.exitCode == 0 && sparseResult.stdout.toString().trim() == "true",
+        partial: settings.some(entry => entry.startsWith("remote.")),
+        sparse: settings.findLast(entry => entry.startsWith("core.sparsecheckout\n")) == "core.sparsecheckout\ntrue",
         git: installation,
     }
 
