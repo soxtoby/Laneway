@@ -52,7 +52,7 @@ test("common desktop operations stay within their Git process budgets", async ()
         await writeFile(join(path, "new.txt"), "untracked\n")
         let request = JSON.stringify({ action: "stash-create", path, label: "Park work" })
         let stash = await measure("stashReview", 15, "local-preview", "--request", request)
-        let saved = await measure("stash", 28, "local", "--request", request, "--expected", stash.preview.token)
+        let saved = await measure("stash", 23, "local", "--request", request, "--expected", stash.preview.token)
         expect(saved.status).toBe("performed")
         expect(runGitAt(path, "status", "--porcelain").stdout.toString().trim()).toBe("")
         // Undo must not push every later stash back onto the list.

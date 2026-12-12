@@ -56,8 +56,8 @@ export class ChangeRecorder extends Map<string, string | null> {
     }
 
     /** Runs work that may change a worktree's index or files, recording the trees it found and left. */
-    async worktree<T>(path: string, work: () => Promise<T>): Promise<T> {
-        let before = await worktreeTrees(this.repo, path)
+    async worktree<T>(path: string, work: () => Promise<T>, reviewed?: Trees): Promise<T> {
+        let before = reviewed ?? await worktreeTrees(this.repo, path)
         let after: Trees | undefined
         try {
             return await work()

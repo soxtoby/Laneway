@@ -266,6 +266,27 @@ test("rename preserves upstream; delete detaches dirty worktree and undo reattac
 
     expect(git(path, "branch", "--show-current")).toBe("renamed")
 }, 60_000)
+test("a stash rejects edits after review and Undo restores the exact index, edits and untracked files", async () => {
+    let path = await fixture()
+    let request: LocalRequest = { action: "stash-create", path, label: "mixed" }
+    await writeFile(join(path, "a.txt"), "staged\n")
+    git(path, "add", "a.txt")
+    await writeFile(join(path, "a.txt"), "edited\n")
+    await writeFile(join(path, "new.txt"), "first\n")
+    let { token } = await preview(path, request)
+    await writeFile(join(path, "new.txt"), "later\n")
+    await expect(executeOperationCommand({ command: "local", request, token, noWait: false }, path)).rejects.toMatchObject({
+        code: "operation.precondition-failed",
+    })
+    expect(git(path, "stash", "list")).toBe("")
+    expect((await perform(path, request)).status).toBe("performed")
+    expect(git(path, "status", "--porcelain")).toBe("")
+    await transition(path, "undo")
+    expect(git(path, "show", ":a.txt")).toBe("staged")
+    expect(await readFile(join(path, "a.txt"), "utf8")).toBe("edited\n")
+    expect(await readFile(join(path, "new.txt"), "utf8")).toBe("later\n")
+}, 60_000)
+
 test("stash apply consumes stash, undo restores it, conflicts keep stash and marked Working Changes", async () => {
     let path = await fixture()
     await writeFile(join(path, "a.txt"), "stashed\n")

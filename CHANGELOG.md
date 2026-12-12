@@ -23,6 +23,7 @@
 
 ### Changed
 
+- Stashing edits takes less time, especially with many changed files.
 - Undoing a stash keeps the other stashes’ dates and authors intact, even in long stash lists.
 - Undo and Redo reuse the list of files changed by staging.
 - Sidebar checks and background refreshes wait for interactive Git actions to finish.

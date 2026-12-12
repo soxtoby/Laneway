@@ -7,7 +7,7 @@ import { basename, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { mutateComposition, prepareComposition } from "./composition/composition"
 import { commitAuthor, rawCommit } from "./composition/composition-commits"
 import { applyStashConflict } from "./conflicts/conflict-operations"
-import { changedPaths, type ChangeRecorder, indexPaths, workingStatus, worktreeTrees } from "./operations/change-recorder"
+import { changedPaths, type ChangeRecorder, indexPaths, type Trees, workingStatus, worktreeTrees } from "./operations/change-recorder"
 import { readRecordedRefs } from "./operations/repository-snapshot"
 import { captureWorktreeState as captureHookFiles } from "./worktrees/worktree-state"
 
@@ -24,7 +24,7 @@ export async function prepareLocal(
     prefix: string,
     expectedToken?: string,
     immediate = false,
-): Promise<{ preview: LocalPreview; before: { refs: Record<string, string> } }> {
+): Promise<{ preview: LocalPreview; before: { refs: Record<string, string>; trees?: Trees } }> {
     if (request.action == "compose" || request.action == "reword")
         return prepareComposition(repository, request, expectedToken)
     if (repository.descriptor.shallow || repository.descriptor.partial || repository.descriptor.sparse)
@@ -92,7 +92,8 @@ export async function prepareLocal(
     // paths mustn't add unrelated files to a temporary index just to check them again.
     let reviewing = !immediate && (request.action != "commit-info" || request.review)
     let fullPreview = !immediate && !expectedToken && request.action != "commit-info"
-    let needsStashes = request.action.startsWith("stash-") || request.action == "branch-rename" || request.action == "branch-delete"
+    let needsStashes = request.action.startsWith("stash-") && request.action != "stash-create" || request.action == "branch-rename"
+        || request.action == "branch-delete"
     // A detached commit may first create its branch with the same review.
     let committing = request.action == "commit" || request.action == "commit-info" || request.action == "branch-create" && !!request.path
     let [review, last, status, stashes] = await Promise.all([
@@ -103,7 +104,7 @@ export async function prepareLocal(
     ])
 
     return {
-        before: { refs: review?.refs ?? {} },
+        before: { refs: review?.refs ?? {}, trees: review?.trees },
         preview: {
             token: review?.token ?? "",
             affected,
@@ -143,7 +144,7 @@ async function localReview(repository: RepositoryGit, path: string, worktrees: A
     ])
     let heads = worktrees.map(w => [w.id, w.path, w.head, w.branchRef ?? null, w.missing])
     let token = createHash("sha256").update(JSON.stringify([refs, heads, trees])).update(remotes).digest("hex")
-    return { refs, token, staged }
+    return { refs, token, staged, trees }
 }
 
 export async function mutateLocal(
@@ -152,6 +153,7 @@ export async function mutateLocal(
     preview: LocalPreview,
     expectedRefs: ChangeRecorder,
     cancelled?: () => boolean,
+    reviewedTrees?: Trees,
 ): Promise<LocalResult> {
     if (request.action == "compose" || request.action == "reword")
         return mutateComposition(repository, request, preview, expectedRefs, cancelled)
@@ -279,8 +281,9 @@ export async function mutateLocal(
         if (!preview.files.length)
             throw new Error("There are no Working Changes to stash.")
 
-        await expectedRefs.worktree(path, () => run(["stash", "push", "--include-untracked", "-m", request.label.trim() || "Working Changes"]))
-        let stash = await repository.resolveRef("refs/stash")
+        await expectedRefs.worktree(path, () => run(["stash", "push", "--include-untracked", "-m", request.label.trim() || "Working Changes"]), reviewedTrees)
+        // The operation recorder also needs the post-push refs. Share that read under the mutation lock.
+        let stash = (await readRecordedRefs(repository))["refs/stash"] ?? null
 
         expectedRefs.set("refs/stash", stash)
         if (stash)

@@ -96,6 +96,11 @@ export type OperationCommandResult =
     | PublishResult
     | HistoricalEditResult
 
+type PreparedLocal = Awaited<ReturnType<typeof prepareLocal>>
+
+/** The journal has opened, but nothing has run that could need reversing. */
+class ReviewFailed extends Error {}
+
 interface RecordOptions {
     crashAfter?: JournalPhase
     /** An unrecorded mutation is still journaled, so an interruption reverses it, but never enters Operation History. */
@@ -169,10 +174,17 @@ class OperationRuntime {
         if (request.action == "commit-info")
             throw new OperationRuntimeError("operation.precondition-failed", "Commit information is read-only.")
         let immediate = token == undefined && isImmediateLocal(request)
-        let { preview } = await prepareLocal(this.repository, request, prefix, token, immediate)
-        if (!immediate && (!token || token != preview.token))
-            throw new OperationRuntimeError("operation.precondition-failed", "Repository content changed. Refresh and review the operation again.")
-        return this.applyPreparedLocal(request, preview, crashAfter)
+        let prepare = async () => {
+            let prepared = await prepareLocal(this.repository, request, prefix, token, immediate)
+            if (!immediate && (!token || token != prepared.preview.token))
+                throw new OperationRuntimeError("operation.precondition-failed", "Repository content changed. Refresh and review the operation again.")
+            return prepared
+        }
+        // Stash affects just its own worktree. Verify the files immediately before pushing, after journaling,
+        // so the same freshly read trees serve both token validation and Undo.
+        if (request.action == "stash-create")
+            return this.recordLocal(request, { affected: [request.path], prepare }, crashAfter)
+        return this.recordLocal(request, await prepare(), crashAfter)
     }
 
     async transfer(request: LocalRequest, crashAfter?: JournalPhase, prefix = "worktree/"): Promise<LocalResult> {
@@ -186,25 +198,28 @@ class OperationRuntime {
             ? !composition?.published.length && !composition?.removed.length && !composition?.conflicts.length
             : isFileExtraction(prepared.preview)
         if (immediate)
-            return this.applyPreparedLocal(request, prepared.preview, crashAfter)
+            return this.recordLocal(request, prepared, crashAfter)
 
         return { type: "result", command: "local-preview", status: "preview", preview: prepared.preview }
     }
 
-    private async applyPreparedLocal(
+    private async recordLocal(
         request: LocalRequest,
-        preview: Awaited<ReturnType<typeof prepareLocal>>["preview"],
+        review: PreparedLocal | { affected: string[]; prepare(): Promise<PreparedLocal> },
         crashAfter: JournalPhase | undefined,
     ): Promise<LocalResult> {
         let result: LocalResult = { type: "result", command: "local", status: "performed" }
 
         let operation = await this.record(
-            preview.affected,
+            "preview" in review ? review.preview.affected : review.affected,
             `local.${request.action}`,
             request.action == "commit" && request.amend ? "amend" : request.action.replaceAll("-", " "),
             async recorder => {
+                let { preview, before } = "preview" in review ? review : await review.prepare().catch(cause => {
+                    throw new ReviewFailed("The operation never started.", { cause })
+                })
                 try {
-                    result = await mutateLocal(this.repository, request, preview, recorder, () => this.cancellation.isCancelled())
+                    result = await mutateLocal(this.repository, request, preview, recorder, () => this.cancellation.isCancelled(), before.trees)
                 } catch (error) {
                     if (error instanceof LocalPreconditionError)
                         throw error
@@ -380,9 +395,9 @@ class OperationRuntime {
         try {
             await mutate(recorder, operation.id)
         } catch (error) {
-            if (error instanceof CommitChangedError) {
+            if (error instanceof CommitChangedError || error instanceof ReviewFailed) {
                 await this.abortBeforeCommit(executionId, operation, "apply")
-                throw error
+                throw error instanceof ReviewFailed ? error.cause : error
             }
             // A failure is unwound here rather than left as a pending execution, which would block every
             // later operation in the repository until recovery. Only a failed reversal stays pending.
