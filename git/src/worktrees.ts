@@ -306,16 +306,17 @@ export async function hasUniqueCommits(repository: RepositoryGit, worktree: Regi
 }
 
 /**
- * The tree of a worktree's files, including non-ignored untracked ones, laid over `base`. The temporary index starts as a
+ * The tree of a worktree's files, including non-ignored untracked ones, laid over `base` or the current index. The temporary index starts as a
  * copy of the worktree's own, so Git reuses its cached file stats instead of rehashing every file.
  */
-export async function workingFilesTree(repository: RepositoryGit, path: string, base: string) {
+export async function workingFilesTree(repository: RepositoryGit, path: string, base?: string) {
     let index = resolve(path, (await repository.command(path, ["rev-parse", "--git-path", "index"])).toString().trim())
     return withConflictScratch(async scratch => {
         let env = { GIT_INDEX_FILE: join(scratch, "index") }
         await copyIndex(index, env.GIT_INDEX_FILE)
         // Resetting keeps the cached stats of entries whose content matches the base.
-        await repository.command(path, ["read-tree", "--reset", base], undefined, env)
+        if (base)
+            await repository.command(path, ["read-tree", "--reset", base], undefined, env)
         await repository.command(path, ["add", "-A"], undefined, env)
         return (await repository.command(path, ["write-tree"], undefined, env)).toString().trim()
     })

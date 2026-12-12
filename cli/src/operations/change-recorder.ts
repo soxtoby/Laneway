@@ -75,9 +75,27 @@ export function workingStatus(repo: RepositoryGit, path: string) {
     return repo.command(path, ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=all"])
 }
 
-/** A clean worktree already has its files in the index. Only dirty worktrees need a temporary index. */
+/** Porcelain v1 -z puts the old path of a rename or copy in a separate field without status codes. */
+export function statusSummary(status: Buffer) {
+    let staged = false, unstaged = false, conflicted = false
+    let fields = status.toString().split("\0")
+    for (let i = 0; i < fields.length; i++) {
+        let field = fields[i]
+        if (!field)
+            continue
+        let xy = field.slice(0, 2)
+        staged ||= xy[0] != " " && xy[0] != "?"
+        unstaged ||= xy[1] != " "
+        conflicted ||= xy.includes("U") || xy == "AA" || xy == "DD"
+        if (/[RC]/.test(xy))
+            i++
+    }
+    return { staged, unstaged, conflicted }
+}
+
+/** With only staged changes the index already represents every working file. */
 export async function worktreeTrees(repo: RepositoryGit, path: string): Promise<Trees> {
     let [tree, status] = await Promise.all([repo.command(path, ["write-tree"]), workingStatus(repo, path)])
     let index = tree.toString().trim()
-    return { index, files: status.length ? await workingFilesTree(repo, path, index) : index }
+    return { index, files: statusSummary(status).unstaged ? await workingFilesTree(repo, path) : index }
 }

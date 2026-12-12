@@ -266,6 +266,19 @@ test("rename preserves upstream; delete detaches dirty worktree and undo reattac
 
     expect(git(path, "branch", "--show-current")).toBe("renamed")
 }, 60_000)
+test("a staged rename with a status-like name still includes untracked edits in a stash", async () => {
+    let path = await fixture()
+    await commitFile(path, "DD old.txt", "original")
+    git(path, "mv", "DD old.txt", "renamed.txt")
+    await writeFile(join(path, "extra.txt"), "extra\n")
+    let request: LocalRequest = { action: "stash-create", path, label: "rename" }
+    expect((await preview(path, request)).staged).toBe(true)
+    expect((await perform(path, request)).status).toBe("performed")
+    await transition(path, "undo")
+    expect(git(path, "show", ":renamed.txt")).toBe("original")
+    expect(await readFile(join(path, "extra.txt"), "utf8")).toBe("extra\n")
+}, 60_000)
+
 test("a stash rejects edits after review and Undo restores the exact index, edits and untracked files", async () => {
     let path = await fixture()
     let request: LocalRequest = { action: "stash-create", path, label: "mixed" }

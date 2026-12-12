@@ -7,7 +7,7 @@ import { basename, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { mutateComposition, prepareComposition } from "./composition/composition"
 import { commitAuthor, rawCommit } from "./composition/composition-commits"
 import { applyStashConflict } from "./conflicts/conflict-operations"
-import { changedPaths, type ChangeRecorder, indexPaths, type Trees, workingStatus, worktreeTrees } from "./operations/change-recorder"
+import { changedPaths, type ChangeRecorder, indexPaths, statusSummary, type Trees, workingStatus, worktreeTrees } from "./operations/change-recorder"
 import { readRecordedRefs } from "./operations/repository-snapshot"
 import { captureWorktreeState as captureHookFiles } from "./worktrees/worktree-state"
 
@@ -41,8 +41,14 @@ export async function prepareLocal(
             throw new Error("Finish or abort the existing Git operation first.")
     }
     // Immediate staging must write the existing index tree before it can change anything. Git rejects unmerged entries there.
-    if (!(immediate && request.action == "stage") && (await repository.command(path, ["ls-files", "--unmerged", "-z"])).length)
+    let stashStatus = request.action == "stash-create" ? statusSummary(await workingStatus(repository, path)) : undefined
+    if (
+        stashStatus
+            ? stashStatus.conflicted
+            : !(immediate && request.action == "stage") && (await repository.command(path, ["ls-files", "--unmerged", "-z"])).length
+    ) {
         throw new Error("Resolve existing index conflicts first.")
+    }
 
     let branch = current?.branchRef?.replace(/^refs\/heads\//, "")
     let suggestedBranch = branch ?? `${prefix}${basename(path).replace(/[^\w.-]+/g, "-")}`
@@ -97,7 +103,7 @@ export async function prepareLocal(
     // A detached commit may first create its branch with the same review.
     let committing = request.action == "commit" || request.action == "commit-info" || request.action == "branch-create" && !!request.path
     let [review, last, status, stashes] = await Promise.all([
-        reviewing ? localReview(repository, path, worktrees, committing) : undefined,
+        reviewing ? localReview(repository, path, worktrees, committing, stashStatus?.staged) : undefined,
         fullPreview || request.action == "commit-info" ? lastCommit(repository, path) : undefined,
         fullPreview || request.action == "stash-create" || request.action == "stash-apply" ? workingStatus(repository, path) : undefined,
         fullPreview || needsStashes ? localStashes(repository) : [],
@@ -126,11 +132,19 @@ function stagedToken(current: Awaited<ReturnType<typeof readRegisteredWorktrees>
     return createHash("sha256").update(JSON.stringify(["staged", current.path, current.head, current.branchRef, index])).digest("hex")
 }
 
-async function localReview(repository: RepositoryGit, path: string, worktrees: Awaited<ReturnType<typeof readRegisteredWorktrees>>, committing: boolean) {
-    let diff = await repository.run(path, ["diff", "--cached", "--quiet", "--exit-code"])
-    if (diff.exitCode != 0 && diff.exitCode != 1)
-        throw new Error("Could not determine which changes are staged.")
-    let staged = diff.exitCode == 1
+async function localReview(
+    repository: RepositoryGit,
+    path: string,
+    worktrees: Awaited<ReturnType<typeof readRegisteredWorktrees>>,
+    committing: boolean,
+    staged?: boolean,
+) {
+    if (staged == undefined) {
+        let diff = await repository.run(path, ["diff", "--cached", "--quiet", "--exit-code"])
+        if (diff.exitCode != 0 && diff.exitCode != 1)
+            throw new Error("Could not determine which changes are staged.")
+        staged = diff.exitCode == 1
+    }
     if (committing && staged) {
         // A staged commit consumes HEAD and the index. Never run clean filters on unrelated working files.
         let current = worktrees.find(w => normalize(w.path) == normalize(path))!
