@@ -1235,9 +1235,9 @@
 
     /* Its copy, diff column, and menu buttons take room only while they show, leaving the path the row's width
        otherwise; an open menu keeps its button where the menu is anchored. An open file always shows them. */
-    .dense-row:not([data-hovered], [data-focus-visible-within], .inspected) & .copy-path:not([data-copied], [data-focus-visible]),
-    .dense-row:not([data-hovered], [data-focus-visible-within]) & .open-diff:not([data-focus-visible]),
-    .dense-row:not(.inspected) & .row-actions:not([data-visible], :has([aria-expanded="true"])) {
+    .dense-row:not(:hover, [data-focus-visible-within], .inspected) & .copy-path:not([data-copied], [data-focus-visible]),
+    .dense-row:not(:hover, [data-focus-visible-within]) & .open-diff:not([data-focus-visible]),
+    .dense-row:not(:hover, .inspected) & .row-actions:not([data-visible], :has([aria-expanded="true"])) {
         display: none;
     }
 }
@@ -1258,7 +1258,7 @@
     flex: 0 0 auto;
     opacity: 0;
 
-    .dense-row:is([data-hovered], [data-focus-visible-within], .inspected) &,
+    .dense-row:is(:hover, [data-focus-visible-within], .inspected) &,
     &[data-focus-visible],
     &[data-copied] {
         opacity: 1;
@@ -1360,7 +1360,8 @@
         height: 28px;
     }
 
-    &[data-hovered] {
+    &[data-hovered],
+    :where(.file-tree) &:hover {
         background: var(--highlight-hover);
     }
 
@@ -1368,7 +1369,8 @@
     &:is([data-selected], [data-chosen]) {
         background: var(--selection-background);
 
-        &[data-hovered] {
+        &[data-hovered],
+        :where(.file-tree) &:hover {
             background: var(--selection-background-hover);
         }
     }
@@ -1411,6 +1413,7 @@
        row always shows it. */
     &[data-visible],
     &:has([aria-expanded="true"]),
+    .file-row:hover &,
     .file-row.inspected & {
         opacity: 1;
     }
@@ -1876,12 +1879,12 @@
 
     /* Only the row's own line takes the hover and choice tints, not its diff, and the pointer is on the row only
        while it is on that line. */
-    &[data-hovered],
+    &:hover,
     &[data-chosen] {
         background: none;
     }
 
-    &[data-hovered] .file-content:hover {
+    .file-content:hover {
         --file-tint: var(--highlight-hover);
     }
 
@@ -1889,7 +1892,7 @@
         --file-tint: var(--selection-background);
     }
 
-    &[data-chosen][data-hovered] .file-content:hover {
+    &[data-chosen] .file-content:hover {
         --file-tint: var(--selection-background-hover);
     }
 
@@ -1976,7 +1979,7 @@
 
 /* A row's grip shows while the pointer or keyboard focus is on the row, or while it is chosen, even on an open file
    that keeps its other controls showing. Hidden, it keeps its room, so the row doesn't shift. */
-:is(.dense-row:not([data-hovered], [data-focus-visible], [data-focus-visible-within]), :is(.commit-row, .stack-heading, .history-row):not(:hover, :has([data-focus-visible])))
+:is(.dense-row:not(:hover, [data-focus-visible], [data-focus-visible-within]), :is(.commit-row, .stack-heading, .history-row):not(:hover, :has([data-focus-visible])))
     .grip:not([data-chosen], [data-focus-visible]) {
     visibility: hidden;
 }

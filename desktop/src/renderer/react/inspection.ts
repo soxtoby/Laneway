@@ -1740,11 +1740,15 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             if (!state)
                 return
             let ids = files.map(file => `${group}:${file.path}`)
-            state.selected = how == "only"
-                ? ids
-                : how == "toggle" && ids.every(id => state.selected.includes(id))
-                ? state.selected.filter(id => !ids.includes(id))
-                : [...state.selected.filter(id => id.startsWith(`${group}:`)), ...ids.filter(id => !state.selected.includes(id))]
+            let selected = new Set(how == "only" ? [] : state.selected.filter(id => id.startsWith(`${group}:`)))
+            let remove = how == "toggle" && ids.every(id => selected.has(id))
+            for (let id of ids) {
+                if (remove)
+                    selected.delete(id)
+                else
+                    selected.add(id)
+            }
+            state.selected = [...selected]
             publish()
         },
 

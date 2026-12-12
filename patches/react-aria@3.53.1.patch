@@ -1,3 +1,159 @@
+diff --git a/dist/private/gridlist/useGridListItem.cjs b/dist/private/gridlist/useGridListItem.cjs
+--- a/dist/private/gridlist/useGridListItem.cjs
++++ b/dist/private/gridlist/useGridListItem.cjs
+@@ -48,3 +48,6 @@
++// Laneway: a tree collection is an immutable snapshot. Count siblings once per parent,
++// not once per rendered row on each focus change or scroll.
++const treeSets = new WeakMap();
+ const $d07dc266c3dc14c0$var$EXPANSION_KEYS = {
+     expand: {
+         ltr: 'ArrowRight',
+@@ -98,21 +101,26 @@
+         ].length > 1;
+         if (onAction == null && !hasLink && state.selectionManager.selectionMode === 'none' && hasChildRows) onAction = ()=>state.toggleKey(node.key);
+         let isExpanded = hasChildRows ? state.expandedKeys.has(node.key) : undefined;
+-        let setSize = 1;
+-        let index = node.index;
+-        if (node.level >= 0 && node?.parentKey != null) {
+-            let parent = state.collection.getItem(node.parentKey);
+-            if (parent) {
+-                // siblings must exist because our original node exists
+-                let siblings = $d07dc266c3dc14c0$var$getDirectChildren(parent, state.collection);
+-                setSize = [
+-                    ...siblings
+-                ].filter((row)=>row.type === 'item').length;
+-                if (index > 0 && siblings[0].type !== 'item') index -= 1; // subtract one for the parent item's content node
+-            }
+-        } else setSize = [
+-            ...state.collection
+-        ].filter((row)=>row.level === 0 && row.type === 'item').length;
++        let sets = treeSets.get(state.collection);
++        if (!sets) treeSets.set(state.collection, sets = new Map());
++        let parentKey = node.level >= 0 ? node.parentKey : null;
++        let set = sets.get(parentKey);
++        if (!set) {
++            let size = 0, offset = 0;
++            if (parentKey == null) {
++                for (let row of state.collection) if (row.level === 0 && row.type === 'item') size++;
++            } else {
++                let parent = state.collection.getItem(parentKey);
++                if (parent) {
++                    let siblings = $d07dc266c3dc14c0$var$getDirectChildren(parent, state.collection);
++                    for (let row of siblings) if (row.type === 'item') size++;
++                    if (siblings[0].type !== 'item') offset = 1;
++                } else size = 1;
++            }
++            sets.set(parentKey, set = { size, offset });
++        }
++        let setSize = set.size;
++        let index = node.index > 0 ? node.index - set.offset : node.index;
+         treeGridRowProps = {
+             'aria-expanded': isExpanded,
+             'aria-level': node.level + 1,
+diff --git a/dist/private/gridlist/useGridListItem.js b/dist/private/gridlist/useGridListItem.js
+--- a/dist/private/gridlist/useGridListItem.js
++++ b/dist/private/gridlist/useGridListItem.js
+@@ -42,3 +42,6 @@
++// Laneway: a tree collection is an immutable snapshot. Count siblings once per parent,
++// not once per rendered row on each focus change or scroll.
++const treeSets = new WeakMap();
+ const $7d08662b45460e3b$var$EXPANSION_KEYS = {
+     expand: {
+         ltr: 'ArrowRight',
+@@ -94,21 +97,26 @@
+         ].length > 1;
+         if (onAction == null && !hasLink && state.selectionManager.selectionMode === 'none' && hasChildRows) onAction = ()=>state.toggleKey(node.key);
+         let isExpanded = hasChildRows ? state.expandedKeys.has(node.key) : undefined;
+-        let setSize = 1;
+-        let index = node.index;
+-        if (node.level >= 0 && (node === null || node === void 0 ? void 0 : node.parentKey) != null) {
+-            let parent = state.collection.getItem(node.parentKey);
+-            if (parent) {
+-                // siblings must exist because our original node exists
+-                let siblings = $7d08662b45460e3b$var$getDirectChildren(parent, state.collection);
+-                setSize = [
+-                    ...siblings
+-                ].filter((row)=>row.type === 'item').length;
+-                if (index > 0 && siblings[0].type !== 'item') index -= 1; // subtract one for the parent item's content node
+-            }
+-        } else setSize = [
+-            ...state.collection
+-        ].filter((row)=>row.level === 0 && row.type === 'item').length;
++        let sets = treeSets.get(state.collection);
++        if (!sets) treeSets.set(state.collection, sets = new Map());
++        let parentKey = node.level >= 0 ? node.parentKey : null;
++        let set = sets.get(parentKey);
++        if (!set) {
++            let size = 0, offset = 0;
++            if (parentKey == null) {
++                for (let row of state.collection) if (row.level === 0 && row.type === 'item') size++;
++            } else {
++                let parent = state.collection.getItem(parentKey);
++                if (parent) {
++                    let siblings = $7d08662b45460e3b$var$getDirectChildren(parent, state.collection);
++                    for (let row of siblings) if (row.type === 'item') size++;
++                    if (siblings[0].type !== 'item') offset = 1;
++                } else size = 1;
++            }
++            sets.set(parentKey, set = { size, offset });
++        }
++        let setSize = set.size;
++        let index = node.index > 0 ? node.index - set.offset : node.index;
+         treeGridRowProps = {
+             'aria-expanded': isExpanded,
+             'aria-level': node.level + 1,
+diff --git a/dist/private/gridlist/useGridListItem.mjs b/dist/private/gridlist/useGridListItem.mjs
+--- a/dist/private/gridlist/useGridListItem.mjs
++++ b/dist/private/gridlist/useGridListItem.mjs
+@@ -42,3 +42,6 @@
++// Laneway: a tree collection is an immutable snapshot. Count siblings once per parent,
++// not once per rendered row on each focus change or scroll.
++const treeSets = new WeakMap();
+ const $be7bed9611dd7497$var$EXPANSION_KEYS = {
+     expand: {
+         ltr: 'ArrowRight',
+@@ -92,21 +95,26 @@
+         ].length > 1;
+         if (onAction == null && !hasLink && state.selectionManager.selectionMode === 'none' && hasChildRows) onAction = ()=>state.toggleKey(node.key);
+         let isExpanded = hasChildRows ? state.expandedKeys.has(node.key) : undefined;
+-        let setSize = 1;
+-        let index = node.index;
+-        if (node.level >= 0 && node?.parentKey != null) {
+-            let parent = state.collection.getItem(node.parentKey);
+-            if (parent) {
+-                // siblings must exist because our original node exists
+-                let siblings = $be7bed9611dd7497$var$getDirectChildren(parent, state.collection);
+-                setSize = [
+-                    ...siblings
+-                ].filter((row)=>row.type === 'item').length;
+-                if (index > 0 && siblings[0].type !== 'item') index -= 1; // subtract one for the parent item's content node
+-            }
+-        } else setSize = [
+-            ...state.collection
+-        ].filter((row)=>row.level === 0 && row.type === 'item').length;
++        let sets = treeSets.get(state.collection);
++        if (!sets) treeSets.set(state.collection, sets = new Map());
++        let parentKey = node.level >= 0 ? node.parentKey : null;
++        let set = sets.get(parentKey);
++        if (!set) {
++            let size = 0, offset = 0;
++            if (parentKey == null) {
++                for (let row of state.collection) if (row.level === 0 && row.type === 'item') size++;
++            } else {
++                let parent = state.collection.getItem(parentKey);
++                if (parent) {
++                    let siblings = $be7bed9611dd7497$var$getDirectChildren(parent, state.collection);
++                    for (let row of siblings) if (row.type === 'item') size++;
++                    if (siblings[0].type !== 'item') offset = 1;
++                } else size = 1;
++            }
++            sets.set(parentKey, set = { size, offset });
++        }
++        let setSize = set.size;
++        let index = node.index > 0 ? node.index - set.offset : node.index;
+         treeGridRowProps = {
+             'aria-expanded': isExpanded,
+             'aria-level': node.level + 1,
 diff --git a/dist/private/virtualizer/ScrollView.cjs b/dist/private/virtualizer/ScrollView.cjs
 index a2d0e5311c2bd24743a2ceaf14cf97b2754d3fa4..a9cac7d55161d131b0aef43718c8722e12a441cd 100644
 --- a/dist/private/virtualizer/ScrollView.cjs

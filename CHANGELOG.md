@@ -60,6 +60,7 @@
 
 ### Fixed
 
+- Large file lists respond faster when you hover, move with the arrow keys, or select files.
 - Select and copy text in rendered Markdown diffs in diff columns and File History, as in code diffs. A selection stays within its file, and side by side, on the side you start it on.
 - Turning **Show entire files** on or off keeps each diff on screen until it has been read again, rather than replacing it with "Reading diff…" meanwhile.
 - Undoing the discard of a partly staged file puts back what was staged, rather than staging the whole file.

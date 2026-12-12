@@ -8,7 +8,7 @@ import { Menu, MenuItem, MenuSection, MenuTrigger, Separator } from "@laneway/ui
 import { TextArea, TextField } from "@laneway/ui/kit/TextField"
 import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import clsx from "clsx"
-import { memo, type ReactNode, type RefObject, useCallback, useEffect, useEffectEvent, useState } from "react"
+import { memo, type ReactNode, type RefObject, useCallback, useEffect, useEffectEvent, useMemo, useState } from "react"
 import { Button as AriaButton, Form } from "react-aria-components"
 import type { ColumnView } from "./branch-workspace"
 import { type CommitComposer, defaultBranchName } from "./commit-composer"
@@ -507,32 +507,35 @@ export const FileList = memo(function FileList(
     let scope = useTransferScope()
     let { target, props } = useTransferTarget<HTMLDivElement>(scope?.composition, staging)
     let [layout] = useState(() => new FileRowsLayout())
+    let filter = inspected?.filter
+    let allFiles = files?.inventory?.files
+    let listed = useMemo(() => allFiles?.filter(file => !file.ignored && (!filter || matchesFilter(filter, file))) ?? [], [allFiles, filter])
     if (!files)
         return null
-    let filter = inspected?.filter
-    let listed = files.inventory?.files.filter(file => !file.ignored && (!filter || matchesFilter(filter, file))) ?? []
     let hidden = filter != undefined && files.inventory?.files.some(file => !file.ignored) == true
-    let selected = inspected?.selected ?? []
-    let chosen = selected.filter(id => id.startsWith(`${group}:`)).length
+    let prefix = `${group}:`
+    let selected = new Set(inspected?.selected.filter(id => id.startsWith(prefix)).map(id => id.slice(prefix.length)))
     let working = group.startsWith("working-")
     let inventory = files.inventory
     let source = inventory && transferSource(inventory.source, scope?.branch)
-    // A grip moves its own files, or every chosen file when it holds one of them.
+    // Every grip in the selection takes the same files, in list order, excluding any hidden by the filter.
+    let isChosen = (file: ChangedFile) => selected.has(file.path)
+    let chosenFiles = selected.size ? listed.filter(isChosen).map(file => ({ path: file.path })) : []
     let leading = selectable && scope && inventory && source
         ? (rowFiles: ChangedFile[], rowLabel: string) => {
-            let isChosen = (file: ChangedFile) => selected.includes(`${group}:${file.path}`)
-            let taken = rowFiles.some(isChosen) ? listed.filter(isChosen) : rowFiles
+            let chosen = rowFiles.some(isChosen)
+            let taken = chosen ? chosenFiles : rowFiles.map(file => ({ path: file.path }))
             return (
                 <TransferGrip
                     composition={scope.composition}
                     selection={{
                         repositoryId: scope.repositoryId,
                         source,
-                        files: taken.map(file => ({ path: file.path })),
+                        files: taken,
                         inventoryVersion: inventory.version,
                         selectedRemote: scope.selectedRemote,
                         view: group == "working-staged" ? "staged" : group == "working-unstaged" ? "unstaged" : "combined",
-                        label: rowFiles.some(isChosen) && taken.length > 1
+                        label: chosen && taken.length > 1
                             ? `${taken.length} files`
                             : rowFiles.length > 1
                             ? `${rowFiles.length} files in ${rowLabel}`
@@ -545,11 +548,12 @@ export const FileList = memo(function FileList(
     // A Workspace Column's files show their diffs only in its diff column: pressing a row scrolls an open one to its
     // file, and a double-click, Enter, or the row's button opens it there, generated or not. A Commit Diff column's
     // press opens it too. A File History column's rows open their diffs under themselves.
+    let columnInspection: FileInspection = {
+        press: file => inspection.showInDiffColumn(columnId, group, file.path, openOnPress),
+        open: (file, focus) => inspection.openFileDiff(columnId, group, file.path, focus),
+    }
     let inspect: FileInspection | undefined = inspected && (breaksOut
-        ? {
-            press: file => inspection.showInDiffColumn(columnId, group, file.path, openOnPress),
-            open: (file, focus) => inspection.openFileDiff(columnId, group, file.path, focus),
-        }
+        ? columnInspection
         : {
             press: file => inspection.toggleDiff(columnId, group, file.path),
             inline: {
@@ -621,8 +625,7 @@ export const FileList = memo(function FileList(
                     label={label}
                     files={listed}
                     view={view}
-                    group={group}
-                    selected={inspected?.selected ?? []}
+                    selected={selected}
                     onSelect={selectable
                         ? (chosenFiles, how) => inspection.select(columnId, group, chosenFiles, how)
                         : undefined}
@@ -635,9 +638,9 @@ export const FileList = memo(function FileList(
                     layout={layout}
                 />
             )}
-            {chosen > 0 && (
+            {selected.size > 0 && (
                 <div className="selection-summary" role="status">
-                    {chosen} of {listed.length} selected
+                    {selected.size} of {listed.length} selected
                     <Button variant="quiet" onPress={() => inspection.clearSelection(columnId)}>Clear</Button>
                 </div>
             )}

@@ -6,9 +6,9 @@ import { ChevronRight } from "@laneway/ui/kit/icons"
 import { MenuItem, Separator } from "@laneway/ui/kit/Menu"
 import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import clsx from "clsx"
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react"
-import { Button as AriaButton, type Key, ListLayout, Rect, Tree, Virtualizer } from "react-aria-components"
-import { DenseTreeItem } from "./dense-row"
+import { createContext, type ReactNode, useContext, useEffect, useEffectEvent, useMemo, useRef, useState } from "react"
+import { Button as AriaButton, ButtonContext, type Key, ListLayout, Rect, Tree, Virtualizer } from "react-aria-components"
+import { DenseTreeItem, TreeRowChosen } from "./dense-row"
 import { type FileTreeNode, fileTreeNodes } from "./file-list-view"
 import { copyText, fileName, fullPath } from "./file-paths"
 import { CopyPathButton, FileScriptItems, type FileScriptRunner, scriptsOn, useFileScripts } from "./file-scripts"
@@ -19,9 +19,8 @@ interface FileTreeProps {
     label: string
     files: ChangedFile[]
     view: FileListView
-    /** The list's group, which prefixes its files in `selected`. */
-    group: string
-    selected: string[]
+    /** The paths chosen in this list. */
+    selected: ReadonlySet<string>
     /** Chooses files as `how` says, toggling them by default; without it rows can't be chosen. */
     onSelect?(files: ChangedFile[], how?: FileChoice): void
     /** The worktree the files live in, enabling "Copy full path" and the repository's File Scripts. */
@@ -108,15 +107,15 @@ let rowsLayout = { estimatedRowHeight: 28 }
  * double-click or Enter opens a file. Only the rows near the view are drawn.
  */
 export function FileTree(
-    { label, files, view, group, selected, onSelect, root, menuItems, hideStagedBadge, leading, inspect, highlight, layout }: FileTreeProps,
+    { label, files, view, selected, onSelect, root, menuItems, hideStagedBadge, leading, inspect, highlight, layout }: FileTreeProps,
 ) {
-    let nodes = fileTreeNodes(files, view)
-    let folders = foldingNodes(nodes)
+    let nodes = useMemo(() => fileTreeNodes(files, view), [files, view])
+    let folders = useMemo(() => foldingNodes(nodes), [nodes])
     let scripts = useFileScripts(root)
     // Folders start open; a folded one remembers that by its key while the list stays.
     let [folded, setFolded] = useState<Set<string>>(new Set())
     let expandedKeys = new Set([...folders.keys()].filter(key => !folded.has(key)))
-    let isChosen = (file: ChangedFile) => selected.includes(`${group}:${file.path}`)
+    let isChosen = (file: ChangedFile) => selected.has(file.path)
     // Folders and groups chosen as rows, by key. One shows as chosen only while every file it holds still is, so
     // choosing its files one by one leaves it unmarked.
     let [chosenFolders, setChosenFolders] = useState<Set<string>>(new Set())
@@ -128,32 +127,32 @@ export function FileTree(
     // whose action opens the row's file.
     let held = useRef<{ toggle: boolean; range: boolean; enter?: boolean }>(undefined)
 
-    let rowFiles = (key: string) => folders.get(key)?.files ?? files.filter(file => file.path == key)
     let choose = (key: string, range: boolean) => {
-        let rows = rowKeys(nodes, folded)
-        let from = range && anchor.current != undefined ? rows.indexOf(anchor.current) : -1
-        let to = rows.indexOf(key)
+        let rows = range ? visibleRows(nodes, folded) : []
+        let from = rows.findIndex(row => row.key == anchor.current)
+        let to = rows.findIndex(row => row.key == key)
         // A folder whose files were taken away since it was chosen isn't chosen anymore.
         let stillChosen = new Set([...chosenFolders].filter(isFolderChosen))
         if (from < 0 || to < 0) {
             anchor.current = key
-            if (!folders.has(key)) {
+            let folder = folders.get(key)
+            if (!folder) {
                 setChosenFolders(stillChosen)
-                onSelect?.(rowFiles(key))
+                onSelect?.(files.filter(file => file.path == key))
             } else if (stillChosen.delete(key)) {
                 setChosenFolders(stillChosen)
-                onSelect?.(rowFiles(key))
+                onSelect?.(folder.files)
             } else {
                 // A folder that isn't marked chooses its files, even when they are all chosen already.
                 setChosenFolders(stillChosen.add(key))
-                onSelect?.(rowFiles(key), "add")
+                onSelect?.(folder.files, "add")
             }
             return
         }
         // An open folder's files are rows of their own; a folded one brings the files it hides.
         let between = rows.slice(Math.min(from, to), Math.max(from, to) + 1)
-        setChosenFolders(new Set([...stillChosen, ...between.filter(row => folders.has(row))]))
-        onSelect?.(between.flatMap(row => folders.has(row) && !folded.has(row) ? [] : rowFiles(row)), "add")
+        setChosenFolders(new Set([...stillChosen, ...between.filter(row => row.kind != "file").map(row => row.key)]))
+        onSelect?.(between.flatMap(row => row.kind == "file" ? [row.file] : folded.has(row.key) ? row.files : []), "add")
     }
 
     // Native capturing listeners see a press's modifiers and a Space before React Aria's own handlers.
@@ -234,28 +233,32 @@ export function FileTree(
     }
 
     return (
-        <HeldRowContext value={layout.hold}>
-            <Virtualizer layout={layout} layoutOptions={rowsLayout} shouldObserveItemSize>
-                <Tree
-                    ref={tree}
-                    aria-label={label}
-                    className="file-tree"
-                    expandedKeys={expandedKeys}
-                    onExpandedChange={keys => fold(new Set([...folders.keys()].filter(key => !keys.has(key))))}
-                    onAction={act}
-                >
-                    {nodes.map(node => (
-                        <FileTreeRow
-                            key={node.key}
-                            node={node}
-                            flat={view.layout == "flat"}
-                            nested={folders.size > 0}
-                            props={{ isChosen, isFolderChosen, root, scripts, menuItems, hideStagedBadge, leading, inspect, highlight }}
-                        />
-                    ))}
-                </Tree>
-            </Virtualizer>
-        </HeldRowContext>
+        <TreeRowChosen value={key => selected.has(key) || isFolderChosen(key)}>
+            <RowLeading value={leading}>
+                <HeldRowContext value={layout.hold}>
+                    <Virtualizer layout={layout} layoutOptions={rowsLayout} shouldObserveItemSize>
+                        <Tree
+                            ref={tree}
+                            aria-label={label}
+                            className="file-tree"
+                            expandedKeys={expandedKeys}
+                            onExpandedChange={keys => fold(new Set([...folders.keys()].filter(key => !keys.has(key))))}
+                            onAction={act}
+                        >
+                            {nodes.map(node => (
+                                <FileTreeRow
+                                    key={node.key}
+                                    node={node}
+                                    flat={view.layout == "flat"}
+                                    nested={folders.size > 0}
+                                    props={{ root, scripts, menuItems, hideStagedBadge, inspect, highlight }}
+                                />
+                            ))}
+                        </Tree>
+                    </Virtualizer>
+                </HeldRowContext>
+            </RowLeading>
+        </TreeRowChosen>
     )
 }
 
@@ -284,8 +287,16 @@ export function revealRow(tree: HTMLElement, layout: FileRowsLayout, key: string
 }
 
 // The list's rows in the order they show: each folder or group, then the rows it holds unless it is folded.
-function rowKeys(nodes: FileTreeNode[], folded: Set<string>): string[] {
-    return nodes.flatMap(node => node.kind == "file" ? [node.key] : [node.key, ...folded.has(node.key) ? [] : rowKeys(node.children, folded)])
+function visibleRows(nodes: FileTreeNode[], folded: Set<string>): FileTreeNode[] {
+    return nodes.flatMap(node => node.kind == "file" || folded.has(node.key) ? [node] : [node, ...visibleRows(node.children, folded)])
+}
+
+// A grip changes with the selection. Read it only in the drawn rows, outside React Aria's collection.
+const RowLeading = createContext<FileTreeProps["leading"]>(undefined)
+
+function Leading({ files, label }: { files: ChangedFile[]; label: string }) {
+    let leading = useContext(RowLeading)
+    return leading?.(files, label)
 }
 
 function FileTreeRow(
@@ -294,9 +305,7 @@ function FileTreeRow(
         flat: boolean
         /** Whether the list has folders or groups, whose chevrons lead their rows; a file keeps a space for one. */
         nested: boolean
-        props: Pick<FileTreeProps, "root" | "menuItems" | "hideStagedBadge" | "leading" | "inspect" | "highlight"> & {
-            isChosen(file: ChangedFile): boolean
-            isFolderChosen(key: string): boolean
+        props: Pick<FileTreeProps, "root" | "menuItems" | "hideStagedBadge" | "inspect" | "highlight"> & {
             /** The File Scripts its files run. */
             scripts?: FileScriptRunner
         }
@@ -312,15 +321,15 @@ function FileTreeRow(
                 textValue={file.path}
                 className={clsx("compact file-row", open && "inspected")}
                 data-row-key={node.key}
-                data-chosen={props.isChosen(file) || undefined}
                 menu={{
                     label: `Actions for ${file.path}`,
                     items: () => <FileMenuItems file={file} root={props.root} scripts={scripts} items={props.menuItems} />,
                 }}
                 content={({ actions }) => (
-                    <>
+                    // Only folders use the tree's chevron slot. Its button context changes on every focus move.
+                    <ButtonContext value={null}>
                         <div className="row-content file-content">
-                            {props.leading?.([file], file.path)}
+                            <Leading files={[file]} label={file.path} />
                             {nested && <span className="chevron-space" />}
                             <FileStatusIcon status={file.conflicted ? "conflicted" : file.status} />
                             <FileLabel file={file} showFolder={flat || !!file.oldPath} highlight={props.highlight} />
@@ -332,7 +341,7 @@ function FileTreeRow(
                             {actions}
                         </div>
                         {open && <DiffRegion>{props.inspect?.inline?.diff(file)}</DiffRegion>}
-                    </>
+                    </ButtonContext>
                 )}
             />
         )
@@ -343,11 +352,10 @@ function FileTreeRow(
             textValue={node.label}
             className="compact folder-row"
             data-row-key={node.key}
-            data-chosen={props.isFolderChosen(node.key) || undefined}
             content={({ isExpanded }) => (
                 // Shaped like a file row, its chevron where a file keeps a space, so icons line up.
                 <div className="row-content folder-content">
-                    {props.leading?.(node.files, node.label)}
+                    <Leading files={node.files} label={node.label} />
                     <AriaButton slot="chevron" className="folder-chevron" aria-label={isExpanded ? `Fold ${node.label}` : `Unfold ${node.label}`}>
                         <ChevronRight />
                     </AriaButton>

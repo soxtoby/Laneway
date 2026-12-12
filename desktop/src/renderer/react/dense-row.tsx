@@ -1,7 +1,7 @@
 import { MoreMenu } from "@laneway/ui/controls"
 import clsx from "clsx"
-import { type MouseEvent, type ReactNode, useRef } from "react"
-import { GridListItem, type GridListItemProps, type GridListItemRenderProps, TreeItem, TreeItemContent, type TreeItemContentRenderProps, type TreeItemProps } from "react-aria-components"
+import { type ComponentProps, createContext, memo, type MouseEvent, type ReactNode, useContext, useRef } from "react"
+import { GridListItem, type GridListItemProps, type GridListItemRenderProps, TreeItem, TreeItemContent, type TreeItemProps } from "react-aria-components"
 import { useContextMenu } from "./context-menu"
 
 /** A row's actions: its context menu and its hover menu button show the same items. */
@@ -36,7 +36,7 @@ interface DenseTreeItemProps extends Omit<TreeItemProps, "children" | "className
     className?: string
     menu?: RowMenu
     /** Draws the row itself; `actions` is its hover menu button. */
-    content(state: TreeItemContentRenderProps & { actions: ReactNode }): ReactNode
+    content(state: { isExpanded: boolean; actions: ReactNode }): ReactNode
     /** The rows nested under this one. */
     children?: ReactNode
 }
@@ -45,10 +45,43 @@ interface DenseTreeItemProps extends Omit<TreeItemProps, "children" | "className
 export function DenseTreeItem({ className, menu, content, children, ...props }: DenseTreeItemProps) {
     let { row, openMenu, actions } = useRowMenu(menu)
     return (
-        <TreeItem {...props} ref={row} className={clsx("dense-row", className)} onContextMenu={menu && openMenu}>
-            <TreeItemContent>{state => content({ ...state, actions: actions(state) })}</TreeItemContent>
+        <TreeItem {...props} ref={row} className={clsx("dense-row", className)} onContextMenu={menu && openMenu} render={renderTreeRow}>
+            <TreeItemContent>
+                {state => <TreeContent content={content} actions={actions} expanded={state.isExpanded} focused={state.isFocusVisibleWithin} />}
+            </TreeItemContent>
             {children}
         </TreeItem>
+    )
+}
+
+// React Aria gives every drawn row new state when focus moves. Only the rows whose controls change need to draw again.
+const TreeContent = memo(function TreeContent({ content, actions, expanded, focused }: {
+    content: DenseTreeItemProps["content"]
+    actions: ReturnType<typeof useRowMenu>["actions"]
+    expanded: boolean
+    focused: boolean
+}) {
+    return content({ isExpanded: expanded, actions: actions({ isHovered: false, isFocusVisibleWithin: focused }) })
+})
+
+// Only the rows the virtualizer draws need to know the selection. Putting it on TreeItem itself would rebuild
+// the whole collection on every click.
+export const TreeRowChosen = createContext<(key: string) => boolean>(() => false)
+
+const renderTreeRow: NonNullable<TreeItemProps["render"]> = (props, state) => <TreeRow {...props} rowKey={String(state.id)} />
+
+function TreeRow({ rowKey, ...props }: ComponentProps<"div"> & { rowKey: string }) {
+    let chosen = useContext(TreeRowChosen)
+    // Let CSS handle hover without a render, but keep pointer entry during a press so dragging back onto the row works.
+    return (
+        <div
+            {...props}
+            data-chosen={chosen(rowKey) || undefined}
+            onPointerEnter={event => {
+                if (event.buttons)
+                    props.onPointerEnter?.(event)
+            }}
+        />
     )
 }
 

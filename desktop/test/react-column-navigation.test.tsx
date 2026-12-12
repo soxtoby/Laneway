@@ -28,6 +28,10 @@ describe("React column navigation", () => {
         expect(marks(".working-changes")).toBe("fisrcfisrc")
         await app.act(() => press(button(trail(), "Inspect changes")))
         expect(marks(".commit-files")).toBe("fisrc")
+        let siblingCount = () => trail().querySelector(".commit-files .file-row")?.getAttribute("aria-setsize")
+        expect(siblingCount()).toBe("1")
+        await app.act(() => type(input(), "txt"))
+        expect(siblingCount()).toBe("2")
 
         await app.act(() => type(input(), "no-matching-file"))
         expect(column().querySelector(".working-changes .file-row") == null).toBe(true)

@@ -11,14 +11,20 @@ app.whenReady().then(async () => {
     let window = new BrowserWindow({
         width: 900,
         height: 600,
-        webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false },
+        show: false,
+        webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false, offscreen: true },
     })
     window.webContents.setBackgroundThrottling(false)
     let messages = []
     window.webContents.on("console-message", (_event, _level, message) => messages.push(message))
     try {
         await window.loadFile(join(directory, "index.html"))
+        // Give the offscreen page keyboard focus without taking it from the user's window.
+        window.webContents.debugger.attach("1.3")
+        await window.webContents.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true })
         await window.webContents.executeJavaScript("window.mountFileTree()")
+        // Over the first row's path. Offscreen rendering keeps the real pointer out of the test.
+        window.webContents.sendInputEvent({ type: "mouseMove", x: 60, y: 14 })
         let result = await window.webContents.executeJavaScript(
             "(async () => { try { return await window.fileTreeChecks() } catch (error) { return { error: error.stack, text: document.body.innerText } } })()",
         )

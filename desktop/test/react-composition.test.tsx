@@ -98,6 +98,50 @@ describe("React composition", () => {
         expect(toast()?.textContent).toContain("lint failed")
     })
 
+    test("selecting a range shares the files across grips without scanning the list for every row", async () => {
+        let paths = Array.from({ length: 24 }, (_, index) => `file-${index}.txt`)
+        let { api, calls } = composing(inspectionScenario(paths))
+        // Count visits to the file outside the range, regardless of how fast the test machine is.
+        let pathReads = 0
+        let statusReads = 0
+        let app = await startReactApp({
+            ...api,
+            readChanges: async (...args) => {
+                let result = await api.readChanges(...args)
+                if (!result.ok)
+                    return result
+                if (args[2].source.kind != "commit")
+                    return { ...result, inventory: { ...result.inventory, files: [] } }
+                let files = result.inventory.files.slice()
+                let first = files[0]!
+                files[0] = {
+                    ...first,
+                    get path() {
+                        pathReads++
+                        return first.path
+                    },
+                    get status() {
+                        statusReads++
+                        return first.status
+                    },
+                }
+                return { ...result, inventory: { ...result.inventory, files } }
+            },
+        })
+        await app.act(() => press(button(trail(), "Inspect changes")))
+        let rows = trail().querySelectorAll<HTMLElement>(".commit-files .file-row")
+        await app.act(() => press(rows[1]!))
+        pathReads = 0
+        statusReads = 0
+        await app.act(() => press(rows[paths.length - 1]!, { shiftKey: true }))
+        expect(pathReads).toBeLessThan(paths.length)
+        // Building the collection or drawing the first row's content would read its status again.
+        expect(statusReads).toBe(0)
+        await app.act(() => key(rows[2]!, "c"))
+        await app.act(() => working().dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })))
+        expect(calls[0]!.request.files).toEqual(paths.slice(1).map(path => ({ path })))
+    })
+
     test("chosen commit files move to Working Changes, and published history waits behind a warning", async () => {
         let scenario = inspectionScenario()
         let { api, calls, review } = composing(scenario)

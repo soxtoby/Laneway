@@ -49,6 +49,9 @@ describe("React Working Changes", () => {
         // Folders holding only the next folder collapse into one row.
         expect(folderNames()).toEqual(["src", "test/unit"])
         expect(fileRows()).toHaveLength(3)
+        expect(row("src/file.txt").getAttribute("aria-setsize")).toBe("1")
+        expect(row("src/file.txt").getAttribute("aria-posinset")).toBe("1")
+        expect(row("other.txt").getAttribute("aria-setsize")).toBe("3")
 
         await choose("Group by change")
         expect(saved.at(-1)).toEqual({ layout: "tree", grouping: "change" })

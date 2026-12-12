@@ -25,6 +25,7 @@ let open = new Set([path(2), path(4), path(6), path(8)])
 let tall = new Set(open)
 let layout = new FileRowsLayout()
 let root = createRoot(document.getElementById("app")!)
+let contentRenders = 0
 // What the browser reports to the window, such as a ResizeObserver loop that couldn't settle.
 let errors: string[] = []
 window.addEventListener("error", event => errors.push(event.message))
@@ -54,8 +55,11 @@ function render() {
                 label="Working Changes"
                 files={files}
                 view={{ layout: "flat", grouping: "none" }}
-                group="working"
-                selected={[]}
+                selected={new Set()}
+                leading={() => {
+                    contentRenders++
+                    return null
+                }}
                 inspect={inspect}
                 layout={layout}
             />
@@ -67,6 +71,7 @@ function render() {
 async function mount() {
     render()
     await settled()
+    contentRenders = 0
 }
 
 let column = () => document.querySelector<HTMLElement>(".fixture-column")!
@@ -91,6 +96,23 @@ function place(index: number) {
 // them, and then grows its diff as a picture does once it decodes. Neither should move what's in view: the rows below
 // the diff follow it, and the view keeps its place.
 async function checks() {
+    await settled()
+    let visible = (index: number, selector: string) => row(index)!.querySelector<HTMLElement>(selector)!.checkVisibility({ opacityProperty: true })
+    let hover = {
+        copy: visible(0, ".copy-path"),
+        menu: visible(0, ".row-actions"),
+        nextMenu: visible(1, ".row-actions"),
+        reactHover: row(0)!.hasAttribute("data-hovered"),
+        contentRenders,
+    }
+    // Start in keyboard modality so the move changes focus-visible state on both rows.
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }))
+    row(0)!.focus()
+    await settled(3)
+    contentRenders = 0
+    row(0)!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }))
+    await settled(3)
+    let focus = { moved: document.activeElement == row(1), menu: visible(1, ".row-actions"), contentRenders }
     let chosen = 36
     // Scrolled down as a user would, so each open row above draws and measures itself on the way.
     for (let step = 0; !row(30); step++) {
@@ -114,7 +136,7 @@ async function checks() {
     await settled()
     column().style.width = ""
     await settled()
-    return { before, opened, grown, errors }
+    return { hover, focus, before, opened, grown, errors }
 }
 
 async function settled(rounds = 10) {

@@ -5,7 +5,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
 
-test("a file list scrolling with its column keeps the view in place as rows open and their diffs grow", async () => {
+test("a file list reveals controls on hover without rendering rows again and keeps its place as diffs grow", async () => {
     let directory = await mkdtemp(join(tmpdir(), "laneway-react-file-tree-"))
     try {
         // Built as the app is, not for a test, where React Aria's virtualizer would draw every row and skip measuring.
@@ -41,6 +41,11 @@ test("a file list scrolling with its column keeps the view in place as rows open
 
         expect(code, errors).toBe(0)
         expect(result.error, result.text).toBeUndefined()
+        // React Aria can render the row even if its memoized content doesn't render. Check its hover state too.
+        expect(result.hover).toEqual({ copy: true, menu: true, nextMenu: false, reactHover: false, contentRenders: 0 })
+        expect(result.focus.moved).toBe(true)
+        expect(result.focus.menu).toBe(true)
+        expect(result.focus.contentRenders).toBeLessThanOrEqual(2)
         let { before, opened, grown } = result
         // The last rows start at the top of the view, with the content below the list in view under them.
         expect(before.rowTop).toBeWithin(100, 300)
