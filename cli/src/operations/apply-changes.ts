@@ -1,8 +1,9 @@
-import { GitError, normalize, pathExists, readRegisteredWorktrees, type RepositoryGit } from "@laneway/git"
+import { GitError, normalize, pathExists, readRegisteredWorktrees, type RepositoryGit, withConflictScratch } from "@laneway/git"
 import { rm, writeFile } from "node:fs/promises"
+import { join } from "node:path"
 import { applyStashConflict, dropStash } from "../conflicts/conflict-operations"
 import { moveRegistration, recreateRegistration, registrationObjects, removeRegistration, setRegistrationLock } from "../worktrees/worktree-registration"
-import { type ChangeRecorder, worktreeTrees } from "./change-recorder"
+import { type ChangeRecorder, type Trees, worktreeTrees } from "./change-recorder"
 import { OperationRuntimeError } from "./operation-contracts"
 import type { Change } from "./operation-record"
 import { metadataPath, readStashList } from "./repository-snapshot"
@@ -90,12 +91,19 @@ export async function applyChanges(repo: RepositoryGit, changes: Change[], recor
 
     await applyRefs(repo, ofType(changes, "ref").filter(change => change.ref != "refs/stash"), context.action)
 
-    for (let change of ofType(changes, "head"))
-        await applyHead(repo, change)
-    for (let change of ofType(changes, "index"))
-        await applyIndex(repo, change, recorder)
-    for (let change of ofType(changes, "tree"))
-        await applyTree(repo, change, recorder, context.action)
+    let movedOn = new Set<string>()
+    for (let change of ofType(changes, "head")) {
+        if (!await applyHead(repo, change))
+            movedOn.add(normalize(change.path))
+    }
+    for (let change of ofType(changes, "index")) {
+        if (!movedOn.has(normalize(change.path)))
+            await applyIndex(repo, change, recorder)
+    }
+    for (let change of ofType(changes, "tree")) {
+        if (!movedOn.has(normalize(change.path)))
+            await applyTree(repo, change, recorder, context.action)
+    }
     for (let change of ofType(changes, "stashes"))
         await applyStashes(repo, change)
     for (let change of ofType(changes, "config")) {
@@ -157,6 +165,7 @@ async function applyHead(repo: RepositoryGit, change: Extract<Change, { type: "h
         await repo.command(worktree.path, ["symbolic-ref", "HEAD", change.after])
     else
         await repo.command(worktree.path, ["update-ref", "--no-deref", "HEAD", change.after])
+    return true
 }
 
 /** Reset just the paths this operation staged or unstaged. Later staging elsewhere and all files on disk stay put. */
@@ -165,7 +174,7 @@ async function applyIndex(repo: RepositoryGit, change: Extract<Change, { type: "
     if (!worktree)
         return
     let path = worktree.path
-    let paths = await repo.command(path, ["diff-tree", "-r", "--no-renames", "--name-only", "-z", change.before, change.after])
+    let paths = await changedPaths(repo, path, change.before, change.after)
     if (paths.length) {
         await recorder.index(
             path,
@@ -174,11 +183,61 @@ async function applyIndex(repo: RepositoryGit, change: Extract<Change, { type: "
     }
 }
 
-/**
- * Moves a worktree's index and files to the trees the change leaves. Working Changes made since the trees it starts
- * from are stashed first and reapplied over the result under the Working Changes contract, so edits on other paths
- * stay in place and colliding ones become a Working Changes Conflict.
- */
+function changedPaths(repo: RepositoryGit, path: string, before: string, after: string) {
+    return before == after ? Buffer.alloc(0) : repo.command(path, ["diff-tree", "-r", "--no-renames", "--name-only", "-z", before, after])
+}
+
+/** A file can also collide with a directory replacing it, in either direction. */
+function overlaps(left: string[], right: string[]) {
+    let names = new Set(left)
+    let parents = new Set<string>()
+    for (let name of left) {
+        for (let i = name.indexOf("/"); i >= 0; i = name.indexOf("/", i + 1))
+            parents.add(name.slice(0, i))
+    }
+    return right.some(name => {
+        if (names.has(name) || parents.has(name))
+            return true
+        for (let i = name.indexOf("/"); i >= 0; i = name.indexOf("/", i + 1)) {
+            if (names.has(name.slice(0, i)))
+                return true
+        }
+        return false
+    })
+}
+
+/** Apply only the paths that changed. A temporary index lets restore remove an untracked file the operation added. */
+async function applySeparatePaths(repo: RepositoryGit, path: string, change: Extract<Change, { type: "tree" }>, current: Trees, recorder: ChangeRecorder) {
+    let { before, after } = change
+    let [files, index, laterFiles, laterIndex] = await Promise.all([
+        changedPaths(repo, path, before.files, after.files),
+        changedPaths(repo, path, before.index, after.index),
+        changedPaths(repo, path, before.files, current.files),
+        changedPaths(repo, path, before.index, current.index),
+    ])
+    let names = (a: Buffer, b: Buffer) => Buffer.concat([a, b]).toString().split("\0").filter(Boolean).map(name => name.toLowerCase())
+    if (overlaps(names(files, index), names(laterFiles, laterIndex)))
+        return false
+
+    await withConflictScratch(async directory => {
+        let env = { GIT_INDEX_FILE: join(directory, "index") }
+        await repo.command(path, ["read-tree", before.files], undefined, env)
+        await repo.command(
+            path,
+            ["--literal-pathspecs", "restore", "--worktree", "--source", after.files, "--pathspec-from-file=-", "--pathspec-file-nul"],
+            files,
+            env,
+        )
+        recorder.tree(path, before, { index: before.index, files: after.files })
+        if (index.length) {
+            await repo.command(path, ["--literal-pathspecs", "reset", "-q", after.index, "--pathspec-from-file=-", "--pathspec-file-nul"], index)
+            recorder.tree(path, before, after)
+        }
+    })
+    return true
+}
+
+/** Use Git's two-tree checkout for ordinary tree moves. Only overlapping edits need stash and conflict handling. */
 async function applyTree(repo: RepositoryGit, change: Extract<Change, { type: "tree" }>, recorder: ChangeRecorder, action: string) {
     // Older staging entries recorded the same files on both sides.
     if (change.before.files == change.after.files)
@@ -187,10 +246,20 @@ async function applyTree(repo: RepositoryGit, change: Extract<Change, { type: "t
     if (!worktree || !await pathExists(worktree.path))
         return
     let path = worktree.path
+    if (change.before.index == change.before.files && change.after.index == change.after.files) {
+        let args = ["-m", "-u", change.before.files, change.after.files]
+        if (!(await repo.run(path, ["read-tree", "--dry-run", ...args])).exitCode) {
+            await repo.command(path, ["read-tree", ...args])
+            recorder.tree(path, change.before, change.after)
+            return
+        }
+    }
     let current = await worktreeTrees(repo, path)
     if (current.index == change.after.index && current.files == change.after.files)
         return
     let exact = current.index == change.before.index && current.files == change.before.files
+    if (!exact && await applySeparatePaths(repo, path, change, current, recorder))
+        return
 
     // Tracking the current untracked files first lets the checkout remove or replace them.
     await repo.command(path, ["read-tree", current.files])

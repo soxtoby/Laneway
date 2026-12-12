@@ -1,3 +1,4 @@
+import type { RepositoryDescriptor } from "@laneway/git"
 import { type EngineMessage, EngineMessageSchema, engineVersion } from "@laneway/shared"
 import { execFile, spawn } from "node:child_process"
 import { dirname, join, resolve } from "node:path"
@@ -58,6 +59,16 @@ export function parseEngineIdentity(output: string) {
         throw new Error(`Incompatible Laneway Engine version ${version}; expected ${engineVersion}.`)
 
     return { name: "lane" as const, version }
+}
+
+/** Reuse the Git installation selected at open. The Engine checks the Main Worktree against the common directory. */
+export function runRepositoryCommand(repository: RepositoryDescriptor, options: Omit<EngineCommandOptions, "cwd">) {
+    let { commonDirectory, mainWorktree, git } = repository
+    return runEngineCommand({
+        ...options,
+        cwd: mainWorktree,
+        args: [...options.args, "--git-path", git.path, "--opened-repository", JSON.stringify({ commonDirectory, version: git.version })],
+    })
 }
 
 export function runEngineCommand(options: EngineCommandOptions) {

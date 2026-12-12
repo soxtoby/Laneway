@@ -40,16 +40,44 @@ test("undo and redo stage only the chosen path, keeping later edits and unrelate
     await writeFile(join(path, "b.txt"), "also staged\n")
     git(path, "add", "b.txt")
 
-    await transition(path, "undo")
+    expect(await transition(path, "undo")).toMatchObject({ indexWorktree: path })
     expect(git(path, "show", ":a.txt")).toBe("base")
     expect(git(path, "show", ":b.txt")).toBe("also staged")
     expect(await readFile(join(path, "a.txt"), "utf8")).toBe("later\n")
 
-    await transition(path, "redo")
+    expect(await transition(path, "redo")).toMatchObject({ indexWorktree: path })
     expect(git(path, "show", ":a.txt")).toBe("staged")
     expect(git(path, "show", ":b.txt")).toBe("also staged")
     expect(await readFile(join(path, "a.txt"), "utf8")).toBe("later\n")
     expect(git(path, "stash", "list")).toBe("")
+}, 60_000)
+
+test("a staged review tolerates later working edits and unrelated filters but rejects a changed index", async () => {
+    let path = await fixture()
+    await writeFile(join(path, ".git", "info", "attributes"), "other.txt filter=broken\n")
+    git(path, "config", "filter.broken.clean", "false")
+    git(path, "config", "filter.broken.required", "true")
+    await writeFile(join(path, "other.txt"), "untracked\n")
+    await writeFile(join(path, "a.txt"), "first\n")
+    git(path, "add", "a.txt")
+    let review = () => preview(path, { action: "commit-info", path, review: true })
+    let commit = (token: string) =>
+        executeOperationCommand({
+            command: "local",
+            request: { action: "commit", path, title: "staged", message: "" },
+            token,
+            noWait: false,
+        }, path)
+    let first = await review()
+    await writeFile(join(path, "a.txt"), "second\n")
+    git(path, "add", "a.txt")
+    await expect(commit(first.token)).rejects.toThrow("Repository content changed")
+
+    let second = await review()
+    await writeFile(join(path, "a.txt"), "later\n")
+    expect(await commit(second.token)).toMatchObject({ status: "performed" })
+    expect(git(path, "show", "HEAD:a.txt")).toBe("second")
+    expect(await readFile(join(path, "a.txt"), "utf8")).toBe("later\n")
 }, 60_000)
 
 test("staged snapshots preserve later edits; commits undo and redo exact trees", async () => {
@@ -293,12 +321,17 @@ test("move into base brings the worktree holding the base along with its Working
     await commitFile(linked, "a.txt", "moved")
     let tip = git(linked, "rev-parse", "HEAD")
     await writeFile(join(path, "b.txt"), "dirty\n")
+    await writeFile(join(path, ".git", "info", "attributes"), "other.txt filter=broken\n")
+    git(path, "config", "filter.broken.clean", "false")
+    git(path, "config", "filter.broken.required", "true")
+    await writeFile(join(path, "other.txt"), "untracked\n")
 
-    await perform(path, moveIntoBase("refs/heads/feature", tip, baseTip))
+    let request = moveIntoBase("refs/heads/feature", tip, baseTip)
+    await executeOperationCommand({ command: "local", request, noWait: false }, path)
 
     expect(git(path, "rev-parse", "HEAD")).toBe(tip)
     expect(await readFile(join(path, "a.txt"), "utf8")).toBe("moved\n")
-    expect(git(path, "status", "--porcelain")).toBe("M b.txt")
+    expect(git(path, "status", "--porcelain")).toBe("M b.txt\n?? other.txt")
 
     await transition(path, "undo")
 

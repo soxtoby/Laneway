@@ -7,7 +7,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { CommitDrafts } from "../commit-drafts"
 import { WorkingDiscards } from "../discard"
-import { type EngineCommandResult, runEngineCommand } from "../engine"
+import { type EngineCommandResult, runRepositoryCommand } from "../engine"
 import { removeGitLockfiles } from "../git-lockfiles"
 import { runPublish } from "../publish"
 import type { OpenRepositories } from "../repositories"
@@ -96,10 +96,9 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
                         requestArgs = ["--request-file", requestPath]
                     }
 
-                    let output = await runEngineCommand({
+                    let output = await runRepositoryCommand(repository.descriptor, {
                         enginePath,
-                        cwd: repository.descriptor.mainWorktree,
-                        args: ["conflict", ...requestArgs, "--git-path", repository.descriptor.git.path],
+                        args: ["conflict", ...requestArgs],
                     }).result
                     let result = output.messages.find(message => message.type == "result" && message.command == "conflict")
                     if (output.exitCode || !result || result.type != "result" || result.command != "conflict")
@@ -154,10 +153,9 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
                             },
                         }
                     }
-                    let engine = runEngineCommand({
+                    let engine = runRepositoryCommand(repository.descriptor, {
                         enginePath,
-                        cwd: repository.descriptor.mainWorktree,
-                        args: ["pull", "--request", JSON.stringify(request), "--git-path", repository.descriptor.git.path],
+                        args: ["pull", "--request", JSON.stringify(request)],
                         onMessage: message => {
                             if (message.type == "progress" && !sender.isDestroyed()) {
                                 let progress: PullProgress = { repositoryId, message: message.message, completed: message.completed, total: message.total }
@@ -215,10 +213,9 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
             // Nobody is there to answer a prompt, so Git, its credential manager, and ssh fail instead of asking, unless
             // the user chose how ssh runs.
             let ownSsh = process.env.GIT_SSH_COMMAND || process.env.GIT_SSH || (await repository.run(main, ["config", "core.sshCommand"])).exitCode == 0
-            let output = await runEngineCommand({
+            let output = await runRepositoryCommand(repository.descriptor, {
                 enginePath,
-                cwd: main,
-                args: ["fetch", "--request", JSON.stringify(request), "--git-path", repository.descriptor.git.path],
+                args: ["fetch", "--request", JSON.stringify(request)],
                 env: { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", ...(ownSsh ? {} : { GIT_SSH_COMMAND: "ssh -o BatchMode=yes" }) },
             }).result
             let result = output.messages.find(message => message.type == "result" && message.command == "fetch")
@@ -295,9 +292,8 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
                     requestArgs = ["--request-file", requestPath]
                 }
 
-                let output = await runEngineCommand({
+                let output = await runRepositoryCommand(repository.descriptor, {
                     enginePath,
-                    cwd: repository.descriptor.mainWorktree,
                     args: [
                         token || isImmediateLocal(request)
                             ? "local"
@@ -306,8 +302,6 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
                             : "local-preview",
                         ...requestArgs,
                         ...(token ? ["--expected", token] : []),
-                        "--git-path",
-                        repository.descriptor.git.path,
                     ],
                 }).result
                 let result = output.messages.find(message => message.type == "result" && (message.command == "local" || message.command == "local-preview"))
@@ -357,10 +351,9 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
 
                 let request = HistoricalEditRequestSchema.parse(value)
                 let repository = repositories.worktreeRepository(repositoryId)
-                let output = await runEngineCommand({
+                let output = await runRepositoryCommand(repository.descriptor, {
                     enginePath,
-                    cwd: repository.descriptor.mainWorktree,
-                    args: ["edit", "--request", JSON.stringify(request), "--git-path", repository.descriptor.git.path],
+                    args: ["edit", "--request", JSON.stringify(request)],
                 }).result
                 let result = output.messages.find(message => message.type == "result" && message.command == "edit")
                 if (output.exitCode || !result || result.type != "result" || result.command != "edit")
@@ -381,10 +374,9 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
 
                 let request = RecoveryRequestSchema.parse(value)
                 let repository = repositories.worktreeRepository(repositoryId)
-                let output = await runEngineCommand({
+                let output = await runRepositoryCommand(repository.descriptor, {
                     enginePath,
-                    cwd: repository.descriptor.mainWorktree,
-                    args: ["recover", "--request", JSON.stringify(request), "--git-path", repository.descriptor.git.path],
+                    args: ["recover", "--request", JSON.stringify(request)],
                 }).result
                 let result = output.messages.find(message => message.type == "result" && message.command == "recover")
                 if (output.exitCode || !result || result.command != "recover")
@@ -415,17 +407,9 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
                     throw new Error("Review this worktree operation first.")
 
                 let repository = repositories.worktreeRepository(repositoryId)
-                let result = await runEngineCommand({
+                let result = await runRepositoryCommand(repository.descriptor, {
                     enginePath,
-                    cwd: repository.descriptor.mainWorktree,
-                    args: [
-                        "worktree",
-                        "--request",
-                        JSON.stringify(request),
-                        ...typeof token == "string" ? ["--expected", token] : [],
-                        "--git-path",
-                        repository.descriptor.git.path,
-                    ],
+                    args: ["worktree", "--request", JSON.stringify(request), ...typeof token == "string" ? ["--expected", token] : []],
                 }).result
                 if (result.exitCode)
                     throw new Error(result.messages.find(message => message.type == "error")?.message ?? result.diagnostics)
@@ -443,20 +427,15 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
                     throw new Error("Choose undo or redo.")
 
                 let repository = repositories.worktreeRepository(repositoryId)
-                let result = await runEngineCommand({
+                let result = await runRepositoryCommand(repository.descriptor, {
                     enginePath,
-                    cwd: repository.descriptor.mainWorktree,
-                    args: [
-                        action,
-                        "--git-path",
-                        repository.descriptor.git.path,
-                        ...(action == "undo" && typeof basename == "string" ? ["--worktree-basename", basename] : []),
-                    ],
+                    args: [action, ...(action == "undo" && typeof basename == "string" ? ["--worktree-basename", basename] : [])],
                 }).result
                 if (result.exitCode)
                     throw new Error(result.messages.find(message => message.type == "error")?.message ?? result.diagnostics)
 
-                return { ok: true }
+                let transition = result.messages.find(message => message.type == "result" && message.command == action)
+                return { ok: true, indexWorktree: transition && "indexWorktree" in transition ? transition.indexWorktree : undefined }
             } catch (error) {
                 return { ok: false, error: { message: error instanceof Error ? error.message : String(error) } }
             }

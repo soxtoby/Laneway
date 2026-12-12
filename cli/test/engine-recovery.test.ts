@@ -4,6 +4,26 @@ import { resolve } from "node:path"
 import { createRepository, parseNdjson, runEngineAt, runGitAt } from "./engine-fixture"
 
 describe("Laneway Engine executable", () => {
+    test("interrupted staging and undo leave branches created outside Laneway alone", async () => {
+        let repository = await createRepository()
+        let run = (...args: string[]) => runEngineAt(repository, [...args, "--json"], { LANEWAY_ENABLE_TEST_COMMANDS: "1" })
+        let request = JSON.stringify({ action: "stage", path: repository, files: ["README.md"], unstage: false })
+        try {
+            await writeFile(resolve(repository, "README.md"), "changed\n")
+            for (let [action, args] of [["stage", ["local", "--request", request]], ["undo", ["undo"]]] as const) {
+                expect((await run(...args, "--crash-after", "intent")).exitCode).toBe(86)
+                let branch = `external-${action}`
+                expect(runGitAt(repository, "branch", branch).exitCode).toBe(0)
+                expect((await run("recover")).exitCode).toBe(0)
+                expect(runGitAt(repository, "rev-parse", "--verify", branch).exitCode).toBe(0)
+                expect((await run(...args)).exitCode).toBe(0)
+            }
+            expect(runGitAt(repository, "show", ":README.md").stdout.toString()).toBe("initial\n")
+        } finally {
+            await rm(repository, { recursive: true, force: true })
+        }
+    })
+
     test("recover finalizes a mutation that crashed after its ref transaction", async () => {
         let repository = await createRepository()
         let testEnvironment = { LANEWAY_ENABLE_TEST_COMMANDS: "1" }

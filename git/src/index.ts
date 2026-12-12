@@ -506,7 +506,8 @@ export async function openRepository(path: string, git?: GitSelection) {
     return connectRepository(path, git, true)
 }
 
-export async function connectRepository(path: string, git?: GitSelection, requireExactRoot = false) {
+/** Desktop commands start at the already opened Main Worktree. Verify its identity and reread mutable Git settings. */
+export async function connectRepository(path: string, git?: GitSelection, requireExactRoot = false, openedCommonDirectory?: string) {
     let installation = await resolveGitSelection(git)
     let selectedPath = resolve(path)
     let selectedDirectory: string
@@ -520,7 +521,7 @@ export async function connectRepository(path: string, git?: GitSelection, requir
     }
 
     let [bare, details, worktreesResult, partialResult, sparseResult] = await Promise.all([
-        runGitProcess({ installation, cwd: selectedDirectory, args: ["rev-parse", "--is-bare-repository"] }),
+        openedCommonDirectory ? undefined : runGitProcess({ installation, cwd: selectedDirectory, args: ["rev-parse", "--is-bare-repository"] }),
         runGitProcess({
             installation,
             cwd: selectedDirectory,
@@ -534,20 +535,20 @@ export async function connectRepository(path: string, git?: GitSelection, requir
                 "--is-shallow-repository",
             ],
         }),
-        runGitProcess({ installation, cwd: selectedDirectory, args: ["worktree", "list", "--porcelain", "-z"] }),
+        openedCommonDirectory ? undefined : runGitProcess({ installation, cwd: selectedDirectory, args: ["worktree", "list", "--porcelain", "-z"] }),
         runGitProcess({ installation, cwd: selectedDirectory, args: ["config", "--get-regexp", "^remote\\..*\\.promisor$"] }),
         runGitProcess({ installation, cwd: selectedDirectory, args: ["config", "--bool", "--get", "core.sparseCheckout"] }),
     ])
-    if (bare.exitCode != 0 && await hasMissingLinkedWorktreeTarget(selectedDirectory)) {
+    if (bare && bare.exitCode != 0 && await hasMissingLinkedWorktreeTarget(selectedDirectory)) {
         throw new GitError(
             "git.missing-main-worktree",
             "This linked worktree points to a missing Main Worktree. Locate the Main Worktree before opening this repository.",
             { path: selectedPath },
         )
     }
-    if (bare.exitCode != 0)
+    if (bare && bare.exitCode != 0)
         throw invalidRoot(selectedPath)
-    if (bare.stdout.toString().trim() == "true") {
+    if (bare?.stdout.toString().trim() == "true") {
         throw new GitError(
             "git.bare-repository",
             "Bare repositories are unsupported because Laneway requires a Main Worktree for changes, columns, and recovery.",
@@ -556,7 +557,7 @@ export async function connectRepository(path: string, git?: GitSelection, requir
     }
     if (details.exitCode != 0)
         throw commandFailure(details, "Git could not inspect the repository.")
-    if (worktreesResult.exitCode != 0)
+    if (worktreesResult && worktreesResult.exitCode != 0)
         throw commandFailure(worktreesResult, "Git could not list Registered Worktrees.")
 
     let [rootResult, commonResult, gitDirectoryResult, formatResult, shallowResult] = details.stdout.toString().trim().split(/\r?\n/)
@@ -564,12 +565,13 @@ export async function connectRepository(path: string, git?: GitSelection, requir
         throw new GitError("git.command-failed", "Git returned incomplete repository details.")
 
     let root = await canonicalDirectory(rootResult)
-    if (requireExactRoot && !samePath(root, selectedDirectory))
+    if ((requireExactRoot || openedCommonDirectory) && !samePath(root, selectedDirectory))
         throw invalidRoot(selectedPath)
     let commonDirectory = await canonicalDirectory(commonResult)
     let gitDirectory = await canonicalDirectory(gitDirectoryResult)
-    let worktrees = parseWorktreeRoots(worktreesResult.stdout.toString().trim())
-    let mainWorktree = worktrees[0]
+    if (openedCommonDirectory && (!samePath(commonDirectory, openedCommonDirectory) || !samePath(gitDirectory, commonDirectory)))
+        throw new GitError("git.invalid-root", "The open repository changed. Reopen it before running this operation.")
+    let mainWorktree = worktreesResult ? parseWorktreeRoots(worktreesResult.stdout.toString().trim())[0] : root
     if (!mainWorktree) {
         throw new GitError(
             "git.missing-main-worktree",

@@ -1,6 +1,6 @@
 import type { RepositoryDescriptor } from "@laneway/git"
 import type { PublishActionResult, PublishProgress, PublishRequest } from "@laneway/shared"
-import { runEngineCommand } from "./engine"
+import { runRepositoryCommand } from "./engine"
 
 /**
  * Runs one `lane publish --request`. Anything left unpublished (blocked, partial, stale, or failed) exits with
@@ -8,14 +8,13 @@ import { runEngineCommand } from "./engine"
  */
 export async function runPublish(
     enginePath: string,
-    repository: Pick<RepositoryDescriptor, "mainWorktree" | "git">,
+    repository: RepositoryDescriptor,
     request: PublishRequest,
     onProgress?: (progress: Omit<PublishProgress, "repositoryId">) => void,
 ): Promise<PublishActionResult> {
-    let output = await runEngineCommand({
+    let output = await runRepositoryCommand(repository, {
         enginePath,
-        cwd: repository.mainWorktree,
-        args: ["publish", "--request", JSON.stringify(request), "--git-path", repository.git.path],
+        args: ["publish", "--request", JSON.stringify(request)],
         onMessage: message => {
             if (message.type == "progress")
                 onProgress?.({ message: message.message, completed: message.completed, total: message.total })

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { inspectEngine, parseEngineIdentity, parseEngineMessage, resolveEnginePath, runEngineCommand } from "../src/main/engine"
+import { inspectEngine, parseEngineIdentity, parseEngineMessage, resolveEnginePath, runEngineCommand, runRepositoryCommand } from "../src/main/engine"
 import { runPublish } from "../src/main/publish"
 
 let enginePath = join(import.meta.dir, "../../cli/bin/lane.exe")
@@ -59,6 +59,17 @@ describe("Laneway Engine client", () => {
             name: "lane",
             version: "0.1.0",
         })
+    })
+
+    test("reuses an opened repository only while Git still reports the same common directory", async () => {
+        let path = await repositoryWithoutRemote()
+        let { descriptor } = await openRepository(path)
+        let options = { enginePath, args: ["recovery-status"] }
+        let result = await runRepositoryCommand(descriptor, options).result
+        expect(result.messages).toContainEqual({ type: "result", command: "recovery-status", worktrees: [] })
+        let stale = await runRepositoryCommand({ ...descriptor, commonDirectory: join(path, "other") }, options).result
+        expect(stale.exitCode).not.toBe(0)
+        expect(stale.messages).toContainEqual(expect.objectContaining({ code: "git.invalid-root" }))
     })
 
     test("runs one Engine process and streams validated messages", async () => {

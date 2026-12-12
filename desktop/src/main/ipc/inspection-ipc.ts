@@ -2,7 +2,7 @@ import { readChangedWorktrees } from "@laneway/git"
 import type { BranchGraphResult, BranchHistoryRequest, BranchHistoryResult, ChangedWorktreesResult, ComparisonCommitResult, ComparisonRefsResult, RepositoryGraphSettings } from "@laneway/shared"
 import { ChangesRequestSchema, type ChangesResult, FileDiffRequestSchema, type FileDiffResult, FileHistoryRequestSchema, type FileHistoryResult, FileImageRequestSchema, type FileImageResult, FileVersionRequestSchema, type FileVersionResult } from "@laneway/shared"
 import { ipcMain } from "electron"
-import { runEngineCommand } from "../engine"
+import { runRepositoryCommand } from "../engine"
 import type { OpenRepositories } from "../repositories"
 import { entryError } from "../repositories"
 
@@ -128,10 +128,9 @@ export function registerInspectionHandlers(repositories: OpenRepositories, engin
                     let repository = repositories.worktreeRepository(request.repositoryId)
                     let [graph, output] = await Promise.all([
                         read.result,
-                        runEngineCommand({
+                        runRepositoryCommand(repository.descriptor, {
                             enginePath,
-                            cwd: repository.descriptor.mainWorktree,
-                            args: ["recovery-status", "--git-path", repository.descriptor.git.path],
+                            args: ["recovery-status"],
                         }).result,
                     ])
                     let recovery = output.messages.find(message => message.type == "result" && message.command == "recovery-status")

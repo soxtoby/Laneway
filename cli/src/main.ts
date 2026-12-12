@@ -1,4 +1,4 @@
-import { GitError } from "@laneway/git"
+import { GitError, parseGitVersion } from "@laneway/git"
 import { readSettings, SettingsError } from "@laneway/settings"
 import { type EngineMessage, engineVersion, type ErrorEvent, ExitCode } from "@laneway/shared"
 import { type WorktreeRequest, WorktreeRequestSchema } from "@laneway/shared"
@@ -21,8 +21,10 @@ type ParsedEchoArguments =
     | { ok: false; json: boolean; error: ErrorEvent }
 
 type ParsedOperationArguments =
-    | { ok: true; json: boolean; gitPath?: string; command: OperationCommand }
+    | { ok: true; json: boolean; gitPath?: string; opened?: OpenedRepository; command: OperationCommand }
     | { ok: false; json: boolean; error: ErrorEvent }
+
+type OpenedRepository = { version: string; commonDirectory: string }
 
 let commandLineExitCode = await runCommandLine(args)
 if (commandLineExitCode != undefined)
@@ -195,7 +197,8 @@ async function runOperationCommand(command: Exclude<OperationCommand["command"],
             : "request" in parsed.command
             ? { ...parsed.command, branchPrefix: settings.virtualBranchPrefix }
             : parsed.command
-        let result = await executeOperationCommand(command, process.cwd(), cancellation, parsed.gitPath ?? settings.gitPath)
+        let git = parsed.opened && parsed.gitPath ? { path: parsed.gitPath, version: parsed.opened.version } : parsed.gitPath ?? settings.gitPath
+        let result = await executeOperationCommand(command, process.cwd(), cancellation, git, parsed.opened?.commonDirectory)
         write(result, parsed.json)
         return resultExitCode(result)
     } catch (error) {
@@ -275,6 +278,7 @@ function parseOperationArguments(command: Exclude<OperationCommand["command"], "
     let noWait = commandArguments.includes("--no-wait")
     let value: string | undefined
     let gitPath: string | undefined
+    let opened: OpenedRepository | undefined
     let crashAfter: JournalPhase | undefined
     let holdAfterIntentMs: number | undefined
     let request: WorktreeRequest | undefined
@@ -374,6 +378,17 @@ function parseOperationArguments(command: Exclude<OperationCommand["command"], "
                 return invalidOperationArgument(command, json, "Provide a preview token.", "--expected")
             continue
         }
+        if (argument == "--opened-repository") {
+            try {
+                let { version, commonDirectory } = JSON.parse(commandArguments[++index]!)
+                if (!commonDirectory || typeof commonDirectory != "string" || typeof version != "string")
+                    throw new Error()
+                opened = { version: parseGitVersion(`git version ${version}`), commonDirectory }
+            } catch {
+                return invalidOperationArgument(command, json, "Provide a valid open repository.", argument)
+            }
+            continue
+        }
         if (argument == "--git-path") {
             gitPath = commandArguments[index + 1]
             if (!gitPath)
@@ -439,6 +454,7 @@ function parseOperationArguments(command: Exclude<OperationCommand["command"], "
         ok: true,
         json,
         gitPath,
+        opened,
         command: command == "conflict"
             ? { command, request: conflictRequest!, noWait, crashAfter }
             : command == "edit"

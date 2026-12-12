@@ -12,6 +12,8 @@ export interface ComposerSnapshot {
     /** The stash form shows. */
     stashing: boolean
     busy: boolean
+    /** Last requested destination for each file, until Git's inventory catches up. */
+    staging: ReadonlyMap<string, boolean>
     draft: CommitDraft
     /** The form amends the last commit with these fields, prefilled from it and never saved as the draft. */
     amend?: Pick<CommitDraft, "title" | "message">
@@ -36,6 +38,7 @@ export interface CommitComposer extends Store<ComposerSnapshot> {
     /** Names the branch a detached worktree's commit creates. */
     nameBranch(name: string): void
     stage(files: ChangedFile[], unstage: boolean): Promise<void>
+    indexChanged(): void
     /** Commits the staged files, or every change when none are staged, amending the last commit in its form; continues past a hook review. */
     commit(): Promise<void>
     dismissHook(): void
@@ -66,6 +69,7 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
         composing: false,
         stashing: false,
         busy: false,
+        staging: new Map(),
         draft: { title: "", message: "", branch: "" },
         stashLabel: "",
     })
@@ -76,7 +80,7 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
     let previewGeneration = 0
 
     async function act(action: () => Promise<void>) {
-        if (state().busy || blocked)
+        if (state().busy || state().staging.size || blocked)
             return
         set({ busy: true, error: undefined })
         mutating(true)
@@ -86,6 +90,48 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
             set({ error: errorMessage(error) })
         } finally {
             set({ busy: false })
+            mutating(false)
+        }
+    }
+
+    // Each gesture keeps its own Undo entry. Read the inventory and prepare the next commit once per burst.
+    let queue: Extract<LocalRequest, { action: "stage" }>[] = []
+    let staging: Promise<void> | undefined
+
+    function stage(files: ChangedFile[], unstage: boolean) {
+        if (state().busy || blocked || !files.length)
+            return Promise.resolve()
+        let destinations = new Map(state().staging)
+        for (let file of files)
+            destinations.set(file.path, !unstage)
+        let paths = files.flatMap(file => file.oldPath ? [file.oldPath, file.path] : [file.path])
+        queue.push({ action: "stage", path, files: paths, unstage })
+        set({ staging: destinations, hook: undefined, error: undefined })
+        return staging ??= drainStages()
+    }
+
+    async function drainStages() {
+        mutating(true)
+        try {
+            do {
+                while (queue.length) {
+                    let response = await api.localOperation(repositoryId, queue.shift()!)
+                    if (!response.ok)
+                        throw new Error(response.error.message)
+                    if (response.result.status != "performed")
+                        throw new Error(response.result.message ?? "Staging failed.")
+                }
+                await changed(false)
+            } while (queue.length)
+        } catch (error) {
+            // Later gestures may depend on the failed move. Keep earlier successes and reconcile against Git.
+            let cancelled = queue.length
+            queue.length = 0
+            set({ busy: true, error: errorMessage(error) + (cancelled ? " Remaining staging actions cancelled." : "") })
+            await changed(false)
+        } finally {
+            staging = undefined
+            set({ staging: new Map(), busy: false })
             mutating(false)
         }
     }
@@ -121,8 +167,7 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
         return response.result
     }
 
-    // Previews take a second of Git work, so they never block the form; the engine checks the token
-    // when it runs an operation, and a stale one is refreshed and reported.
+    // The commit form can use an index-only review. Stash always needs the working files too.
     function refreshInBackground(review = true) {
         refreshing = refreshPreview(review).catch(error => set({ error: errorMessage(error) }))
     }
@@ -132,7 +177,12 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
             return
         // Overlapping refreshes may finish out of order; only the newest result may become the preview.
         let generation = ++previewGeneration
-        let result = await api.localOperation(repositoryId, { action: "commit-info", path, review })
+        let result = await api.localOperation(
+            repositoryId,
+            review && state().stashing
+                ? { action: "stash-create", path, label: state().stashLabel }
+                : { action: "commit-info", path, review },
+        )
         if (generation != previewGeneration)
             return
         if (!result.ok && result.error.code == "operation.recovery-blocked")
@@ -213,12 +263,12 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
             void save()
         },
 
-        // Renamed files stage as their old and new paths together.
-        stage: (files, unstage) =>
-            act(async () => {
-                set({ hook: undefined })
-                await run({ action: "stage", path, files: files.flatMap(file => file.oldPath ? [file.oldPath, file.path] : [file.path]), unstage })
-            }),
+        stage,
+
+        indexChanged() {
+            if (state().composing || state().stashing)
+                refreshInBackground()
+        },
 
         commit: () => act(commit),
 

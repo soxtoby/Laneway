@@ -15,12 +15,54 @@ afterEach(async () => {
     }
 })
 
+test("undo and redo checkout leave unrelated staging, edits and untracked files alone", async () => {
+    let path = await fixture()
+    git(path, "checkout", "-qb", "topic")
+    await writeFile(join(path, "a.txt"), "topic\n")
+    git(path, "commit", "-qam", "topic")
+    git(path, "checkout", "-q", "main")
+    await executeOperationCommand({ command: "worktree", request: { action: "switch", path, branch: "topic", move: false }, noWait: false }, path)
+    await writeFile(join(path, "b.txt"), "staged\n")
+    git(path, "add", "b.txt")
+    await writeFile(join(path, "b.txt"), "later\n")
+    await writeFile(join(path, ".git", "info", "attributes"), "other.txt filter=broken\n")
+    git(path, "config", "filter.broken.clean", "false")
+    git(path, "config", "filter.broken.required", "true")
+    await writeFile(join(path, "other.txt"), "untracked\n")
+
+    for (let command of ["undo", "redo"] as const) {
+        await transition(path, command)
+        expect(git(path, "branch", "--show-current")).toBe(command == "undo" ? "main" : "topic")
+        expect(await readFile(join(path, "a.txt"), "utf8")).toBe(command == "undo" ? "base\n" : "topic\n")
+        expect(git(path, "show", ":b.txt")).toBe("staged")
+        expect(await readFile(join(path, "b.txt"), "utf8")).toBe("later\n")
+        expect(await readFile(join(path, "other.txt"), "utf8")).toBe("untracked\n")
+        expect(git(path, "stash", "list")).toBe("")
+    }
+}, 60_000)
+
+test("undo checkout leaves a worktree alone after the user switches to another branch", async () => {
+    let path = await fixture()
+    git(path, "checkout", "-qb", "topic")
+    await writeFile(join(path, "a.txt"), "topic\n")
+    git(path, "commit", "-qam", "topic")
+    git(path, "checkout", "-q", "main")
+    await executeOperationCommand({ command: "worktree", request: { action: "switch", path, branch: "topic", move: false }, noWait: false }, path)
+    git(path, "checkout", "-qb", "another")
+    await transition(path, "undo")
+    expect(git(path, "branch", "--show-current")).toBe("another")
+    expect(git(path, "status", "--porcelain")).toBe("")
+    expect(await readFile(join(path, "a.txt"), "utf8")).toBe("topic\n")
+}, 60_000)
+
 test("undoing a stash keeps edits made since on other paths and restores the stashed file", async () => {
     let path = await fixture()
     await writeFile(join(path, "a.txt"), "stashed\n")
 
     expect((await perform(path, { action: "stash-create", path, label: "saved" })).status).toBe("performed")
 
+    await writeFile(join(path, "b.txt"), "staged after the stash\n")
+    git(path, "add", "b.txt")
     await writeFile(join(path, "b.txt"), "written after the stash\n")
     await transition(path, "undo")
 
@@ -28,6 +70,11 @@ test("undoing a stash keeps edits made since on other paths and restores the sta
     expect(await readFile(join(path, "b.txt"), "utf8")).toBe("written after the stash\n")
     expect(git(path, "stash", "list")).toBe("")
     expect((await readConflictState(await connectRepository(path))).working).toHaveLength(0)
+    expect(git(path, "show", ":b.txt")).toBe("staged after the stash")
+    await transition(path, "redo")
+    expect(await readFile(join(path, "a.txt"), "utf8")).toBe("base\n")
+    expect(git(path, "show", ":b.txt")).toBe("staged after the stash")
+    expect(await readFile(join(path, "b.txt"), "utf8")).toBe("written after the stash\n")
 }, 60_000)
 
 test("undoing a stash over a colliding edit keeps the edit as a Working Changes Conflict", async () => {

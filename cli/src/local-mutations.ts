@@ -84,17 +84,18 @@ export async function prepareLocal(
         await checkTag(repository, request)
     let commitCount = request.action == "move-into-base" ? await movableCommits(repository, request, worktrees) : undefined
 
-    let affected = worktrees.filter(item => !item.missing).map(item => item.path)
+    let affected = request.action == "stage" && current ? [current.path] : worktrees.filter(item => !item.missing).map(item => item.path)
     // Only a review crossing process boundaries needs a content token. In particular, staging selected
     // paths mustn't add unrelated files to a temporary index just to check them again.
     let reviewing = !immediate && (request.action != "commit-info" || request.review)
     let fullPreview = !immediate && !expectedToken && request.action != "commit-info"
     let needsStashes = request.action.startsWith("stash-") || request.action == "branch-rename" || request.action == "branch-delete"
-    let [review, last, status, stagedResult, stashes] = await Promise.all([
-        reviewing ? localReview(repository, path, worktrees) : undefined,
+    // A detached commit may first create its branch with the same review.
+    let committing = request.action == "commit" || request.action == "commit-info" || request.action == "branch-create" && !!request.path
+    let [review, last, status, stashes] = await Promise.all([
+        reviewing ? localReview(repository, path, worktrees, committing) : undefined,
         fullPreview || request.action == "commit-info" ? lastCommit(repository, path) : undefined,
         fullPreview || request.action == "stash-create" || request.action == "stash-apply" ? workingStatus(repository, path) : undefined,
-        fullPreview || request.action == "commit" ? repository.run(path, ["diff", "--cached", "--quiet", "--exit-code"]) : undefined,
         fullPreview || needsStashes ? localStashes(repository) : [],
     ])
 
@@ -109,7 +110,7 @@ export async function prepareLocal(
             unborn: !last,
             lastCommit: last,
             suggestedBranch,
-            staged: stagedResult?.exitCode == 1,
+            staged: review?.staged ?? false,
             files: status?.toString().split("\0").filter(Boolean) ?? [],
             stashes,
             worktrees: worktrees.filter(item => !item.missing).map(item => ({ path: item.path, name: item.name, branch: item.branchRef?.slice(11) })),
@@ -117,7 +118,18 @@ export async function prepareLocal(
     }
 }
 
-async function localReview(repository: RepositoryGit, path: string, worktrees: Awaited<ReturnType<typeof readRegisteredWorktrees>>) {
+async function localReview(repository: RepositoryGit, path: string, worktrees: Awaited<ReturnType<typeof readRegisteredWorktrees>>, committing: boolean) {
+    let diff = await repository.run(path, ["diff", "--cached", "--quiet", "--exit-code"])
+    if (diff.exitCode != 0 && diff.exitCode != 1)
+        throw new Error("Could not determine which changes are staged.")
+    let staged = diff.exitCode == 1
+    if (committing && staged) {
+        // A staged commit consumes HEAD and the index. Never run clean filters on unrelated working files.
+        let current = worktrees.find(w => normalize(w.path) == normalize(path))!
+        let index = await text(repository, path, ["write-tree"])
+        let token = createHash("sha256").update(JSON.stringify(["staged", current.path, current.head, current.branchRef, index])).digest("hex")
+        return { refs: {}, token, staged }
+    }
     let [refs, remotes, trees] = await Promise.all([
         readRecordedRefs(repository),
         repository.command(path, ["for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes"]),
@@ -125,7 +137,7 @@ async function localReview(repository: RepositoryGit, path: string, worktrees: A
     ])
     let heads = worktrees.map(w => [w.id, w.path, w.head, w.branchRef ?? null, w.missing])
     let token = createHash("sha256").update(JSON.stringify([refs, heads, trees])).update(remotes).digest("hex")
-    return { refs, token }
+    return { refs, token, staged }
 }
 
 export async function mutateLocal(
@@ -217,13 +229,13 @@ export async function mutateLocal(
         let holder = preview.worktrees.find(item => item.branch == base)
         // A worktree with the base checked out brings its files along, keeping Working Changes as a checkout does.
         if (holder) {
-            await expectedRefs.worktree(holder.path, async () => {
-                await repository.command(holder.path, ["read-tree", "-m", "-u", request.baseTip, request.tip])
-                await updateRefs(update)
-            })
-        } else {
-            await updateRefs(update)
+            // A two-tree checkout updates files only where the index moves. Git refuses overlapping edits.
+            let before = await text(repository, holder.path, ["write-tree"])
+            await repository.command(holder.path, ["read-tree", "-m", "-u", request.baseTip, request.tip])
+            let after = await text(repository, holder.path, ["write-tree"])
+            expectedRefs.tree(holder.path, { index: before, files: before }, { index: after, files: after })
         }
+        await updateRefs(update)
         result.message = `Moved ${preview.commitCount} commit${preview.commitCount == 1 ? "" : "s"} into ${base}.`
     } else if (request.action == "tag-create") {
         let ref = `refs/tags/${request.name}`
@@ -343,7 +355,7 @@ export async function mutateLocal(
                 if (!preview.staged)
                     await run(["add", "--all"])
                 let initialTree = await text(repository, path, ["write-tree"])
-                let initialFiles = hooks.size ? await captureHookFiles(repository, [path]) : undefined
+                let initialFiles = [...hooks].some(name => name != "post-commit") ? await captureHookFiles(repository, [path]) : undefined
                 await hookRun("pre-commit")
                 let gitDirectory = await text(repository, path, ["rev-parse", "--absolute-git-dir"])
                 let messagePath = join(gitDirectory, "COMMIT_EDITMSG")

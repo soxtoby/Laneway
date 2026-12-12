@@ -68,7 +68,7 @@ export async function runCommandLine(argv: string[]): Promise<number | undefined
     // Existing desktop requests retain their pinned snapshots and large-selection transport.
     if (
         ["local", "local-preview", "local-transfer", "test-mutation", "echo", "--version"].includes(argv[0] ?? "")
-        || (["undo", "redo", "recover"].includes(argv[0] ?? "") && argv.includes("--crash-after"))
+        || (["undo", "redo", "recover", "recovery-status"].includes(argv[0] ?? "") && (argv.includes("--crash-after") || argv.includes("--opened-repository")))
         || (["worktree", "pull", "fetch", "publish", "conflict", "recover", "edit"].includes(argv[0] ?? "")
             && argv.some(arg => arg == "--request" || arg == "--request-file"))
     ) {

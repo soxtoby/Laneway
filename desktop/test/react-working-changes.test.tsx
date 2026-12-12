@@ -254,6 +254,66 @@ describe("React Working Changes", () => {
         expect(undone).toEqual(["discard-1"])
     })
 
+    test("staging responds before Git finishes, queues the reverse move and reconciles a failed move", async () => {
+        let scenario = inspectionScenario()
+        let release!: () => void
+        let waiting = new Promise<void>(resolve => release = resolve)
+        let staged = false
+        let moves: boolean[] = []
+        let reads = 0, graphs = 0
+        let reviewed: boolean[] = []
+        let app = await startReactApp({
+            ...scenario.api,
+            readBranchGraph: async (...args) => {
+                graphs++
+                return scenario.api.readBranchGraph(...args)
+            },
+            readChanges: async (...args) => {
+                reads++
+                let result = await scenario.api.readChanges(...args)
+                if (!result.ok)
+                    return result
+                let files = result.inventory.files.map(file => ({ ...file, staged, unstaged: !staged }))
+                return { ok: true, inventory: { ...result.inventory, version: String(staged), files } }
+            },
+            localOperation: async (_id, request) => {
+                if (request.action == "commit-info" && request.review)
+                    reviewed.push(staged)
+                if (request.action != "stage")
+                    return previewResult({ staged })
+                moves.push(request.unstage)
+                if (request.unstage)
+                    return { ok: false, error: { code: "operation.precondition-failed", message: "Unstage failed." } }
+                await waiting
+                staged = true
+                return performed()
+            },
+            transitionOperation: async () => {
+                staged = false
+                return { ok: true, indexWorktree: "D:\\Source\\inspection" }
+            },
+        })
+        await app.act(() => press(button(workingChanges(), "Commit…")))
+        reads = graphs = 0
+        await app.act(() => press(button(workingChanges(), "Stage all")))
+        expect(rowNames(tree("Staged files"))).toContain("src/file.txt")
+        await app.act(() => type(input("Commit title"), "Draft"))
+        expect(button(workingChanges(), "Commit staged (2)").hasAttribute("disabled")).toBe(true)
+        await app.act(() => press(button(workingChanges(), "Unstage all")))
+        expect(button(workingChanges(), "Commit all changes (2)").hasAttribute("disabled")).toBe(true)
+        expect(moves).toEqual([false])
+        await app.act(release)
+        expect(moves).toEqual([false, true])
+        expect(rowNames(tree("Staged files"))).toContain("src/file.txt")
+        expect(workingChanges().textContent).toContain("Unstage failed.")
+        expect(reads).toBe(1)
+        await app.act(() => press(button(document.body, "Undo last operation")))
+        expect(button(workingChanges(), "Commit all changes (2)").hasAttribute("disabled")).toBe(false)
+        expect(reads).toBe(2)
+        expect(graphs).toBe(0)
+        expect(reviewed).toEqual([false, true, false])
+    })
+
     test("the commit composer stages, keeps a cancelled draft, and commits the staged files", async () => {
         let scenario = inspectionScenario()
         let staged = false, committed = false, version = 0
@@ -436,7 +496,9 @@ describe("React Working Changes", () => {
                     parents: [],
                 },
             }),
-            localOperation: async (_id, request) => {
+            localOperation: async (_id, request, token) => {
+                if (request.action == "stash-create" && !token)
+                    return previewResult({ token: "stash" })
                 if (request.action == "commit-info")
                     return previewResult({ token: request.review ? "reviewed" : "" })
                 operations.push(request)

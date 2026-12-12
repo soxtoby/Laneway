@@ -341,7 +341,7 @@ export function createAppController(api: Api): AppController {
                 offerUndo(repositoryId, "worktree.checked-out", `Checked out ${target} in ${into} (detached).`)
             }
         },
-        transitioned: rewritten,
+        transitioned: (repositoryId, path) => path ? inspection.refreshIndex(repositoryId, path) : rewritten(),
     })
 
     let conflicts = createConflicts({
@@ -593,7 +593,10 @@ export function createAppController(api: Api): AppController {
                 notify,
                 mutating,
                 changed: async refreshGraph => {
-                    await Promise.all([inspection.readWorking(columnId, true), refreshGraph && columns.refresh(false)])
+                    if (refreshGraph)
+                        await Promise.all([inspection.readWorking(columnId, true), columns.refresh(false)])
+                    else
+                        await inspection.refreshIndex(repositoryId, path)
                 },
             }),
 

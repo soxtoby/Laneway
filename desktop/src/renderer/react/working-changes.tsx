@@ -53,12 +53,21 @@ export function WorkingChanges(
 ) {
     let [composer] = useState(createComposer)
     useEffect(() => void composer.start(), [composer])
+    useEffect(() => composer.indexChanged(), [composer, inspected?.indexRevision])
     let state = useSnapshot(composer)
     let [expanded, setExpanded] = useState(true)
     let working = inspected?.files.working
     let files = working?.inventory?.files.filter(file => !file.ignored) ?? []
+    let stagingFiles = state.staging.size > 0
+    if (stagingFiles) {
+        files = files.map(file => {
+            let staged = state.staging.get(file.path)
+            return staged == undefined ? file : { ...file, staged, unstaged: !staged, untracked: false }
+        })
+    }
     let staged = files.filter(file => file.staged)
-    let disabled = state.busy || blocked
+    let unstaged = files.filter(file => file.unstaged || file.untracked)
+    let disabled = state.busy || blocked || stagingFiles
     let clean = working?.inventory != undefined && files.length == 0 && !state.composing && !state.stashing
     let { draft, preview, amend } = state
     let edit = column.worktree?.historicalEdit
@@ -84,7 +93,7 @@ export function WorkingChanges(
 
     // While composing, files move between the staged and unstaged lists to stage or unstage them.
     let staging = (group: "working-staged" | "working-unstaged"): Landing | undefined =>
-        scope && state.composing && !disabled
+        scope && state.composing && !state.busy && !blocked
             ? {
                 kind: "stage",
                 repositoryId: scope.repositoryId,
@@ -102,14 +111,16 @@ export function WorkingChanges(
             columnId={column.id}
             group={group}
             label={label}
-            files={inspected?.files[group]}
+            files={stagingFiles && working?.inventory
+                ? { ...working, inventory: { ...working.inventory, files: group == "working-staged" ? staged : unstaged } }
+                : inspected?.files[group]}
             inspected={inspected}
             inspection={inspection}
             view={view}
             root={path}
             selectable
             staging={staging(group)}
-            menuItems={group == "working-staged" ? stagedItems : unstagedItems}
+            menuItems={stagingFiles ? undefined : group == "working-staged" ? stagedItems : unstagedItems}
         />
     )
 
@@ -209,7 +220,7 @@ export function WorkingChanges(
                                     placeholder="Commit title (required)"
                                     value={fields.title}
                                     onChange={title => composer.edit({ title })}
-                                    isDisabled={disabled}
+                                    isDisabled={state.busy || blocked}
                                     autoFocus
                                 />
                                 <TextArea
@@ -217,17 +228,21 @@ export function WorkingChanges(
                                     placeholder="Message (optional)"
                                     value={fields.message}
                                     onChange={message => composer.edit({ message })}
-                                    isDisabled={disabled}
+                                    isDisabled={state.busy || blocked}
                                 />
                                 <div className="commit-bulk-actions">
                                     <Button
                                         variant="quiet"
-                                        isDisabled={disabled || !files.some(file => file.unstaged || file.untracked)}
-                                        onPress={() => void composer.stage(files.filter(file => file.unstaged || file.untracked), false)}
+                                        isDisabled={state.busy || blocked || !unstaged.length}
+                                        onPress={() => void composer.stage(unstaged, false)}
                                     >
                                         Stage all
                                     </Button>
-                                    <Button variant="quiet" isDisabled={disabled || !staged.length} onPress={() => void composer.stage(staged, true)}>
+                                    <Button
+                                        variant="quiet"
+                                        isDisabled={state.busy || blocked || !staged.length}
+                                        onPress={() => void composer.stage(staged, true)}
+                                    >
                                         Unstage all
                                     </Button>
                                 </div>

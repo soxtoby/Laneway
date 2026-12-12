@@ -22,6 +22,8 @@ export let OperationTransitionResultSchema = z.object({
     type: z.literal("result"),
     command: z.enum(["undo", "redo"]),
     status: z.enum(["performed", "unavailable"]),
+    /** Set only when the entire transition changes a single worktree's index. */
+    indexWorktree: z.string().optional(),
     reason: OperationAvailabilityReasonSchema.optional(),
     operation: OperationSummarySchema.optional(),
 })

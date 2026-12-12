@@ -88,4 +88,4 @@ export interface WorktreePreview {
 }
 
 export type WorktreePreviewResult = { ok: true; preview: WorktreePreview } | { ok: false; error: { message: string } }
-export type WorktreeActionResult = { ok: true; createdPath?: string } | { ok: false; error: { message: string } }
+export type WorktreeActionResult = { ok: true; createdPath?: string; indexWorktree?: string } | { ok: false; error: { message: string } }

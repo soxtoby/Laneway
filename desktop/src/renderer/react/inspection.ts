@@ -47,6 +47,8 @@ export interface HistoryState {
 
 export interface ColumnInspection {
     worktreePath?: string
+    /** A stage, unstage or its Undo/Redo invalidates the open form's review. */
+    indexRevision?: number
     /**
      * Lists by group: `working`, its `working-staged` and `working-unstaged` views, stash or commit object IDs, a
      * comparison's `comparison`, and a Stash Column's `stash`.
@@ -198,6 +200,8 @@ export interface Inspection extends RepositoryStore<InspectionSnapshot> {
     retain(repositoryId: string, columns: InspectedColumn[], graph: BranchGraph): void
     /** Reads every Working Changes list again, keeping each on screen until a different one arrives. */
     refreshWorking(): void
+    /** Staging affects just this worktree and comparisons that include its changes. */
+    refreshIndex(repositoryId: string, path: string): Promise<void>
     /** Reads a column's Working Changes again; `quiet` keeps the current list until a different one arrives. */
     readWorking(columnId: string, quiet?: boolean): Promise<void>
     /** Reads a list again after it failed. */
@@ -472,6 +476,7 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
     function inspected(state: ColumnState): ColumnInspection {
         return {
             worktreePath: state.worktreePath,
+            indexRevision: state.indexRevision,
             files: { ...state.files },
             selected: state.selected,
             showIgnored: state.showIgnored,
@@ -1114,6 +1119,20 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
                 }
             }
             histories.refresh(activeId)
+        },
+
+        async refreshIndex(repositoryId, path) {
+            await Promise.all(
+                allStates(repositoryId).map(state => {
+                    if (state.worktreePath == path) {
+                        state.indexRevision = (state.indexRevision ?? 0) + 1
+                        return readWorkingFor(repositoryId, state, true)
+                    }
+                    let source = state.comparisonSource
+                    if (source?.kind == "refs" && (source.fromWorktreePath == path || source.worktreePath == path))
+                        return read(repositoryId, state, "comparison", source, true)
+                }),
+            )
         },
 
         async readWorking(columnId, quiet = false) {

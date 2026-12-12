@@ -1,4 +1,4 @@
-import { connectRepository, GitError, type RepositoryGit } from "@laneway/git"
+import { connectRepository, GitError, type GitInstallation, type RepositoryGit } from "@laneway/git"
 import { pathExists, planWorktree, previewWorktree, readHistoricalEdits, readHistoricalEditSessions, worktreeBasename } from "@laneway/git"
 import { normalize, readRegisteredWorktrees } from "@laneway/git"
 import { type OperationAvailability, type OperationAvailabilityReason, type OperationHistoryEntry, type OperationHistoryResult, type OperationSummary, type OperationTransitionResult, type RecoveredExecution, type RecoveryResult, type TestMutationResult } from "@laneway/shared"
@@ -335,7 +335,8 @@ class OperationRuntime {
     ): Promise<StoredOperation> {
         await refuseGitLockfiles(this.repository.descriptor.commonDirectory)
 
-        let before = await captureSnapshot(this.repository)
+        // Staging records its own index change. Refs, stashes and registrations belong to other operations.
+        let before = kind == "local.stage" ? undefined : await captureSnapshot(this.repository)
         let projection = await this.store.readHistory()
         let abandoned = projection.operations.slice(projection.position)
         let operation = sealOperation({
@@ -449,7 +450,7 @@ class OperationRuntime {
         let applying = action == "undo" ? invertChanges(changes) : changes
         await this.verifyRefs(applying, action)
 
-        let before = await captureSnapshot(this.repository)
+        let before = indexWorktree(operation) ? undefined : await captureSnapshot(this.repository)
         let executionId = crypto.randomUUID()
         // Both sides stay retained: the one being left becomes unreachable, and the other is what the next reversal restores.
         await retainRecoveryObjects(this.repository, operation.id, changeObjects(changes))
@@ -500,13 +501,15 @@ class OperationRuntime {
         crashIfRequested("finalized", crashAfter)
     }
 
-    private async changesSince(before: Snapshot, recorder: ChangeRecorder) {
+    private async changesSince(before: Snapshot | undefined, recorder: ChangeRecorder): Promise<Change[]> {
+        if (!before)
+            return recorder.trees
         let after = await captureSnapshot(this.repository)
         return [...await diffSnapshots(this.repository, before, after, recorder.removing), ...recorder.trees]
     }
 
     /** Reverses what a mutation or transition did before it failed. */
-    private async reverse(before: Snapshot, recorder: ChangeRecorder, operation: StoredOperation, action: Action) {
+    private async reverse(before: Snapshot | undefined, recorder: ChangeRecorder, operation: StoredOperation, action: Action) {
         try {
             let changes = await this.changesSince(before, recorder)
             if (!changes.length)
@@ -588,7 +591,7 @@ class OperationRuntime {
         else
             await this.applyOperation(operation, "undo", [], crashAfter)
 
-        return { type: "result", command: "undo", status: "performed", operation: summarize(operation) }
+        return transitionResult("undo", operation)
     }
 
     async redo(crashAfter?: JournalPhase): Promise<OperationTransitionResult> {
@@ -609,7 +612,7 @@ class OperationRuntime {
         else
             await this.applyOperation(operation, "redo", [], crashAfter)
 
-        return { type: "result", command: "redo", status: "performed", operation: summarize(operation) }
+        return transitionResult("redo", operation)
     }
 
     async history(): Promise<OperationHistoryResult> {
@@ -658,6 +661,8 @@ class OperationRuntime {
     async recoveryStatus(): Promise<RecoveryStatusResult> {
         let pending = await this.store.readPendingExecutions()
         let worktrees: WorktreeRecovery[] = []
+        if (!pending.length)
+            return { type: "result", command: "recovery-status", worktrees }
         let registered = await readRegisteredWorktrees(this.repository)
         for (let execution of pending) {
             let operation = execution.intent.operation
@@ -1056,7 +1061,8 @@ class OperationRuntime {
         }
 
         let before = execution.intent.snapshot
-        if (!before)
+        // An interrupted index-only action has no refs to restore. As for other actions, leave the user's index in place.
+        if (!before && !(action == "apply" ? operation.kind == "local.stage" : indexWorktree(operation)))
             throw recoveryBlocked(operation, action, "The interrupted execution journaled no starting state to compare against.")
         let recorder = new ChangeRecorder(this.repository)
         if (operation.removing)
@@ -1107,9 +1113,10 @@ export async function executeOperationCommand(
     command: OperationCommand,
     cwd: string,
     cancellation: CancellationSignal = neverCancelled,
-    gitPath?: string,
+    gitPath?: string | GitInstallation,
+    openedCommonDirectory?: string,
 ): Promise<OperationCommandResult> {
-    let repository = await connectRepository(cwd, gitPath)
+    let repository = await connectRepository(cwd, gitPath, false, openedCommonDirectory)
     let store = new OperationStore(repository.descriptor.commonDirectory)
 
     if (command.command == "git")
@@ -1236,6 +1243,16 @@ export async function executeOperationCommand(
                 return runtime.history()
         }
     })
+}
+
+function indexWorktree(operation: StoredOperation) {
+    let only = operation.changes?.length == 1 ? operation.changes[0] : undefined
+    if (only?.type == "index" || only?.type == "tree" && only.before.files == only.after.files)
+        return only.path
+}
+
+function transitionResult(command: "undo" | "redo", operation: StoredOperation): OperationTransitionResult {
+    return { type: "result", command, status: "performed", operation: summarize(operation), indexWorktree: indexWorktree(operation) }
 }
 
 function summarize(operation: StoredOperation): OperationSummary {
