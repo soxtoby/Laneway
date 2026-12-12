@@ -108,7 +108,7 @@ app.on("browser-window-created", (_event, window) => {
                 oldLine.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
                 key(document.activeElement, 'g', { ctrlKey: true });
                 const line = await wait(() => document.querySelector('input[aria-label="Line number"]'), 'go-to-line field');
-                const oldSide = document.querySelector('.diff-navigation-location').textContent.includes('Old line');
+                const oldSide = line.placeholder == 'Old line number';
                 type(line, '200');
                 line.closest('form').dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
                 const destination = await wait(() => host(named(last)).shadowRoot.querySelector('[data-deletions] [data-line="200"][data-revealed]'), 'old line 200');

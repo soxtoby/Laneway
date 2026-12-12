@@ -15,6 +15,7 @@
         "desktop"
     ],
     "scripts": {
+        "benchmark:git": "bun desktop/scripts/benchmark-git.ts",
         "build:engine": "bun build ./cli/src/main.ts --compile --bytecode --format=esm --outfile ./cli/bin/lane.exe",
         "build:tour": "bun tour/scripts/build-tool.ts",
         "build:tour-web": "bun tour-web/scripts/build.ts",

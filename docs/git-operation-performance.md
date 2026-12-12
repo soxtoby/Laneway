@@ -1,4 +1,14 @@
-# Transfer planning and recovery storage
+# Git operation performance
+
+## Desktop Git benchmark
+
+Build the Engine with `bun run build:engine`, then run `bun run benchmark:git` on an otherwise idle machine. Pass a sample count, for example `bun run benchmark:git 20`. The default is ten measured rounds after one warmup.
+
+Each round starts with 300 modified files among 5,000 tracked files and two linked worktrees alongside the main one. It stages two files in separate gestures, checks that the scoped refresh matches a full read, undoes just the second gesture, redoes it and commits both files. The temporary repository is removed afterwards.
+
+The table reports median and 95th percentile milliseconds for each desktop Git call, including Engine startup where applicable. Refreshes run sequentially to isolate their costs. For first-frame feedback, run the built app's `desktop/test/react-local-electron.test.ts` with `LANEWAY_PERF=1`. The separate `cli/test/git-performance.test.ts` enforces Git process budgets independent of machine speed.
+
+## Transfer planning and recovery storage
 
 The minute-long BI stall was an ignored-file collision scan: 111,112 ignored files were each compared against 32,415 destination paths, up to 3.6 billion pairs, taking 480.9 seconds on BI's real path lists. Transfers were given an indexed replacement, but the conflict-acceptance path kept the original predicate and stalled the same way until October 2026. The scan is now gone from both paths under [ADR 0022](adr/0022-treat-ignored-files-as-git-does.md): a rewritten tree is written over an ignored file in its way, exactly as `git checkout` does, and no operation pays for a listing of ignored paths to guard them.
 
