@@ -1,5 +1,6 @@
+import { RepositoryGit } from "@laneway/git"
 import type { LocalRequest, LocalResult } from "@laneway/shared"
-import { afterEach, expect, test } from "bun:test"
+import { afterEach, expect, spyOn, test } from "bun:test"
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
@@ -50,6 +51,29 @@ test("undo and redo stage only the chosen path, keeping later edits and unrelate
     expect(git(path, "show", ":b.txt")).toBe("also staged")
     expect(await readFile(join(path, "a.txt"), "utf8")).toBe("later\n")
     expect(git(path, "stash", "list")).toBe("")
+}, 60_000)
+
+test("a change to the index during commit signing stops the commit and keeps the outside staging", async () => {
+    let path = await fixture()
+    let before = git(path, "rev-parse", "HEAD")
+    await writeFile(join(path, "a.txt"), "reviewed\n")
+    git(path, "add", "a.txt")
+    let command = RepositoryGit.prototype.command
+    let intercept = spyOn(RepositoryGit.prototype, "command").mockImplementation(async function(this: RepositoryGit, ...args) {
+        let result = await command.apply(this, args)
+        if (args[1][0] == "commit-tree" && args[0] == path) {
+            await writeFile(join(path, "a.txt"), "outside\n")
+            git(path, "add", "a.txt")
+        }
+        return result
+    })
+    try {
+        await expect(perform(path, { action: "commit", path, title: "reviewed", message: "" })).rejects.toThrow("HEAD or the index changed")
+        expect(git(path, "rev-parse", "HEAD")).toBe(before)
+        expect(git(path, "show", ":a.txt")).toBe("outside")
+    } finally {
+        intercept.mockRestore()
+    }
 }, 60_000)
 
 test("a staged review tolerates later working edits and unrelated filters but rejects a changed index", async () => {

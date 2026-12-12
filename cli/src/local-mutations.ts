@@ -16,6 +16,8 @@ interface LocalMetadata {
     hook?: { token: string; path: string; title: string; message: string; amend?: boolean; preparedMessage: string; tree: string; head: string | null }
 }
 export class LocalPreconditionError extends Error {}
+/** No ref has been written. Undoing another process's changes here would lose work. */
+export class CommitChangedError extends LocalPreconditionError {}
 export async function prepareLocal(
     repository: RepositoryGit,
     request: LocalRequest,
@@ -311,7 +313,13 @@ export async function mutateLocal(
         if (!preview.branch)
             throw new Error("Create a branch for this worktree before committing.")
         return expectedRefs.index(path, async (): Promise<LocalResult> => {
-            let previous = await head(repository, path)
+            let [previous, author, committer, hooks, gitDirectory] = await Promise.all([
+                head(repository, path),
+                text(repository, path, ["var", "GIT_AUTHOR_IDENT"]),
+                text(repository, path, ["var", "GIT_COMMITTER_IDENT"]),
+                installedHooks(repository, path, ["pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"]),
+                text(repository, path, ["rev-parse", "--absolute-git-dir"]),
+            ])
             if (request.amend && !previous)
                 throw new Error("There is no commit to amend yet.")
             // An amend replaces HEAD with a commit on HEAD's own parents, keeping its author, as Git's does.
@@ -322,8 +330,8 @@ export async function mutateLocal(
                 ? [previous]
                 : []
             let env: Record<string, string> = { GIT_EDITOR: ":" }
-            for (let role of ["AUTHOR", "COMMITTER"]) {
-                let identity = /^(.*) <([^>]*)> (.+)$/.exec(await text(repository, path, ["var", `GIT_${role}_IDENT`]))
+            for (let [role, value] of [["AUTHOR", author], ["COMMITTER", committer]] as const) {
+                let identity = /^(.*) <([^>]*)> (.+)$/.exec(value)
                 if (!identity)
                     throw new Error(`Configure a valid Git ${role.toLowerCase()} identity.`)
                 env[`GIT_${role}_NAME`] = identity[1]
@@ -333,9 +341,6 @@ export async function mutateLocal(
             if (amended)
                 Object.assign(env, (await commitAuthor(repository, previous!)).env)
 
-            // Snapshotting every worktree file to see what hooks changed costs seconds in a large
-            // repository, so a repository without commit hooks skips the hooks and the snapshots.
-            let hooks = await installedHooks(repository, path, ["pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"])
             let hookRun = async (name: string, ...args: string[]) => {
                 if (hooks.has(name))
                     await repository.command(path, ["hook", "run", "--ignore-missing", name, ...args], undefined, env)
@@ -357,7 +362,6 @@ export async function mutateLocal(
                 let initialTree = await text(repository, path, ["write-tree"])
                 let initialFiles = [...hooks].some(name => name != "post-commit") ? await captureHookFiles(repository, [path]) : undefined
                 await hookRun("pre-commit")
-                let gitDirectory = await text(repository, path, ["rev-parse", "--absolute-git-dir"])
                 let messagePath = join(gitDirectory, "COMMIT_EDITMSG")
                 await writeFile(messagePath, `${request.title}\n\n${request.message}\n`)
                 await hookRun("prepare-commit-msg", "--", messagePath, "message")
@@ -373,7 +377,7 @@ export async function mutateLocal(
                 if (initialFiles) {
                     let afterHooks = await captureHookFiles(repository, [path])
                     if (JSON.stringify(afterHooks.refs) != JSON.stringify(initialFiles.refs))
-                        throw new LocalPreconditionError("A ref changed while commit hooks ran. Its state was preserved for recovery.")
+                        throw new CommitChangedError("A ref changed while commit hooks ran. Review the changes and try again.")
                     changedFiles = afterHooks.roots.filter(root => root.kind == "working").flatMap(root => {
                         let original = initialFiles.roots.find(item => item.path == root.path)
                         return [...new Set([...root.files.map(file => file.name), ...(original?.files.map(file => file.name) ?? [])])].filter(name =>
@@ -408,19 +412,27 @@ export async function mutateLocal(
                 }
             }
 
-            let tree = await text(repository, path, ["write-tree"])
-            let parentTree = parents[0]
-                ? await text(repository, path, ["rev-parse", `${parents[0]}^{tree}`])
-                : await text(repository, path, ["hash-object", "-t", "tree", "--stdin"])
+            let [tree, parentTree, signing] = await Promise.all([
+                text(repository, path, ["write-tree"]),
+                parents[0] ? text(repository, path, ["rev-parse", `${parents[0]}^{tree}`]) : text(repository, path, ["hash-object", "-t", "tree", "--stdin"]),
+                repository.run(path, ["config", "--bool", "--get", "commit.gpgsign"]),
+            ])
             if (tree == parentTree || !preparedMessage.trim())
                 throw new Error(`${request.amend ? "An amended commit" : "A commit"} requires a message and at least one content change.`)
 
-            let commit = await createCommitObject(repository, path, tree, parents, preparedMessage, env)
+            let commit = await createCommitObject(repository, path, tree, parents, preparedMessage, signing.stdout.toString().trim() == "true", env)
+            // Signing can take arbitrarily long. Other Git clients don't hold the Laneway lock.
+            repository.forgetReads()
+            let [branch, current, index] = await Promise.all([
+                repository.run(path, ["symbolic-ref", "-q", "HEAD"]),
+                head(repository, path),
+                repository.run(path, ["write-tree"]),
+            ])
             if (
-                await text(repository, path, ["symbolic-ref", "HEAD"]) != `refs/heads/${preview.branch}` || await head(repository, path) != previous
-                || await text(repository, path, ["write-tree"]) != tree
+                branch.exitCode || branch.stdout.toString().trim() != `refs/heads/${preview.branch}` || current != previous || index.exitCode
+                || index.stdout.toString().trim() != tree
             ) {
-                throw new LocalPreconditionError("HEAD or the index changed while preparing the commit. No branch was updated.")
+                throw new CommitChangedError("HEAD or the index changed while preparing the commit. No branch was updated.")
             }
 
             await updateRefs([{ ref: `refs/heads/${preview.branch}`, before: previous, after: commit }])
@@ -529,19 +541,18 @@ async function metadata(repository: RepositoryGit): Promise<LocalMetadata> {
     return await pathExists(path) ? JSON.parse(await readFile(path, "utf8")) : { stashes: {} }
 }
 
-// Shared new-commit seam: callers prepare the destination tree and explicit parent first.
-export async function createCommitObject(
+async function createCommitObject(
     repository: RepositoryGit,
     path: string,
     tree: string,
     parents: string[],
     message: string,
-    env?: Record<string, string>,
+    sign: boolean,
+    env: Record<string, string>,
 ) {
-    let signing = await repository.run(path, ["config", "--bool", "--get", "commit.gpgsign"])
     return (await repository.command(
         path,
-        ["commit-tree", tree, ...parents.flatMap(parent => ["-p", parent]), ...(signing.stdout.toString().trim() == "true" ? ["-S"] : [])],
+        ["commit-tree", tree, ...parents.flatMap(parent => ["-p", parent]), ...(sign ? ["-S"] : [])],
         message,
         env,
     )).toString().trim()

@@ -16,7 +16,7 @@ import { isFileExtraction } from "../composition/file-extraction"
 import { conflictMutation, conflictPaths, executeConflict, suspendWorkingConflicts } from "../conflicts/conflict-operations"
 import { fastForwardBranches, fetchLatest, type FetchProgressReporter } from "../fetch-latest"
 import { mutateHistoricalEdit, prepareHistoricalEdit } from "../historical-edit/historical-edit"
-import { LocalPreconditionError, mutateLocal, prepareLocal } from "../local-mutations"
+import { CommitChangedError, LocalPreconditionError, mutateLocal, prepareLocal } from "../local-mutations"
 import { executePublish, type PublishProgressReporter } from "../publish"
 import { executePull, preparePull, type PullPreparation, type PullProgressReporter } from "../pull-latest"
 import { recordFetchedUpstreams } from "../pulled-upstreams"
@@ -378,6 +378,10 @@ class OperationRuntime {
         try {
             await mutate(recorder, operation.id)
         } catch (error) {
+            if (error instanceof CommitChangedError) {
+                await this.abortBeforeCommit(executionId, operation, "apply")
+                throw error
+            }
             // A failure is unwound here rather than left as a pending execution, which would block every
             // later operation in the repository until recovery. Only a failed reversal stays pending.
             let outcome = await this.reverse(before, recorder, operation, "apply")
