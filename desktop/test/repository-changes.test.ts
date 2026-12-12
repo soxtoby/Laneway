@@ -1,8 +1,34 @@
 import type { ChangedFile, ChangedWorktreesResult } from "@laneway/shared"
 import { expect, test } from "bun:test"
+import { GitActivity } from "../src/renderer/react/git-activity"
 import type { ColumnInspection, InspectionSnapshot } from "../src/renderer/react/inspection"
 import { createRepositoryChanges, type RepositoryChangesEnvironment } from "../src/renderer/react/repository-changes"
 import { createStore } from "../src/renderer/react/store"
+
+test("a sidebar sweep waits for every active Git operation and skips repositories closed meanwhile", async () => {
+    let activity = new GitActivity()
+    let checked: string[] = []
+    let sut = createRepositoryChanges({
+        activity,
+        api: fakeApi(async id => {
+            checked.push(id)
+            return changes(1)
+        }),
+        inspection: createStore<InspectionSnapshot>(inspected("alpha", {})),
+        environment: fakeEnvironment().environment,
+    })
+    activity.mutating(true)
+    activity.mutating(true)
+    sut.retain(repositories("alpha", "beta"))
+    sut.retain(repositories("alpha"))
+    activity.mutating(false)
+    await Bun.sleep(0)
+    expect(checked).toEqual([])
+    activity.mutating(false)
+    await Bun.sleep(0)
+    expect(checked).toEqual(["alpha"])
+    sut.dispose()
+})
 
 test("createRepositoryChanges with an active repository counts it from its columns once they all read, and checks the others", async () => {
     let inspection = createStore<InspectionSnapshot>(inspected("alpha", {}))

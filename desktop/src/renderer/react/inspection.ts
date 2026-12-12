@@ -10,6 +10,7 @@ import { readDiffContext, readDiffImage, readFileVersion, readMarkdownVersions }
 import { createDiscards } from "./discard"
 import { type BlameState, type CommitDiffState, createFileHistories, type FileHistoryState } from "./file-histories"
 import { fileKind } from "./file-list-view"
+import type { GitActivity } from "./git-activity"
 import type { IndexPreview } from "./history-feedback"
 import { createDiffSession, type FileDiffState } from "./inspection-diff-session"
 import { errorMessage, type Notice } from "./notice"
@@ -184,6 +185,7 @@ export interface InspectionSnapshot {
 /** A column the inspection keeps lists for, as the Workspace Columns describe it. */
 export interface InspectedColumn {
     id: string
+    hidden?: boolean
     /** The worktree whose Working Changes the column shows; absent or missing means none are read. */
     worktreePath?: string
     worktreeMissing?: boolean
@@ -401,6 +403,7 @@ interface CommitColumnState {
 type AuxiliaryValue = DiffColumnState | HistoryColumnState | CommitColumnState
 
 interface InspectionOptions {
+    activity?: GitActivity
     api: Api
     notify(notice: Notice): () => void
     /** Puts a list's files in the order its rows show them, the order a diff column reads their diffs in. */
@@ -408,7 +411,7 @@ interface InspectionOptions {
 }
 
 /** The files and commits each Workspace Column shows, read from Git as the column needs them. */
-export function createInspection({ api, notify, displayOrder }: InspectionOptions): Inspection {
+export function createInspection({ api, notify, displayOrder, activity }: InspectionOptions): Inspection {
     let store = createStore<InspectionSnapshot>({ columns: {}, auxiliary: {}, wrapLines: true, ignoreWhitespace: false })
     let published = new Map<string, InspectionSnapshot>()
     let repositories = new Map<string, Map<string, ColumnState>>()
@@ -865,10 +868,15 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
         return state && diff ? { state, diff } : undefined
     }
 
-    async function read(repositoryId: string, state: ColumnState, group: string, source: DiffSource, quiet = false, paths?: string[]) {
-        let files = state.files[group] ?? { source, loading: false, open: true }
+    async function read(repositoryId: string, state: ColumnState, group: string, source: DiffSource, quiet = false, paths?: string[], background = false) {
         let generation = (state.generations[group] ?? 0) + 1
         state.generations[group] = generation
+        if ((background || quiet && group == "comparison") && activity?.busy) {
+            await activity.wait()
+            if (!alive(state) || state.generations[group] != generation)
+                return
+        }
+        let files = state.files[group] ?? { source, loading: false, open: true }
         // A comparison's list holds the source its refs resolved to, so a quiet read of the same column's refs keeps it too.
         let keep = quiet && files.inventory != undefined
             && (JSON.stringify(files.source) == JSON.stringify(source) || group == "comparison" && source.kind == "refs")
@@ -888,7 +896,7 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
             if (result.inventory.partial) {
                 queueMicrotask(() => {
                     if (alive(state) && state.generations[group] == generation)
-                        void readWorkingFor(repositoryId, state, true)
+                        void readWorkingFor(repositoryId, state, true, undefined, true)
                 })
             }
             if (keep && files.inventory?.version == result.inventory.version && !files.error && !(group == "working" && state.confirmedIndex))
@@ -1061,9 +1069,9 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
         return { label, files: targets }
     }
 
-    function readWorkingFor(repositoryId: string, state: ColumnState, quiet: boolean, paths?: string[]) {
+    function readWorkingFor(repositoryId: string, state: ColumnState, quiet: boolean, paths?: string[], background = false) {
         if (state.worktreePath)
-            return read(repositoryId, state, "working", { kind: "working", worktreePath: state.worktreePath }, quiet, paths)
+            return read(repositoryId, state, "working", { kind: "working", worktreePath: state.worktreePath }, quiet, paths, background)
         return Promise.resolve()
     }
 
@@ -1103,7 +1111,7 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
                     state = createState(repositoryId, column.id, worktreePath)
                     states.set(column.id, state)
                     changed = true
-                    void readWorkingFor(repositoryId, state, false)
+                    void readWorkingFor(repositoryId, state, false, undefined, column.hidden)
                     if (column.branch)
                         void readHistory(repositoryId, state, column.branch)
                     // A stash never changes, so its one read lasts as long as its column.
@@ -1145,7 +1153,7 @@ export function createInspection({ api, notify, displayOrder }: InspectionOption
             if (!activeId)
                 return
             for (let state of allStates(activeId)) {
-                void readWorkingFor(activeId, state, true)
+                void readWorkingFor(activeId, state, true, undefined, true)
                 if (
                     state.comparisonSource?.kind == "refs"
                     && (state.comparisonSource.fromWorktreePath || state.comparisonSource.worktreePath || state.comparisonOutsideGraph)

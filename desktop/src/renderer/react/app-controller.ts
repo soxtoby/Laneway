@@ -11,6 +11,7 @@ import { type Conflicts, createConflicts } from "./conflicts"
 import { undoWindowMs } from "./discard"
 import { orderedFiles } from "./file-list-view"
 import { copyText } from "./file-paths"
+import { GitActivity } from "./git-activity"
 import { createGitSettings, type GitSettings } from "./git-settings"
 import { createHistoricalEdits, type HistoricalEdits } from "./historical-edit"
 import { createHistoryFeedback } from "./history-feedback"
@@ -232,12 +233,14 @@ export function createAppController(api: Api): AppController {
         copy: copyText,
     })
 
+    let activity = new GitActivity()
     let inspection = createInspection({
+        activity,
         api,
         notify,
         displayOrder: files => orderedFiles(files, ready()?.fileListView ?? defaultFileListView).map(entry => entry.file),
     })
-    let changes = createRepositoryChanges({ api, inspection })
+    let changes = createRepositoryChanges({ api, inspection, activity })
     let columns = createBranchWorkspace({
         api,
         notify,
@@ -286,6 +289,7 @@ export function createAppController(api: Api): AppController {
             if (!keepFeedback)
                 feedback.clear()
         }
+        activity.mutating(busy)
         columns.mutating(busy)
     }
 

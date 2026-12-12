@@ -276,6 +276,7 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
                     id: view.id,
                     worktreePath: view.worktree?.path,
                     worktreeMissing: view.worktree?.missing,
+                    hidden: view.collapsed || !!state.maximizedId && state.maximizedId != view.id,
                     branch: view.kind == "branch" ? view.branch : undefined,
                     comparison: view.kind == "comparison" ? inspectedComparison(view.comparison) : undefined,
                     stash: view.kind == "stash" ? view.stash.objectId : undefined,

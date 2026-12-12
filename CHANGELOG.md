@@ -23,6 +23,7 @@
 
 ### Changed
 
+- Sidebar checks and background refreshes wait for interactive Git actions to finish.
 - Working Changes refreshes faster when several columns are open.
 - The commit form closes as soon as Git confirms a commit or amend.
 - Commit previews, commits, Undo and Redo reuse a recently started Engine to reduce waiting.

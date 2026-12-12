@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { GitActivity } from "../src/renderer/react/git-activity"
 import { createInspection, diffKey } from "../src/renderer/react/inspection"
 import { inspectionScenario } from "./renderer-fixtures"
 
@@ -93,6 +94,42 @@ test("successive index operations release the UI before reconciliation and combi
     waiting.resolve()
     await Bun.sleep(0)
     expect(inspection.snapshot().columns.work.confirmedIndex).toBeUndefined()
+})
+
+test("interactive changes bypass deferred columns and only the latest background read runs", async () => {
+    let { api, graph } = inspectionScenario()
+    let path = graph.branches[1].checkedOut[0].path
+    let ref = { kind: "commit" as const, objectId: graph.branches[0].tip }
+    let activity = new GitActivity()
+    let reads: string[] = []
+    let inspection = createInspection({
+        activity,
+        api: {
+            ...api,
+            async readChanges(...args) {
+                let source = args[2].source
+                reads.push(source.kind == "working" ? source.worktreePath : source.kind)
+                return api.readChanges(...args)
+            },
+        },
+        notify: () => () => {},
+        displayOrder: files => files,
+    })
+    activity.mutating(true)
+    inspection.retain(graph.repositoryId, [{ id: "work", worktreePath: path }, { id: "other", worktreePath: "hidden", hidden: true }, {
+        id: "compare",
+        comparison: { from: ref, to: ref, worktreePath: path },
+    }], graph)
+    await Bun.sleep(0)
+    expect(reads).toEqual([path, "refs"])
+    reads.length = 0
+    inspection.refreshWorking()
+    inspection.refreshWorking()
+    await inspection.refreshIndex(graph.repositoryId, path, undefined, ["a"])
+    expect(reads).toEqual([path])
+    activity.mutating(false)
+    await Bun.sleep(0)
+    expect(reads).toEqual([path, "hidden", "refs"])
 })
 
 test("a slow comparison neither blocks staging nor overwrites a newer result", async () => {

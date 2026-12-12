@@ -1,3 +1,4 @@
+import type { GitActivity } from "./git-activity"
 import type { Inspection, InspectionSnapshot } from "./inspection"
 import { createStore, type Store } from "./store"
 
@@ -34,6 +35,7 @@ export interface RepositoryChangesEnvironment {
 }
 
 interface RepositoryChangesOptions {
+    activity?: GitActivity
     api: Pick<Api, "readChangedWorktrees" | "markChangesSeen">
     inspection: Pick<Inspection, "subscribe" | "snapshot">
     environment?: RepositoryChangesEnvironment
@@ -47,7 +49,7 @@ let checkIntervalMs = 15_000
  * repository's count comes from the Working Changes its columns read; the others are checked in turn while the window
  * is in use.
  */
-export function createRepositoryChanges({ api, inspection, environment = windowEnvironment() }: RepositoryChangesOptions): RepositoryChanges {
+export function createRepositoryChanges({ api, inspection, activity, environment = windowEnvironment() }: RepositoryChangesOptions): RepositoryChanges {
     let store = createStore<RepositoryChangesSnapshot>({})
     let retained: string[] = []
     let activeId: string | undefined
@@ -78,7 +80,9 @@ export function createRepositoryChanges({ api, inspection, environment = windowE
 
     // A failed check leaves the last count in place.
     async function check(repositoryId: string) {
-        if (checking.has(repositoryId) || shown()?.repositoryId == repositoryId)
+        if (activity?.busy)
+            await activity.wait()
+        if (!retained.includes(repositoryId) || checking.has(repositoryId) || shown()?.repositoryId == repositoryId)
             return
 
         checking.add(repositoryId)
@@ -158,6 +162,7 @@ export function createRepositoryChanges({ api, inspection, environment = windowE
         check,
 
         dispose() {
+            retained = []
             for (let stop of stops)
                 stop()
             store.clear()
