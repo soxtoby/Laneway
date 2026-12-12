@@ -1,0 +1,56 @@
+import { openRepository } from "@laneway/git"
+import { expect, test } from "bun:test"
+import { readFile, rm, writeFile } from "node:fs/promises"
+import { join } from "node:path"
+import { createRepository, runEngineAt, runGitAt } from "./engine-fixture"
+
+// Measure actual Git launches from the shipped Engine. Wall time is diagnostic because CI runs many repositories in parallel.
+test("common desktop operations stay within their Git process budgets", async () => {
+    let path = await createRepository()
+    try {
+        expect(runGitAt(path, "config", "commit.gpgsign", "false").exitCode).toBe(0)
+        expect(runGitAt(path, "config", "core.hooksPath", ".git/no-hooks").exitCode).toBe(0)
+        let { descriptor } = await openRepository(path)
+        let { git, commonDirectory } = descriptor
+        let flags = ["--json", "--git-path", git.path, "--opened-repository", JSON.stringify({ version: git.version, commonDirectory })]
+        let timings: Record<string, { launches: number; ms: number }> = {}
+        async function measure(name: string, budget: number, ...args: string[]) {
+            let trace = join(commonDirectory, name + ".trace").replaceAll("\\", "/")
+            let start = performance.now()
+            let result = await runEngineAt(path, [...args, ...flags], { GIT_TRACE2_EVENT: trace })
+            let ms = Math.round(performance.now() - start)
+            expect(result.exitCode, result.stderr + result.stdout).toBe(0)
+            let events = (await readFile(trace, "utf8")).trim().split("\n").map(line => JSON.parse(line))
+            let launches = events.filter(event => event.event == "start" && !event.sid.includes("/")).length
+            expect(launches, name).toBeGreaterThan(0)
+            expect(launches, name).toBeLessThanOrEqual(budget)
+            timings[name] = { launches, ms }
+            return JSON.parse(result.stdout.trim().split("\n").at(-1)!)
+        }
+
+        // Pay the one-time legacy import before measuring normal use.
+        await writeFile(join(path, "README.md"), "staged\n")
+        let info = { action: "commit-info", path, review: false }
+        expect((await runEngineAt(path, ["local-preview", "--request", JSON.stringify(info), ...flags])).exitCode).toBe(0)
+        let stage = await measure("stage", 9, "local", "--request", JSON.stringify({ action: "stage", path, files: ["README.md"], unstage: false }))
+        expect(stage.stagedToken).toBeString()
+        await measure("undo", 8, "undo")
+        await measure("redo", 8, "redo")
+        let review = await measure("review", 8, "local-preview", "--request", JSON.stringify({ ...info, review: true }))
+        expect(review.preview.token).toBe(stage.stagedToken)
+        let commit = await measure(
+            "commit",
+            30,
+            "local",
+            "--request",
+            JSON.stringify({ action: "commit", path, title: "Staged", message: "" }),
+            "--expected",
+            stage.stagedToken,
+        )
+        expect(commit.status).toBe("performed")
+        if (process.env.LANEWAY_PERF)
+            console.table(timings)
+    } finally {
+        await rm(path, { recursive: true, force: true })
+    }
+}, 60_000)

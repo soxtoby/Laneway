@@ -115,6 +115,28 @@ app.on("browser-window-created", (_event, window) => {
                 }
                 (await wait(() => button('Commit…'))).click();
                 const title = await wait(() => document.querySelector('[aria-label="Commit title"]'));
+                if (${JSON.stringify(phase)} == 'stage') {
+                    const timings = {};
+                    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+                    const busy = () => document.querySelector('header .operation-progress');
+                    const staged = () => document.querySelector('.staged-divider')?.textContent;
+                    for (const [label, count] of [['Stage all', 1], ['Undo last operation', 0], ['Redo operation', 1], ['Unstage all', 0]]) {
+                        const target = await wait(() => button(label));
+                        const start = performance.now();
+                        target.click();
+                        await frame();
+                        if (!staged()?.endsWith(String(count)) || !busy()?.getBoundingClientRect().width)
+                            throw new Error(label + ' missed the first frame');
+                        const feedbackMs = Math.round(performance.now() - start);
+                        while (busy() || !button('Undo last operation')) {
+                            if (performance.now() - start > 30000) throw new Error(label + ' did not finish');
+                            await frame();
+                        }
+                        if (!staged()?.endsWith(String(count))) throw new Error(label + ' disagrees with Git');
+                        timings[label] = { feedbackMs, readyMs: Math.round(performance.now() - start) };
+                    }
+                    return timings;
+                }
                 const draftTitle = 'Persistent desktop commit ' + 'x'.repeat(80);
                 if (${JSON.stringify(phase)} == 'draft') {
                     type(title, draftTitle);

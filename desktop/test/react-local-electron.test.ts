@@ -33,9 +33,11 @@ test("the built React renderer commits, manages branches, and composes through p
         )
 
         // The test script builds desktop/out once; parallel test files must not rebuild it.
-        for (let phase of ["draft", "commit", "branches", "compose", "compare"]) {
+        for (let phase of ["draft", "commit", "branches", "stage", "compose", "compare"]) {
             if (phase == "compare")
                 git("tag", "-a", "before-compose", "-m", "before compose", "HEAD~1")
+            if (phase == "stage")
+                await writeFile(join(directory, "repository", "file.txt"), "stage in desktop\n")
             if (phase == "compose")
                 await writeFile(join(directory, "repository", "file.txt"), "composed desktop change\n")
             let env: NodeJS.ProcessEnv = {
@@ -64,6 +66,16 @@ test("the built React renderer commits, manages branches, and composes through p
             })
             let result = await readFile(join(directory, `${phase}.json`), "utf8").catch(() => errors)
             expect(exitCode, result).toBe(0)
+            if (phase == "stage") {
+                let timings = JSON.parse(result)
+                expect(Object.keys(timings)).toEqual(["Stage all", "Undo last operation", "Redo operation", "Unstage all"])
+                for (let { feedbackMs, readyMs } of Object.values(timings) as { feedbackMs: number; readyMs: number }[])
+                    expect(feedbackMs).toBeLessThan(readyMs)
+                expect(git("diff", "--cached", "--name-only")).toBe("")
+                if (process.env.LANEWAY_PERF)
+                    console.table(timings)
+                continue
+            }
             expect(JSON.parse(result)).toEqual(
                 {
                     draft: { draft: true },
