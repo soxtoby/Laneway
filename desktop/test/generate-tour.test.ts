@@ -5,7 +5,7 @@ import type { TourSource } from "@laneway/tour/format"
 import { localCommits } from "@laneway/tour/local-commits"
 import { afterEach, expect, test } from "bun:test"
 import { execFileSync } from "node:child_process"
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { png, removeDirectories, temporaryDirectory } from "../../tour/test/fixtures"
 import { generateTour, resolveTourRange } from "../src/main/generate-tour"
@@ -14,8 +14,8 @@ import { OpenedTours } from "../src/main/tours"
 
 afterEach(removeDirectories)
 
-async function fixture() {
-    let root = temporaryDirectory("generate")
+async function fixture(parent?: string) {
+    let root = temporaryDirectory("generate", parent)
     let git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true }).trim()
     let write = (text: string, path = "file.txt") => writeFileSync(join(root, path), text + "\n")
     git("init", "-q", "-b", "main")
@@ -77,8 +77,11 @@ function build(cwd: string, head: string, paths: string[], screenshots = true) {
     execFileSync("node", ["skills/laneway-tour/laneway-tour.mjs", "build", "tour/tour.json", "--repo", "project", "--no-web"], { cwd, windowsHide: true })
 }
 
-test("one agent turn supplies the built tour and screenshots, which outlive the isolated workspace", async () => {
-    let { root, repo, git, write, request } = await fixture()
+test("a tour can copy a repository on the checkout drive to the system temp drive and outlive its workspace", async () => {
+    // These drives can differ on Windows. Two repositories under tmpdir() hide cross-volume renames.
+    let parent = join(import.meta.dir, "../../tmp")
+    mkdirSync(parent, { recursive: true })
+    let { root, repo, git, write, request } = await fixture(parent)
     let original = git("rev-parse", "HEAD")
     write("changed")
     let input = await request({ kind: "working", worktreePath: root })

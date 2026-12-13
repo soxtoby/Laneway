@@ -8,7 +8,7 @@ import { conflictComparisonSource, conflictHistoryRequest, projectConflictGraph 
 import { temporaryBranchPrefix } from "./conflicts"
 import { GitError } from "./git-error"
 import { selectGit } from "./git-installation"
-import { commandEffect, commandFailure, type GitRunResult, redactGitText, runGitProcess, startGitProcess } from "./git-process"
+import { commandEffect, commandFailure, type GitRunResult, pipeGit, redactGitText, runGitProcess, startGitProcess } from "./git-process"
 import { projectHistoricalEdits } from "./historical-edit"
 import { readRegisteredWorktrees, workingFilesTree } from "./worktrees"
 
@@ -383,6 +383,15 @@ export class RepositoryGit {
         let result = await this.run(cwd, args, input, env)
         this.throwIfFailed(result, "Git command failed.")
         return result.stdout
+    }
+
+    /** Let the destination write its own pack. Renaming a pack from this repository fails across drives. */
+    copyTrees(destination: string, trees: string[]) {
+        let { git: installation, mainWorktree } = this.descriptor
+        return pipeGit(
+            { installation, cwd: mainWorktree, args: ["pack-objects", "--revs", "--quiet", "--stdout"], input: trees.join("\n") + "\n" },
+            { installation, cwd: destination, args: ["index-pack", "--stdin"] },
+        )
     }
 
     private async requireText(cwd: string, args: string[], input?: string) {

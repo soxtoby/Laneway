@@ -83,7 +83,7 @@ async function prepareProject(repository: RepositoryGit, range: TourRange, proje
     await mkdir(project)
     let git = async (...args: string[]) => (await repository.command(project, args)).toString().trim()
     await git("init", "--quiet", "--template=", "--initial-branch=" + range.label, "--object-format=" + objectFormat)
-    await repository.command(mainWorktree, ["pack-objects", "--revs", "--quiet", join(project, ".git/objects/pack/pack")], trees)
+    await repository.copyTrees(project, [before, after])
     let commit = (tree: string, ...parents: string[]) =>
         git("-c", "user.name=Laneway", "-c", "user.email=tour@example.invalid", "commit-tree", tree, ...parents, "-m", range.label)
     let base = await commit(before)

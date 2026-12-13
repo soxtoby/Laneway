@@ -1,4 +1,5 @@
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process"
+import { pipeline } from "node:stream/promises"
 import { GitError } from "./git-error"
 import type { GitInstallation } from "./index"
 
@@ -42,6 +43,29 @@ export async function runGitProcess(options: GitRunOptions) {
 }
 
 export function startGitProcess(options: GitRunOptions) {
+    return start(options).task
+}
+
+/** Stream binary output between two Git processes without buffering the pack in memory. */
+export async function pipeGit(source: GitRunOptions, destination: GitRunOptions) {
+    let producer = start(source, "stdout")
+    let consumer = start(destination, "stdin")
+    // Wait for both processes to close before the caller removes its temporary repository.
+    // Prefer Git's diagnostic over a broken pipe when either command fails.
+    let [packed, indexed, error] = await Promise.all([
+        producer.task.result,
+        consumer.task.result,
+        pipeline(producer.child.stdout, consumer.child.stdin).catch(error => error),
+    ])
+    if (packed.exitCode)
+        throw commandFailure(packed, "Git could not pack the selected trees.")
+    if (indexed.exitCode)
+        throw commandFailure(indexed, "Git could not index the selected trees.")
+    if (error)
+        throw error
+}
+
+function start(options: GitRunOptions, pipe?: "stdin" | "stdout") {
     let cancelled = false
     let forceTimer: ReturnType<typeof setTimeout> | undefined
     let child: ChildProcessWithoutNullStreams
@@ -71,7 +95,8 @@ export function startGitProcess(options: GitRunOptions) {
     let stdout: Buffer[] = []
     let stderr: Buffer[] = []
     let progressBuffer = ""
-    child.stdout.on("data", (chunk: Buffer) => options.onOutput ? options.onOutput(chunk) : stdout.push(Buffer.from(chunk)))
+    if (pipe != "stdout")
+        child.stdout.on("data", (chunk: Buffer) => options.onOutput ? options.onOutput(chunk) : stdout.push(Buffer.from(chunk)))
     child.stderr.on("data", (chunk: Buffer) => {
         stderr.push(Buffer.from(chunk))
         progressBuffer += chunk.toString()
@@ -84,9 +109,7 @@ export function startGitProcess(options: GitRunOptions) {
         }
     })
 
-    if (options.input == undefined)
-        child.stdin.end()
-    else
+    if (pipe != "stdin")
         child.stdin.end(options.input)
 
     let result = new Promise<GitRunResult>((resolveResult, rejectResult) => {
@@ -101,7 +124,7 @@ export function startGitProcess(options: GitRunOptions) {
         })
     })
 
-    return {
+    let task = {
         result,
         wasCancelled: () => cancelled,
         cancel() {
@@ -113,6 +136,7 @@ export function startGitProcess(options: GitRunOptions) {
             forceTimer = setTimeout(() => void terminateProcessTree(child.pid!, true), 1500)
         },
     }
+    return { child, task }
 }
 
 /**

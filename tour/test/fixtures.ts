@@ -17,8 +17,8 @@ export function removeDirectories() {
         rmSync(directory, { recursive: true, force: true })
 }
 
-export function temporaryDirectory(name: string) {
-    let directory = mkdtempSync(join(realpathSync(tmpdir()), `laneway-tour-${name}-`))
+export function temporaryDirectory(name: string, parent = tmpdir()) {
+    let directory = mkdtempSync(join(realpathSync(parent), `laneway-tour-${name}-`))
     directories.push(directory)
     return directory
 }
