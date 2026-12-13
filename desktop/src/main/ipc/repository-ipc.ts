@@ -1,6 +1,8 @@
 import { isLikelyCloneSource } from "@laneway/git"
 import { type AuthorIdentitySettings, type EntryDefaults, type EntryResult, FileListViewSchema, openFolderScriptId, type ScriptRunResult, type Workspace } from "@laneway/shared"
+import { AISettingsSchema } from "@laneway/shared"
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from "electron"
+import { readAIOptions } from "../ai-provider"
 import { EntryQueue } from "../entry-queue"
 import type { OpenRepositories } from "../repositories"
 import { entryError } from "../repositories"
@@ -167,7 +169,7 @@ export function registerRepositoryHandlers(repositories: OpenRepositories, works
                 filters: process.platform == "win32" ? [{ name: "Git executable", extensions: ["exe"] }] : undefined,
             })
             if (selection.canceled || !selection.filePaths[0])
-                return repositories.gitSettings()
+                return repositories.applicationSettings()
 
             try {
                 return await repositories.setGitOverride(selection.filePaths[0])
@@ -185,6 +187,8 @@ export function registerRepositoryHandlers(repositories: OpenRepositories, works
         })
 
         ipcMain.handle("settings:reset", () => repositories.resetSettings())
+        ipcMain.handle("settings:ai-options", (_event, value: unknown) => readAIOptions(AISettingsSchema.pick({ provider: true, model: true }).parse(value)))
+        ipcMain.handle("settings:ai", (_event, value: unknown) => repositories.setAISettings(AISettingsSchema.optional().parse(value)))
         ipcMain.handle("settings:author-identities", (_event, request: AuthorIdentitySettings) => {
             let primary = typeof request?.primary == "string" && request.primary.trim() ? request.primary.trim() : undefined
             let secondary = Array.isArray(request?.secondary)
@@ -217,7 +221,7 @@ export function registerRepositoryHandlers(repositories: OpenRepositories, works
             return repositories.setGraphWidth(width)
         })
         ipcMain.handle("settings:open-file", async () => {
-            let state = await repositories.gitSettings()
+            let state = await repositories.applicationSettings()
             return shell.openPath(state.path)
         })
     }

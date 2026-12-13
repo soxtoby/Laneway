@@ -2593,9 +2593,20 @@
     margin-inline-start: auto;
 }
 
-.settings-dialog,
 .identity-dialog {
     width: 500px;
+}
+
+.react-aria-Modal.settings-modal {
+    max-width: 90vw;
+}
+
+.settings-dialog {
+    width: 620px;
+
+    .react-aria-TabList {
+        flex: 0 0 90px;
+    }
 }
 
 /* The script dialog's form spaces its fields as the dialog does; its icon pickers are shorter, under the command. Its
@@ -2906,6 +2917,53 @@
     .branch-results {
         max-height: 320px;
         overflow: auto;
+    }
+}
+
+/* Both panels size the same grid cell so the centred dialog stays put when switching tabs. */
+.settings-dialog .react-aria-TabPanels {
+    display: grid;
+    min-width: 0;
+    margin-inline-start: var(--spacing-3);
+    grid-template-columns: minmax(0, 1fr);
+    transition: none;
+}
+
+.settings-dialog .react-aria-TabPanel {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-4);
+    padding: var(--spacing-2) 0 0;
+    transition: none;
+
+    &[data-inert] {
+        position: static;
+        visibility: hidden;
+    }
+
+    .dialog-actions {
+        margin-top: auto;
+    }
+
+    .react-aria-TextArea {
+        height: 6lh;
+        resize: vertical;
+    }
+}
+
+.ai-description {
+    margin: 0;
+    color: var(--text-color-placeholder);
+}
+
+.ai-model {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: var(--spacing-3);
+
+    .react-aria-Select {
+        width: 100%;
     }
 }
 

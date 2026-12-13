@@ -2,7 +2,7 @@ import type { Appearance, AuthorIdentitySettings, BranchHistoryRequest, EntryPro
 import type { ChangesRequest, FileDiffRequest, FileImageRequest, FileListView, FileVersionRequest } from "@laneway/shared"
 import type { FileHistoryRequest } from "@laneway/shared"
 import type { WorktreeRequest } from "@laneway/shared"
-import type { CommitDraft, LocalRequest } from "@laneway/shared"
+import type { AISettings, CommitDraft, LocalRequest } from "@laneway/shared"
 import type { DiscardRequest } from "@laneway/shared"
 import type { ConflictRequest } from "@laneway/shared"
 import type { FetchRequest, PullProgress, PullRequest } from "@laneway/shared"
@@ -35,6 +35,8 @@ contextBridge.exposeInMainWorld("laneway", {
     discardChanges: (repositoryId: string, request: DiscardRequest) => ipcRenderer.invoke("discard:apply", repositoryId, request),
     undoDiscard: (repositoryId: string, id: string) => ipcRenderer.invoke("discard:undo", repositoryId, id),
     settleDiscard: (repositoryId: string, id: string) => ipcRenderer.invoke("discard:settle", repositoryId, id),
+    generateCommitMessage: (repositoryId: string, path: string, token: string, amend: boolean, provider: AISettings["provider"]) =>
+        ipcRenderer.invoke("commit:generate", repositoryId, path, token, amend, provider),
     readCommitDraft: (repositoryId: string, path: string) => ipcRenderer.invoke("commit:draft", repositoryId, path),
     saveCommitDraft: (repositoryId: string, path: string, draft: CommitDraft) => ipcRenderer.invoke("commit:draft", repositoryId, path, draft),
     executeWorktree: (repositoryId: string, request: WorktreeRequest, token?: string) => ipcRenderer.invoke("worktree:execute", repositoryId, request, token),
@@ -78,6 +80,8 @@ contextBridge.exposeInMainWorld("laneway", {
     chooseGit: () => ipcRenderer.invoke("settings:choose-git"),
     useGitFromPath: () => ipcRenderer.invoke("settings:use-path"),
     resetSettings: () => ipcRenderer.invoke("settings:reset"),
+    readAIOptions: (selection: Pick<AISettings, "provider" | "model">) => ipcRenderer.invoke("settings:ai-options", selection),
+    setAISettings: (ai?: AISettings) => ipcRenderer.invoke("settings:ai", ai),
     setAuthorIdentities: (settings: AuthorIdentitySettings) => ipcRenderer.invoke("settings:author-identities", settings),
     openSettingsFile: () => ipcRenderer.invoke("settings:open-file"),
     setAppearance: (appearance: Appearance) => ipcRenderer.invoke("settings:appearance", { appearance }),

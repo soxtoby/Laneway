@@ -1,8 +1,8 @@
-import type { Appearance, AuthorIdentitySettings, BranchGraphResult, BranchHistoryRequest, BranchHistoryResult, EntryDefaults, EntryProgress, EntryResult, GitSettingsState, RepositoryGraphSettings, RepositoryImageFile, ScriptFile, ScriptRunResult, Workspace } from "@laneway/shared"
+import type { Appearance, AuthorIdentitySettings, BranchGraphResult, BranchHistoryRequest, BranchHistoryResult, EntryDefaults, EntryProgress, EntryResult, RepositoryGraphSettings, RepositoryImageFile, ScriptFile, ScriptRunResult, SettingsState, Workspace } from "@laneway/shared"
 import type { ChangedWorktreesResult, ChangesRequest, ChangesResult, CommitDetails, ComparisonCommitResult, ComparisonRefsResult, FileDiffRequest, FileDiffResult, FileImageRequest, FileImageResult, FileListView, FileVersionRequest, FileVersionResult, RemoteImageResult } from "@laneway/shared"
 import type { WorktreeActionResult, WorktreePreviewResult, WorktreeRequest } from "@laneway/shared"
 import type { TourCheckResult, TourImageResult, TourOpenResult } from "@laneway/shared"
-import type { CommitDraft, LocalActionResult, LocalRequest } from "@laneway/shared"
+import type { AIOptions, AISettings, CommitDraft, LocalActionResult, LocalRequest } from "@laneway/shared"
 import type { DiscardRequest, DiscardResult, DiscardUndoResult } from "@laneway/shared"
 import type { ConflictActionResult, ConflictRequest } from "@laneway/shared"
 import type { FetchActionResult, FetchRequest, PullActionResult, PullProgress, PullRequest } from "@laneway/shared"
@@ -26,7 +26,7 @@ interface EngineStatusError {
 
 interface AppState {
     workspace: Workspace
-    settings: GitSettingsState
+    settings: SettingsState
     engine: EngineStatusReady | EngineStatusError
     appearance: Appearance
     fileListView: FileListView
@@ -72,6 +72,13 @@ declare global {
             undoDiscard(repositoryId: string, id: string): Promise<DiscardUndoResult>
             /** Releases a discard's originals, making it final. */
             settleDiscard(repositoryId: string, id: string): Promise<void>
+            generateCommitMessage(
+                repositoryId: string,
+                path: string,
+                token: string,
+                amend: boolean,
+                provider: AISettings["provider"],
+            ): Promise<{ title: string; message: string; tree: string }>
             readCommitDraft(repositoryId: string, path: string): Promise<CommitDraft>
             saveCommitDraft(repositoryId: string, path: string, draft: CommitDraft): Promise<void>
             /** A checkout may go without a review's token, as the engine reviews it as it starts. */
@@ -121,10 +128,12 @@ declare global {
              * there. A script without a terminal settles once it exits, and one in a terminal once its window opens.
              */
             runScript(repositoryId: string, path: string, scriptId: string, file?: ScriptFile): Promise<ScriptRunResult>
-            chooseGit(): Promise<GitSettingsState>
-            useGitFromPath(): Promise<GitSettingsState>
-            resetSettings(): Promise<GitSettingsState>
-            setAuthorIdentities(settings: AuthorIdentitySettings): Promise<GitSettingsState>
+            chooseGit(): Promise<SettingsState>
+            useGitFromPath(): Promise<SettingsState>
+            resetSettings(): Promise<SettingsState>
+            readAIOptions(selection: Pick<AISettings, "provider" | "model">): Promise<AIOptions>
+            setAISettings(ai?: AISettings): Promise<SettingsState>
+            setAuthorIdentities(settings: AuthorIdentitySettings): Promise<SettingsState>
             openSettingsFile(): Promise<string>
             setAppearance(appearance: Appearance): Promise<Appearance>
             setFileListView(view: FileListView): Promise<FileListView>

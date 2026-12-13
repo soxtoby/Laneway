@@ -68,6 +68,19 @@ describe("open repositories", () => {
         expect(new OpenRepositories(settingsPath).list()).toEqual([])
     })
 
+    test("AI settings survive Git changes and can be disabled without resetting Git", async () => {
+        let path = resolve(await temporaryDirectory("laneway-ai-settings-"), "settings.json")
+        let repositories = new OpenRepositories(path)
+        let ai = { provider: "codex", model: "my-model", effort: "high", prompt: "Use bullets" } as const
+        await repositories.setAISettings(ai)
+        let git = await selectGit()
+        expect((await repositories.setGitOverride(git.path)).ai).toEqual(ai)
+        expect((await new OpenRepositories(path).applicationSettings()).ai).toEqual(ai)
+        await repositories.setAISettings(undefined)
+        expect((await readSettings(path)).ai).toBeUndefined()
+        expect((await readSettings(path)).gitPath).toBe(git.path)
+    })
+
     test("caches Git selection until its setting changes", async () => {
         let settingsPath = resolve(await temporaryDirectory("laneway-open-repository-settings-"), "settings.json")
         let installation = await selectGit()
@@ -77,12 +90,12 @@ describe("open repositories", () => {
             return installation
         })
 
-        await repositories.gitSettings()
-        await repositories.gitSettings()
+        await repositories.applicationSettings()
+        await repositories.applicationSettings()
         expect(selections).toBe(1)
 
         await repositories.setGitOverride(installation.path)
-        await repositories.gitSettings()
+        await repositories.applicationSettings()
         expect(selections).toBe(2)
 
         await repositories.resetSettings()

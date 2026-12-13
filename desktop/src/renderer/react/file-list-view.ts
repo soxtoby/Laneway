@@ -1,4 +1,4 @@
-import type { ChangedFile, FileListView } from "@laneway/shared"
+import { type ChangedFile, type FileListView, isGeneratedFile } from "@laneway/shared"
 
 /** The change a file list groups by: files that are new, altered in place, or gone. */
 export type ChangeGroup = "added" | "changed" | "removed"
@@ -66,59 +66,6 @@ let testDirectories = new Set([
 // Name shapes test runners look for: foo.test.ts, foo.spec.js, foo_test.go, test_foo.py, FooTest.java, FooSpec.scala, conftest.py.
 let testNames = [/(^|[._-])(test|tests|spec|specs|e2e)([._-]|$)/i, /(Test|Tests|Spec|Specs)$/, /^conftest$/]
 let testExtensions = new Set(["snap", "feature", "t"])
-// Directories holding build output or third-party copies rather than this repository's own source.
-// `build/` and `out/` are left out: their output is usually ignored, so what a change does commit there is
-// hand-written (build scripts, electron-builder resources, packaging). Committed bundles there still match generatedNames.
-let generatedDirectories = new Set(["node_modules", "bower_components", "vendor", "dist", "generated", "__generated__", ".generated", "pods", "obj"])
-// Lock files and other whole-file tool output, matched against the lower-cased file name.
-let generatedFiles = new Set([
-    "package-lock.json",
-    "npm-shrinkwrap.json",
-    "yarn.lock",
-    "pnpm-lock.yaml",
-    "bun.lock",
-    "bun.lockb",
-    "deno.lock",
-    "cargo.lock",
-    "composer.lock",
-    "gemfile.lock",
-    "podfile.lock",
-    "poetry.lock",
-    "pipfile.lock",
-    "uv.lock",
-    "pdm.lock",
-    "go.sum",
-    "flake.lock",
-    "mix.lock",
-    "pubspec.lock",
-    "packages.lock.json",
-    "project.assets.json",
-    "paket.lock",
-    "gradle.lockfile",
-    "package.resolved",
-    ".terraform.lock.hcl",
-])
-// Name shapes code generators and bundlers produce, matched against the lower-cased file name.
-let generatedNames = [
-    /\.min\.(js|mjs|cjs|css)$/,
-    /\.(bundle|chunk)\.(js|mjs|cjs)$/,
-    /\.(js|mjs|cjs|css)\.map$/,
-    /\.pb\.[a-z]+$/,
-    /_pb2(_grpc)?\.py$/,
-    /\.(pbjson|pbenum|pbserver|pbobjc)\.[a-z]+$/,
-    /\.g\.(cs|dart|vb)$/,
-    /\.freezed\.dart$/,
-    /\.designer\.(cs|vb)$/,
-    /\.generated\.[a-z]+$/,
-    /\.gen\.[a-z]+$/,
-    /_generated\.[a-z]+$/,
-    /_gen\.[a-z]+$/,
-    /^zz_generated/,
-    /\.lock(b|file)?$/,
-    /\.tfstate(\.backup)?$/,
-    /\.(pbxproj|nib|xcworkspacedata|xcuserstate)$/,
-    /\.(pyc|mo)$/,
-]
 // Prose formats. Plain text isn't one: requirements.txt and CMakeLists.txt are build input.
 let docsExtensions = new Set(["md", "mdx", "markdown", "rst", "adoc", "asciidoc"])
 // Names projects give their front-page documents, counted only without an extension or as plain text
@@ -133,13 +80,11 @@ let docsNames =
  * count, so documentation tooling stays implementation.
  */
 export function fileKind(path: string): FileKind {
+    if (isGeneratedFile(path))
+        return "generated"
     let segments = path.split("/")
     let name = segments.pop()!
     let lower = name.toLowerCase()
-    if (segments.some(segment => generatedDirectories.has(segment.toLowerCase())))
-        return "generated"
-    if (generatedFiles.has(lower) || generatedNames.some(pattern => pattern.test(lower)))
-        return "generated"
     if (segments.some(segment => testDirectories.has(segment.toLowerCase())))
         return "test"
     let dot = name.lastIndexOf(".")

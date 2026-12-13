@@ -222,6 +222,9 @@ export function fakeLaneway(overrides: Partial<Window["laneway"]> = {}): Window[
         discardChanges: async () => ({ ok: false, error: { message: "Discard unavailable" } }),
         undoDiscard: async () => ({ ok: false, error: { message: "Discard unavailable" } }),
         settleDiscard: async () => {},
+        generateCommitMessage: async () => {
+            throw new Error("Unexpected AI request")
+        },
         readCommitDraft: async () => ({ title: "", message: "", branch: "" }),
         saveCommitDraft: async () => {},
         getState: async () => appState(),
@@ -264,6 +267,8 @@ export function fakeLaneway(overrides: Partial<Window["laneway"]> = {}): Window[
         chooseGit: async () => appState().settings,
         useGitFromPath: async () => appState().settings,
         resetSettings: async () => appState().settings,
+        readAIOptions: async () => ({ models: [], efforts: [] }),
+        setAISettings: async ai => ({ ...appState().settings, ai }),
         setAuthorIdentities: async authorIdentities => ({ ...appState().settings, authorIdentities }),
         openSettingsFile: async () => "",
         setAppearance: async appearance => appearance,

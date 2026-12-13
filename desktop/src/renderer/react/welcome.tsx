@@ -1,4 +1,4 @@
-import type { GitSettingsState } from "@laneway/shared"
+import type { SettingsState } from "@laneway/shared"
 import { useId } from "react"
 import { Button as AriaButton } from "react-aria-components"
 
@@ -10,7 +10,7 @@ export interface EntryChoices {
 }
 
 /** Shown when no repository is open: the ways to add one, and why Git can't run if it can't. */
-export function Welcome({ settings, ...choices }: EntryChoices & { settings: GitSettingsState }) {
+export function Welcome({ settings, ...choices }: EntryChoices & { settings: SettingsState }) {
     let headingId = useId()
     return (
         <main className="welcome">

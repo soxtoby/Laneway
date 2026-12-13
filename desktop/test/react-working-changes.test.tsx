@@ -2,6 +2,7 @@ import type { ChangedFile, DiscardRequest, FileListView, LocalActionResult, Loca
 import { gitLockfileMessage } from "@laneway/shared"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import type { Window as HappyWindow } from "happy-dom"
+import { createCommitComposer } from "../src/renderer/react/commit-composer"
 import { button, installReactDom, press, startReactApp, stopReactApps, type } from "./react-dom"
 import { appState, inspectionScenario, openedWorkspace, repositoryInfo } from "./renderer-fixtures"
 
@@ -473,11 +474,82 @@ describe("React Working Changes", () => {
         expect(notice.textContent).toContain("Removed it. Try again.")
     })
 
+    test("a new staged selection during generation cannot inherit the old message", async () => {
+        let { api } = inspectionScenario()
+        let writes: LocalRequest[] = []
+        let composer = createCommitComposer({
+            api: {
+                ...api,
+                generateCommitMessage: async () => {
+                    composer.indexChanged("different-index")
+                    return { title: "Describe the old changes", message: "", tree: "old-tree" }
+                },
+                localOperation: async (_id, request) => {
+                    if (request.action == "commit-info")
+                        return previewResult({})
+                    writes.push(request)
+                    return performed()
+                },
+            },
+            repositoryId: "fixture",
+            path: "D:\\Source\\inspection",
+            blocked: false,
+            notify: () => {},
+            changed: async () => {},
+            mutating: () => {},
+            staged: () => {},
+        })
+        await composer.start()
+        composer.compose()
+        await composer.commit("codex")
+        expect(writes).toHaveLength(0)
+        expect(composer.snapshot().error).toContain("Review the files")
+        expect(composer.snapshot().draft.title).toBe("")
+    })
+
+    test("a failed generation keeps the form open and a typed title bypasses AI", async () => {
+        let { api } = inspectionScenario()
+        let requests: LocalRequest[] = []
+        let attempts = 0
+        let app = await startReactApp({
+            ...api,
+            getState: async () => ({ ...await api.getState(), settings: { ...appState().settings, ai: { provider: "claude" } } }),
+            generateCommitMessage: async () => {
+                attempts++
+                throw new Error("Sign in to Claude Code")
+            },
+            localOperation: async (_id, request) => {
+                if (request.action == "commit-info")
+                    return previewResult({})
+                requests.push(request)
+                return performed()
+            },
+        })
+        await app.act(() => press(button(workingChanges(), "Commit…")))
+        let commit = () => button(workingChanges(), "Commit staged (2)")
+        expect(input("Commit title").placeholder).toContain("Claude Code")
+        await app.act(() => press(commit()))
+        expect(workingChanges().textContent).toContain("Sign in to Claude Code")
+        expect(requests).toHaveLength(0)
+        await app.act(() => type(input("Commit message"), "Keep my body"))
+        expect(commit().hasAttribute("disabled")).toBe(true)
+        await app.act(() => type(input("Commit title"), "Keep my title"))
+        await app.act(() => press(commit()))
+        expect(requests[0]).toMatchObject({ title: "Keep my title", message: "Keep my body" })
+        expect(attempts).toBe(1)
+    })
+
     test("a commit whose hooks change files waits for Continue, which accepts them", async () => {
         let scenario = inspectionScenario()
         let commits: LocalRequest[] = []
+        let calls: string[] = []
         let app = await startReactApp({
             ...scenario.api,
+            getState: async () => ({ ...await scenario.api.getState(), settings: { ...appState().settings, ai: { provider: "codex" } } }),
+            generateCommitMessage: async (_id, _path, token, _amend, provider) => {
+                calls.push(provider, token)
+                return { title: "Formatted", message: "Keep this body", tree: "tree" }
+            },
             localOperation: async (_id, request, token) => {
                 if (!token)
                     return previewResult({})
@@ -488,7 +560,7 @@ describe("React Working Changes", () => {
             },
         })
         await app.act(() => press(button(workingChanges(), "Commit…")))
-        await app.act(() => type(input("Commit title"), "Formatted"))
+        await app.act(() => type(input("Commit title"), "  "))
 
         await app.act(() => press(button(workingChanges(), "Commit staged (2)")))
         let review = workingChanges().querySelector<HTMLElement>("[role=alert]")!
@@ -498,6 +570,9 @@ describe("React Working Changes", () => {
         await app.act(() => press(button(review, "Continue commit")))
 
         expect(commits.map(request => request.action == "commit" && request.acceptHooks)).toEqual([undefined, "hooks"])
+        expect(calls).toEqual(["codex", "fixture"])
+        for (let request of commits)
+            expect(request).toMatchObject({ title: "Formatted", message: "Keep this body" })
         expect(toast()?.textContent).toContain("Commit created.")
     })
 

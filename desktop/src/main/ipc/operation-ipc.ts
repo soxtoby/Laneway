@@ -6,6 +6,7 @@ import { mkdtemp, rm, rmdir, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { CommitDrafts } from "../commit-drafts"
+import { generateCommitMessage } from "../commit-message"
 import { WorkingDiscards } from "../discard"
 import { type EngineCommandResult, runDesktopOperation, runRepositoryCommand } from "../engine"
 import { removeGitLockfiles } from "../git-lockfiles"
@@ -323,6 +324,15 @@ export function registerOperationHandlers(repositories: OpenRepositories, engine
                     await rmdir(requestDirectory)
                 }
             }
+        })
+
+        ipcMain.handle("commit:generate", async (_event, repositoryId: unknown, path: unknown, token: unknown, amend: unknown, provider: unknown) => {
+            if (typeof repositoryId != "string" || typeof path != "string" || !path || typeof token != "string" || !token || typeof amend != "boolean")
+                throw new Error("Review Working Changes before generating a message.")
+            let { ai } = await repositories.applicationSettings()
+            if (!ai || provider != ai.provider)
+                throw new Error("Check your AI provider in Settings.")
+            return generateCommitMessage(enginePath, repositories.worktreeRepository(repositoryId), path, token, amend, ai)
         })
 
         ipcMain.handle("commit:draft", async (_event, repositoryId: unknown, path: unknown, value: unknown) => {

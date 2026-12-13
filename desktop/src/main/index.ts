@@ -1,6 +1,7 @@
 import { defaultWorkspacePath } from "@laneway/settings"
 import { app, BrowserWindow, ipcMain, Menu } from "electron"
 import { resolve } from "node:path"
+import { closeAgents } from "./ai-provider"
 import { CommitDrafts } from "./commit-drafts"
 import { inspectEngine, resolveEnginePath } from "./engine"
 import { registerInspectionHandlers } from "./ipc/inspection-ipc"
@@ -76,7 +77,7 @@ app.on("before-quit", event => {
     if (workspaceFlushed)
         return
     event.preventDefault()
-    void workspace.flush().finally(() => {
+    void Promise.all([workspace.flush(), closeAgents()]).finally(() => {
         workspaceFlushed = true
         app.quit()
     })
@@ -117,7 +118,7 @@ function registerHandlers() {
     )
     ipcMain.handle("app:state", async () => ({
         workspace: await workspace.refreshAvailability(),
-        settings: await repositories.gitSettings(),
+        settings: await repositories.applicationSettings(),
         appearance: await repositories.appearance(),
         fileListView: await repositories.fileListView(),
         showCommitAges: await repositories.showCommitAges(),

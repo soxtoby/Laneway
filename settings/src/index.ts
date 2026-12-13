@@ -1,3 +1,4 @@
+import { type AISettings, AISettingsSchema } from "@laneway/shared"
 import type { Appearance, AuthorIdentitySettings, FileListView, RepositoryGraphSettings } from "@laneway/shared"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
@@ -7,6 +8,7 @@ export * from "./workspace"
 
 export interface LanewaySettings {
     version: 1
+    ai?: AISettings
     gitPath?: string
     virtualBranchPrefix?: string
     appearance?: Appearance
@@ -68,6 +70,7 @@ export async function readSettings(path = defaultSettingsPath()): Promise<Lanewa
             throw new Error("graphWidth must be a positive number.")
 
         let authorIdentities = parseAuthorIdentities(record.authorIdentities)
+        let ai = AISettingsSchema.optional().parse(record.ai)
         let appearance = parseAppearance(record.appearance)
         let fileListView = parseFileListView(record.fileListView)
         let repositories = parseRepositories(record.repositories)
@@ -81,6 +84,7 @@ export async function readSettings(path = defaultSettingsPath()): Promise<Lanewa
             ...(record.showCommitAges != undefined ? { showCommitAges: record.showCommitAges as boolean } : {}),
             ...(record.graphWidth != undefined ? { graphWidth: record.graphWidth as number } : {}),
             ...(authorIdentities ? { authorIdentities } : {}),
+            ...(ai ? { ai } : {}),
             ...(repositories ? { repositories } : {}),
         }
     } catch {

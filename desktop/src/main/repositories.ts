@@ -1,8 +1,8 @@
 import { GitError, type GitInstallation, type GitTask, inferCloneDirectoryName, initializeRepository, openRepository, type RepositoryGit, selectGit, startCloneRepository } from "@laneway/git"
 import { defaultSettingsPath, readSettings, SettingsError, WorkspaceStateError, writeSettings } from "@laneway/settings"
-import type { Appearance, AuthorIdentitySettings, BranchGraph, BranchGraphReadOptions, BranchHistoryPage, BranchHistoryRequest, ChangesRequest, EntryError, FileDiffRequest, FileImageRequest, FileListView, FileVersionRequest, GitSettingsState, RepositoryGraphSettings, RepositoryInfo } from "@laneway/shared"
+import type { Appearance, AuthorIdentitySettings, BranchGraph, BranchGraphReadOptions, BranchHistoryPage, BranchHistoryRequest, ChangesRequest, EntryError, FileDiffRequest, FileImageRequest, FileListView, FileVersionRequest, RepositoryGraphSettings, RepositoryInfo, SettingsState } from "@laneway/shared"
 import type { FileHistoryRequest } from "@laneway/shared"
-import { defaultFileListView } from "@laneway/shared"
+import { type AISettings, defaultFileListView } from "@laneway/shared"
 import { basename, dirname, resolve } from "node:path"
 import { watchRepository } from "./repository-watcher"
 
@@ -30,43 +30,44 @@ export class OpenRepositories {
         return [...this.repositories.values()].map(repository => repository.info)
     }
 
-    async gitSettings(): Promise<GitSettingsState> {
+    async applicationSettings(): Promise<SettingsState> {
+        let state: SettingsState = { path: this.settingsPath, authorIdentities: { secondary: [] } }
         try {
             let settings = await readSettings(this.settingsPath)
-            return {
-                path: this.settingsPath,
-                override: settings.gitPath,
-                git: await this.git(settings.gitPath),
-                authorIdentities: settings.authorIdentities ?? { secondary: [] },
-            }
+            state.override = settings.gitPath
+            state.ai = settings.ai
+            state.authorIdentities = settings.authorIdentities ?? { secondary: [] }
+            state.git = await this.git(settings.gitPath)
         } catch (error) {
-            return {
-                path: this.settingsPath,
-                authorIdentities: { secondary: [] },
-                error: entryError(error),
-            }
+            state.error = entryError(error)
         }
+        return state
     }
 
-    async setGitOverride(path?: string): Promise<GitSettingsState> {
+    async setGitOverride(path?: string): Promise<SettingsState> {
         let git = await this.selectInstallation(path)
         let override = path ? resolve(path) : undefined
         let settings = await this.updateSettings(current => ({ ...current, gitPath: override }))
 
         this.cachedGit = { override, installation: git }
 
-        return { path: this.settingsPath, override, git, authorIdentities: settings.authorIdentities ?? { secondary: [] } }
+        return { path: this.settingsPath, override, git, ai: settings.ai, authorIdentities: settings.authorIdentities ?? { secondary: [] } }
+    }
+
+    async setAISettings(ai?: AISettings) {
+        await this.updateSettings(current => ({ ...current, ai }))
+        return this.applicationSettings()
     }
 
     async resetSettings() {
         await this.updateSettings(() => ({ version: 1 }))
         this.cachedGit = undefined
-        return this.gitSettings()
+        return this.applicationSettings()
     }
 
     async setAuthorIdentities(authorIdentities: AuthorIdentitySettings) {
         await this.updateSettings(current => ({ ...current, authorIdentities }))
-        return this.gitSettings()
+        return this.applicationSettings()
     }
 
     async appearance(): Promise<Appearance> {

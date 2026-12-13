@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { generateCommitMessage } from "../src/main/commit-message"
 import { inspectEngine, parseEngineIdentity, parseEngineMessage, resolveEnginePath, runDesktopOperation, runEngineCommand, runRepositoryCommand } from "../src/main/engine"
 import { runPublish } from "../src/main/publish"
 
@@ -60,6 +61,91 @@ describe("Laneway Engine client", () => {
             version: "0.1.0",
         })
     })
+
+    test("AI describes only the reviewed tree and refuses a stale selection before contacting the provider", async () => {
+        let path = await repositoryWithoutRemote()
+        let repo = await openRepository(path)
+        let review = async () => {
+            let output = await runDesktopOperation(enginePath, repo.descriptor, { action: "commit-info", path, review: true }).result
+            let result = output.messages[0]
+            if (result.type != "result" || result.command != "local-preview" || !result.preview)
+                throw new Error(JSON.stringify(result))
+            return result.preview.token
+        }
+        let prompts: string[] = []
+        let generate = (token: string, amend = false) =>
+            generateCommitMessage(
+                enginePath,
+                repo,
+                path,
+                token,
+                amend,
+                { provider: "codex", prompt: amend ? "Use short titles" : undefined },
+                async (_, prompt) => {
+                    prompts.push(prompt)
+                    return JSON.stringify({ title: "Add greeting", message: "" })
+                },
+            )
+        await writeFile(join(path, "file.txt"), "staged greeting\n")
+        await repo.command(path, ["add", "file.txt"])
+        let staged = await review()
+        await writeFile(join(path, "file.txt"), "later edit\n")
+        await writeFile(join(path, "new.txt"), "new content\n")
+        await expect(generate(staged)).resolves.toMatchObject({ title: "Add greeting" })
+        expect(prompts[0]).toContain("72 characters")
+        expect(prompts[0]).toContain("staged greeting")
+        expect(prompts[0]).not.toContain("later edit")
+        expect(prompts[0]).not.toContain("new content")
+        await repo.command(path, ["reset", "-q", "HEAD", "--", "file.txt"])
+        await expect(generate(staged)).rejects.toThrow("Review the files")
+        expect(prompts).toHaveLength(1)
+        let all = await review()
+        let { title, message } = await generate(all)
+        expect(prompts[1]).toContain("later edit")
+        expect(prompts[1]).toContain("new content")
+        expect(prompts[1]).toContain("init")
+        await generate(all, true)
+        expect(prompts[2]).toStartWith("Use short titles")
+        expect(prompts[2]).toContain("new file mode")
+        expect(prompts[2]).not.toContain("72 characters")
+        expect((await repo.command(path, ["diff", "--cached"])).length).toBe(0)
+        let commit = runDesktopOperation(enginePath, repo.descriptor, { action: "commit", path, title, message }, all)
+        expect((await commit.result).messages[0]).toMatchObject({ status: "performed" })
+        await commit.closed
+        expect((await repo.command(path, ["log", "-1", "--format=%s"])).toString().trim()).toBe(title)
+        expect((await repo.command(path, ["show", "HEAD:new.txt"])).toString().trim()).toBe("new content")
+    }, 30000)
+
+    test("a large commit shares the patch among source files and still lists omitted tool output", async () => {
+        let path = await repositoryWithoutRemote()
+        let repo = await openRepository(path)
+        await writeFile(join(path, "bun.lock"), "dependency".repeat(30_000))
+        await writeFile(join(path, "client.generated.ts"), "generated code".repeat(20_000))
+        await writeFile(join(path, "first.ts"), "first change\n" + "🍎".repeat(50_000))
+        await writeFile(join(path, "second.ts"), "second change\n" + "🍊".repeat(50_000))
+        await writeFile(join(path, "z last.ts"), "small change\n")
+        let review = runDesktopOperation(enginePath, repo.descriptor, { action: "commit-info", path, review: true })
+        let result = (await review.result).messages[0]
+        if (result.type != "result" || result.command != "local-preview" || !result.preview?.commitTree)
+            throw new Error(JSON.stringify(result))
+
+        let message = await generateCommitMessage(enginePath, repo, path, result.preview.token, false, { provider: "codex" }, async (_, prompt) => {
+            let { files, diff, truncated } = JSON.parse(prompt.split("\n").at(-1)!)
+            expect(files).toEqual(["A first.ts", "A second.ts", "A z last.ts", "A bun.lock", "A client.generated.ts"])
+            expect(truncated).toBe(true)
+            expect(Buffer.byteLength(diff)).toBeLessThanOrEqual(128 * 1024)
+            expect(diff).not.toContain("dependency")
+            expect(diff).not.toContain("generated code")
+            expect(diff).toContain("first change")
+            expect(diff).toContain("second change")
+            expect(diff).toContain("small change")
+            expect(diff).toContain("[truncated]")
+            expect(diff).not.toContain("\ufffd")
+            return JSON.stringify({ title: "Update source files", message: "" })
+        })
+        expect(message.tree).toBe(result.preview.commitTree)
+        await review.closed
+    }, 30000)
 
     test("rapid staging shares an Engine while Undo reverses one gesture at a time", async () => {
         let path = await repositoryWithoutRemote()

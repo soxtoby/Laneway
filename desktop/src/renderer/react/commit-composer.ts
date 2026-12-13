@@ -1,4 +1,4 @@
-import { type ChangedFile, type CommitDraft, isImmediateLocal, type LocalPreview, type LocalRequest, type LocalResult } from "@laneway/shared"
+import { type AISettings, type ChangedFile, type CommitDraft, isImmediateLocal, type LocalPreview, type LocalRequest, type LocalResult } from "@laneway/shared"
 import { errorMessage, type Notice } from "./notice"
 import { createStore, type Store } from "./store"
 
@@ -12,6 +12,7 @@ export interface ComposerSnapshot {
     /** The stash form shows. */
     stashing: boolean
     busy: boolean
+    generating?: boolean
     /** Last requested destination for each file, until Git's inventory catches up. */
     staging: ReadonlyMap<string, boolean>
     draft: CommitDraft
@@ -40,7 +41,7 @@ export interface CommitComposer extends Store<ComposerSnapshot> {
     stage(files: ChangedFile[], unstage: boolean): Promise<void>
     indexChanged(stagedToken?: string): void
     /** Commits the staged files, or every change when none are staged, amending the last commit in its form; continues past a hook review. */
-    commit(): Promise<void>
+    commit(provider?: AISettings["provider"]): Promise<void>
     dismissHook(): void
     openStash(): void
     cancelStash(): void
@@ -96,7 +97,7 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
         } catch (error) {
             set({ error: errorMessage(error) })
         } finally {
-            set({ busy: false })
+            set({ busy: false, generating: false })
             mutating(false)
         }
     }
@@ -158,11 +159,13 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
         }
     }
 
-    async function run(request: LocalRequest) {
+    async function run(request: LocalRequest, expectedToken?: string) {
         let immediate = isImmediateLocal(request)
         if (!immediate)
             await refreshing
         let token = immediate ? undefined : state().preview?.token
+        if (expectedToken && token != expectedToken)
+            throw new Error("Working Changes changed. Review the files and try again.")
         if (!immediate && !token)
             throw new Error(state().error ?? "Refresh Working Changes and try again.")
         let response = await api.localOperation(repositoryId, request, token)
@@ -227,22 +230,53 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
         set({ preview, draft: draft.branch ? draft : { ...draft, branch: preview?.suggestedBranch ?? "" } })
     }
 
-    async function commit() {
+    async function commit(provider?: AISettings["provider"]) {
         await refreshing
         let { draft, amend, preview, hook } = state()
+        let { title, message } = amend ?? draft
+        let expectedToken: string | undefined
+        let generatedTree: string | undefined
+        if (!title.trim()) {
+            if (!provider || message.trim() || hook)
+                throw new Error("Enter a commit title.")
+            if (!preview?.token)
+                throw new Error("Review Working Changes and try again.")
+            expectedToken = preview.token
+            set({ generating: true })
+            try {
+                let generated = await api.generateCommitMessage(repositoryId, path, expectedToken, !!amend, provider)
+                title = generated.title
+                message = generated.message
+                generatedTree = generated.tree
+            } catch (error) {
+                refreshInBackground()
+                throw error
+            }
+            set({ generating: false })
+        }
+        if (!amend) {
+            await save()
+            if (!preview?.branch || preview.unborn && draft.branch != preview.branch) {
+                await run({ action: "branch-create", name: draft.branch, path }, expectedToken)
+                if (generatedTree) {
+                    // Creating the branch changes the review token. Only carry the message over for the same content.
+                    await refreshing
+                    let next = state().preview
+                    if (next?.branch != draft.branch || next.commitTree != generatedTree || next.lastCommit?.objectId != preview?.lastCommit?.objectId)
+                        throw new Error("Working Changes changed. Review the files and try again.")
+                    expectedToken = next.token
+                }
+            }
+        }
+        let result = await run({ action: "commit", path, title, message, ...(amend ? { amend: true } : {}), acceptHooks: hook?.hookToken }, expectedToken)
+        if (result.status == "hook-review") {
+            // Continue must use the message the hooks saw, without generating again.
+            return set(amend ? { hook: result, amend: { title, message } } : { hook: result, draft: { ...draft, title, message } })
+        }
         if (amend) {
-            let result = await run({ action: "commit", path, ...amend, amend: true, acceptHooks: hook?.hookToken })
-            if (result.status == "hook-review")
-                return set({ hook: result })
             set({ hook: undefined, composing: false, amend: undefined })
             return notify({ code: "commit.amended", message: result.message ?? "Commit amended.", transient: !result.message })
         }
-        await save()
-        if (!preview?.branch || preview.unborn && draft.branch != preview.branch)
-            await run({ action: "branch-create", name: draft.branch, path })
-        let result = await run({ action: "commit", path, title: draft.title, message: draft.message, acceptHooks: hook?.hookToken })
-        if (result.status == "hook-review")
-            return set({ hook: result })
         set({ hook: undefined, composing: false, draft: { title: "", message: "", branch: "" } })
         void save()
         // A post-commit hook failure is reported in the message and deserves to stay until dismissed.
@@ -309,7 +343,7 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
             }
         },
 
-        commit: () => act(commit),
+        commit: provider => act(() => commit(provider)),
 
         dismissHook: () => set({ hook: undefined }),
 

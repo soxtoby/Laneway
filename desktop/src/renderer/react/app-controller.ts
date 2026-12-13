@@ -12,7 +12,6 @@ import { undoWindowMs } from "./discard"
 import { orderedFiles } from "./file-list-view"
 import { copyText } from "./file-paths"
 import { GitActivity } from "./git-activity"
-import { createGitSettings, type GitSettings } from "./git-settings"
 import { createHistoricalEdits, type HistoricalEdits } from "./historical-edit"
 import { createHistoryFeedback } from "./history-feedback"
 import { createInspection, type Inspection } from "./inspection"
@@ -25,6 +24,7 @@ import { createRepositoryEntry, type RepositoryEntry } from "./repository-entry"
 import { createRepositoryIdentityEditor, type RepositoryIdentityEditor } from "./repository-identity"
 import { createRepositoryScripts, type RepositoryScriptsController } from "./repository-scripts"
 import { createReword, type Reword } from "./reword"
+import { createSettings, type SettingsController } from "./settings"
 import { createStashes, graphStashes, type Stashes } from "./stashes"
 import { createStore, type Store } from "./store"
 import { createTours, type Tours } from "./tours"
@@ -59,7 +59,7 @@ type Ready = Extract<AppSnapshot, { status: "ready" }>
 
 export interface AppController extends Store<AppSnapshot> {
     readonly entry: RepositoryEntry
-    readonly gitSettings: GitSettings
+    readonly settingsController: SettingsController
     readonly identity: RepositoryIdentityEditor
     /** Each repository's scripts and those saved for every repository, run from worktree columns. */
     readonly scripts: RepositoryScriptsController
@@ -218,7 +218,7 @@ export function createAppController(api: Api): AppController {
     }
 
     let entry = createRepositoryEntry({ api, notify, workspaceOpened: showWorkspace, openRepository: () => controller.openRepository() })
-    let gitSettings = createGitSettings({ api, notify })
+    let settingsController = createSettings({ api, notify })
     let identity = createRepositoryIdentityEditor({
         api,
         workspace: () => ready()?.workspace,
@@ -522,7 +522,7 @@ export function createAppController(api: Api): AppController {
         subscribe: store.subscribe,
         snapshot: store.snapshot,
         entry,
-        gitSettings,
+        settingsController,
         identity,
         scripts,
         columns,
@@ -546,7 +546,7 @@ export function createAppController(api: Api): AppController {
             store.publish({ status: "starting" })
             try {
                 let state = await api.getState()
-                gitSettings.load(state.settings)
+                settingsController.load(state.settings)
                 store.publish({
                     status: "ready",
                     appearance: state.appearance,

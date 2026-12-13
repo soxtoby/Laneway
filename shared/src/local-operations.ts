@@ -60,6 +60,8 @@ export function isImmediateLocal(request: LocalRequest) {
 }
 
 export let LocalPreviewSchema = z.object({
+    /** The exact tree reviewed for a commit, including untracked files when nothing is staged. */
+    commitTree: oid.optional(),
     composition: CompositionPreviewSchema.optional(),
     token: z.string(),
     affected: z.array(z.string()),

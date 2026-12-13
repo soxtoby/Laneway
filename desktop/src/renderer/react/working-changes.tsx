@@ -1,5 +1,5 @@
 import { DiffControls } from "@laneway/diff-view/diff-panel"
-import type { BranchGraphMarker, ChangedFile, DiffSource, FileHistorySource, FileListView } from "@laneway/shared"
+import { type AISettings, type BranchGraphMarker, type ChangedFile, type DiffSource, type FileHistorySource, type FileListView, providerNames } from "@laneway/shared"
 import { Hint, IconButton, MoreMenu } from "@laneway/ui/controls"
 import { ArchiveIcon, ChevronDownIcon, CloseIcon, DetachedIcon, FolderIcon, OpenColumnIcon, StagedAboveIcon, TreeIcon } from "@laneway/ui/icons"
 import { Button } from "@laneway/ui/kit/Button"
@@ -8,7 +8,7 @@ import { Menu, MenuItem, MenuSection, MenuTrigger, Separator } from "@laneway/ui
 import { TextArea, TextField } from "@laneway/ui/kit/TextField"
 import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import clsx from "clsx"
-import { memo, type ReactNode, type RefObject, useCallback, useEffect, useEffectEvent, useMemo, useState } from "react"
+import { createContext, memo, type ReactNode, type RefObject, useCallback, useContext, useEffect, useEffectEvent, useMemo, useState } from "react"
 import { Button as AriaButton, Form } from "react-aria-components"
 import type { ColumnView } from "./branch-workspace"
 import { type CommitComposer, defaultBranchName } from "./commit-composer"
@@ -25,6 +25,8 @@ import { type ColumnInspection, diffKey, discardable, type FilesState, hostedVie
 import { stashMessage } from "./stashes"
 import { TransferGrip, TransferReview, transferSource, useTransferScope, useTransferTarget } from "./transfer"
 import { useScopedSnapshotValue, useSnapshot } from "./use-snapshot"
+
+export let CommitProvider = createContext<AISettings["provider"] | undefined>(undefined)
 
 interface WorkingChangesProps {
     column: Extract<ColumnView, { kind: "branch" | "virtual" }>
@@ -84,7 +86,10 @@ export function WorkingChanges(
     // Only a branch's last commit can be amended; a detached head has no branch to move.
     let amendable = state.loaded && preview?.branch != undefined && preview.lastCommit != undefined
     let fields = amend ?? draft
-    let canCommit = !disabled && fields.title.trim() != "" && files.length > 0 && (preview?.branch != undefined || !amend && draft.branch.trim() != "")
+    let provider = useContext(CommitProvider)
+    let generate = !fields.title.trim() && !fields.message.trim() ? provider : undefined
+    let canCommit = !disabled && (!!fields.title.trim() || !!generate) && files.length > 0
+        && (preview?.branch != undefined || !amend && draft.branch.trim() != "")
         && !state.hook
     let commitLabel = `${amend ? "Amend with" : "Commit"} ${staged.length ? `staged (${staged.length})` : `all changes (${files.length})`}`
     let reveal = (action: () => void) => () => {
@@ -225,7 +230,7 @@ export function WorkingChanges(
                             <div className="commit-form">
                                 <TextField
                                     aria-label="Commit title"
-                                    placeholder="Commit title (required)"
+                                    placeholder={generate ? `Leave blank to generate with ${providerNames[generate]}` : "Commit title (required)"}
                                     value={fields.title}
                                     onChange={title => composer.edit({ title })}
                                     isDisabled={state.busy || blocked}
@@ -256,8 +261,8 @@ export function WorkingChanges(
                                 </div>
                                 <div className="commit-actions">
                                     <Button variant="secondary" isDisabled={disabled} onPress={composer.cancel}>Cancel</Button>
-                                    <Button variant="accent" isDisabled={!canCommit} onPress={() => void composer.commit()}>
-                                        {state.busy ? "Working…" : commitLabel}
+                                    <Button variant="accent" isDisabled={!canCommit} onPress={() => void composer.commit(provider)}>
+                                        {state.generating ? "Generating message…" : state.busy ? "Working…" : commitLabel}
                                     </Button>
                                 </div>
                             </div>

@@ -13,7 +13,6 @@ import { ComparisonPickerDialog } from "./comparison-picker-dialog"
 import { ContextMenuHost } from "./context-menu"
 import { GitLockfileRemoval } from "./failure-text"
 import { FileScriptsScope } from "./file-scripts"
-import { GitSettingsDialog } from "./git-settings-dialog"
 import { ReturnDialog } from "./historical-edit-banner"
 import { LocalBranchDialog } from "./local-branch-dialog"
 import { MissingRepository } from "./missing-repository"
@@ -27,9 +26,11 @@ import type { IconImageApi } from "./repository-icon-images"
 import { RepositoryIdentityDialog } from "./repository-identity-dialog"
 import { RepositoryPanel } from "./repository-panel"
 import { ScriptDialog } from "./script-dialog"
+import { SettingsDialog } from "./settings-dialog"
 import { Starting, StartupFailed, WorkspaceRecovery } from "./startup"
 import { RepositoryScope, useRepositorySnapshot, useSnapshot } from "./use-snapshot"
 import { Welcome } from "./welcome"
+import { CommitProvider } from "./working-changes"
 import { ColumnTabs, WorkspaceColumns } from "./workspace-columns"
 import { WorktreeDialog } from "./worktree-dialog"
 import "./laneway.css"
@@ -55,14 +56,14 @@ export function App({ api, controller }: { api: IconImageApi; controller: AppCon
 
 function Shell({ api, controller, snapshot }: { api: IconImageApi; controller: AppController; snapshot: Extract<AppSnapshot, { status: "ready" }> }) {
     let { workspace, appearance, notice } = snapshot
-    let { entry, gitSettings, identity, columns, worktrees, branches } = controller
+    let { entry, settingsController, identity, columns, worktrees, branches } = controller
     let entering = useSnapshot(entry).operation != "idle"
     // Repository operations wait for any other that is under way.
     let { busy: columnsBusy, graphView, graph } = useSnapshot(columns)
     let worktreesBusy = useSnapshot(worktrees).busy
     let branchesBusy = useSnapshot(branches).busy
     let operating = columnsBusy || worktreesBusy || branchesBusy
-    let settings = useSnapshot(gitSettings).settings
+    let settings = useSnapshot(settingsController).settings
     let changes = useSnapshot(controller.changes)
     let busy = snapshot.opening || entering
     useLensShortcut(controller.lens.open)
@@ -85,46 +86,48 @@ function Shell({ api, controller, snapshot }: { api: IconImageApi; controller: A
                 appearance={appearance}
                 busy={busy}
                 onToggleAppearance={() => void controller.toggleAppearance()}
-                onOpenSettings={gitSettings.open}
+                onOpenSettings={settingsController.open}
             />
             {active
                 ? (
-                    <div className="work-area">
-                        <RepositoryPanel
-                            repositories={workspace.repositories}
-                            activeId={workspace.activeRepositoryId}
-                            changes={changes}
-                            api={api}
-                            busy={busy}
-                            onSelect={id => void controller.selectRepository(id)}
-                            onReorder={ids => void controller.reorderRepositories(ids)}
-                            onCustomize={identity.open}
-                            onClose={id => void controller.closeRepository(id)}
-                            onAdd={entry.openAdd}
-                        />
-                        {workspace.repositories.map(repository =>
-                            repository.status == "available" && (
-                                <Activity key={repository.id} mode={repository.id == active.id ? "visible" : "hidden"}>
-                                    <RepositoryWork
-                                        controller={controller}
-                                        repository={repository}
-                                        graphWidth={snapshot.graphWidth ?? defaultGraphWidth}
-                                        fileListView={snapshot.fileListView}
-                                        showCommitAges={snapshot.showCommitAges}
+                    <CommitProvider value={settings.ai?.provider}>
+                        <div className="work-area">
+                            <RepositoryPanel
+                                repositories={workspace.repositories}
+                                activeId={workspace.activeRepositoryId}
+                                changes={changes}
+                                api={api}
+                                busy={busy}
+                                onSelect={id => void controller.selectRepository(id)}
+                                onReorder={ids => void controller.reorderRepositories(ids)}
+                                onCustomize={identity.open}
+                                onClose={id => void controller.closeRepository(id)}
+                                onAdd={entry.openAdd}
+                            />
+                            {workspace.repositories.map(repository =>
+                                repository.status == "available" && (
+                                    <Activity key={repository.id} mode={repository.id == active.id ? "visible" : "hidden"}>
+                                        <RepositoryWork
+                                            controller={controller}
+                                            repository={repository}
+                                            graphWidth={snapshot.graphWidth ?? defaultGraphWidth}
+                                            fileListView={snapshot.fileListView}
+                                            showCommitAges={snapshot.showCommitAges}
+                                        />
+                                    </Activity>
+                                )
+                            )}
+                            {active.status == "missing" && (
+                                <main className="columns">
+                                    <MissingRepository
+                                        repository={active}
+                                        onLocate={() => void controller.locateRepository(active.id)}
+                                        onClose={() => void controller.closeRepository(active.id)}
                                     />
-                                </Activity>
-                            )
-                        )}
-                        {active.status == "missing" && (
-                            <main className="columns">
-                                <MissingRepository
-                                    repository={active}
-                                    onLocate={() => void controller.locateRepository(active.id)}
-                                    onClose={() => void controller.closeRepository(active.id)}
-                                />
-                            </main>
-                        )}
-                    </div>
+                                </main>
+                            )}
+                        </div>
+                    </CommitProvider>
                 )
                 : (
                     <Welcome
@@ -142,7 +145,7 @@ function Shell({ api, controller, snapshot }: { api: IconImageApi; controller: A
                 />
             )}
             <EntryDialogs entry={entry} busy={snapshot.opening} />
-            <GitSettingsDialog gitSettings={gitSettings} />
+            <SettingsDialog controller={settingsController} />
             <LocalBranchDialog branches={branches} />
             <WorktreeDialog worktrees={worktrees} />
             <RebaseDialog rebase={controller.rebase} />
@@ -267,7 +270,7 @@ function Header({ onOpenLens, graph, tabs, actions, update, appearance, busy, on
             <HeaderButton label={appearanceLabel} onPress={onToggleAppearance}>
                 {appearance == "dark" ? <SunIcon /> : <MoonIcon />}
             </HeaderButton>
-            <HeaderButton label="Git settings" isDisabled={busy} onPress={onOpenSettings}>
+            <HeaderButton label="Settings" isDisabled={busy} onPress={onOpenSettings}>
                 <SettingsIcon />
             </HeaderButton>
         </header>

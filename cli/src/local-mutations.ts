@@ -113,6 +113,7 @@ export async function prepareLocal(
         before: { refs: review?.refs ?? {}, trees: review?.trees },
         preview: {
             token: review?.token ?? "",
+            commitTree: committing ? review?.commitTree : undefined,
             affected,
             uniqueCommits,
             commitCount,
@@ -149,7 +150,7 @@ async function localReview(
         // A staged commit consumes HEAD and the index. Never run clean filters on unrelated working files.
         let current = worktrees.find(w => normalize(w.path) == normalize(path))!
         let index = await text(repository, path, ["write-tree"])
-        return { refs: {}, token: stagedToken(current, index), staged }
+        return { refs: {}, token: stagedToken(current, index), staged, commitTree: index }
     }
     let [refs, remotes, trees] = await Promise.all([
         readRecordedRefs(repository),
@@ -158,7 +159,7 @@ async function localReview(
     ])
     let heads = worktrees.map(w => [w.id, w.path, w.head, w.branchRef ?? null, w.missing])
     let token = createHash("sha256").update(JSON.stringify([refs, heads, trees])).update(remotes).digest("hex")
-    return { refs, token, staged, trees }
+    return { refs, token, staged, trees, commitTree: trees.files }
 }
 
 export async function mutateLocal(

@@ -1,10 +1,27 @@
 import type { BuildOutput } from "bun"
-import { resolve } from "node:path"
+import { dirname, resolve } from "node:path"
 
-// The desktop app's three bundles, built by Bun into `out/`: the main process, the preload script, and the renderer page.
+// Bun builds the desktop app and its ACP adapters into `out/`.
 
 export let desktop = resolve(import.meta.dir, "..")
 export let out = resolve(desktop, "out")
+
+/** Bundle the ACP servers separately. Each runs under Electron's Node runtime over stdio. */
+export async function buildAdapters() {
+    let builds = await Promise.all(["codex", "claude"].map(async provider => {
+        let packageName = provider == "codex" ? "@agentclientprotocol/codex-acp" : "@agentclientprotocol/claude-agent-acp"
+        let entry = resolve(dirname(Bun.resolveSync(packageName, desktop)), "index.js")
+        let result = await Bun.build({
+            entrypoints: [entry],
+            outdir: resolve(out, "main"),
+            naming: provider + "-acp.mjs",
+            target: "node",
+            format: "esm",
+        })
+        return reported(provider + " ACP", result)
+    }))
+    return builds.every(Boolean)
+}
 
 /** The main process: an ES module bundling Laneway's own packages, with Electron and Node's modules external. */
 export function buildMain() {

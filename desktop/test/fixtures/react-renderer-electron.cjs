@@ -90,16 +90,41 @@ app.on("browser-window-created", (_event, window) => {
                 await wait(() => !document.querySelector('[aria-label="Commit title"]'), 'the commit form to close');
 
                 // A dialog taller than half the window stays centred.
-                document.querySelector('header button[aria-label="Git settings"]').click();
-                const dialog = await wait(() => document.querySelector('[role=dialog]'), 'Git settings');
+                document.querySelector('header button[aria-label="Settings"]').click();
+                const dialog = await wait(() => document.querySelector('[role=dialog]'), 'Settings');
                 await wait(() => document.getAnimations().length == 0, 'the dialog to settle');
                 const dialogRect = dialog.getBoundingClientRect();
                 const settingsDialog = {
+                    tabsOnLeft: dialog.querySelector('[role=tablist]').getBoundingClientRect().right <= dialog.querySelector('[role=tabpanel]').getBoundingClientRect().left,
                     tall: dialogRect.height > innerHeight / 2,
                     centred: Math.abs(dialogRect.top + dialogRect.height / 2 - innerHeight / 2) <= 1 && Math.abs(dialogRect.left + dialogRect.width / 2 - innerWidth / 2) <= 1,
+                    panelOverflow: 0,
+                    tabMovement: 0,
+                    singlePanel: true,
                 };
-                document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-                await wait(() => !document.querySelector('[role=dialog]'), 'Git settings to close');
+                // Check during the switch, while the outgoing panel can still be visible.
+                for (const name of ['AI', 'Git']) {
+                    const tab = [...dialog.querySelectorAll('[role=tab]')].find(element => element.textContent == name);
+                    const top = tab.getBoundingClientRect().top;
+                    tab.click();
+                    let frames = 0;
+                    do {
+                        await new Promise(requestAnimationFrame);
+                        frames++;
+                        const bounds = dialog.getBoundingClientRect();
+                        settingsDialog.tabMovement = Math.max(settingsDialog.tabMovement, Math.abs(tab.getBoundingClientRect().top - top));
+                        const visible = [...dialog.querySelectorAll('.react-aria-TabPanel')].filter(panel => panel.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+                        settingsDialog.singlePanel &&= visible.length == 1;
+                        for (const control of dialog.querySelectorAll('input, button')) {
+                            const box = control.getBoundingClientRect();
+                            if (box.width)
+                                settingsDialog.panelOverflow = Math.max(settingsDialog.panelOverflow, bounds.left - box.left, box.right - bounds.right);
+                        }
+                    } while (frames < 6 || dialog.getAnimations({ subtree: true }).length);
+                    await wait(() => tab.getAttribute('aria-selected') == 'true', name + ' settings');
+                }
+                dialog.querySelector('[role=tab][aria-selected=true]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+                await wait(() => !document.querySelector('[role=dialog]'), 'Settings to close');
 
                 // A file's own button opens the diff column, which joins its source column's card across a seam, with
                 // the header band running on.

@@ -13,6 +13,9 @@
         "icons": "electron scripts/render-icon.ts"
     },
     "dependencies": {
+        "@agentclientprotocol/claude-agent-acp": "0.117.1",
+        "@agentclientprotocol/codex-acp": "2.14.1",
+        "@agentclientprotocol/sdk": "2.14.0",
         "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",
         "@laneway/diff-view": "workspace:*",
         "@laneway/git": "workspace:*",

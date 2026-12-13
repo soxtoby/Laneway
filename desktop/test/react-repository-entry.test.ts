@@ -1,7 +1,7 @@
-import type { GitSettingsState } from "@laneway/shared"
+import type { AIOptions, SettingsState } from "@laneway/shared"
 import { describe, expect, test } from "bun:test"
-import { createGitSettings } from "../src/renderer/react/git-settings"
 import { createRepositoryEntry } from "../src/renderer/react/repository-entry"
+import { createSettings } from "../src/renderer/react/settings"
 import { appState, fakeLaneway } from "./renderer-fixtures"
 
 describe("repository entry", () => {
@@ -63,28 +63,44 @@ describe("repository entry", () => {
     })
 })
 
-describe("Git settings", () => {
+describe("Settings", () => {
+    test("a delayed model list cannot replace the current provider's choices", async () => {
+        let responses = new Map<string, PromiseWithResolver<AIOptions>>()
+        let controller = createSettings({
+            api: fakeLaneway({ readAIOptions: ({ provider }) => withResolver(responses, provider) }),
+            notify: () => undefined,
+        })
+        controller.open()
+        controller.editAI({ provider: "codex" })
+        controller.editAI({ provider: "claude" })
+        let choices = { models: [{ value: "sonnet", name: "Sonnet" }], efforts: [] }
+        responses.get("claude")!.resolve(choices)
+        responses.get("codex")!.resolve({ models: [], efforts: [] })
+        await settle()
+        expect(controller.snapshot().options).toEqual(choices)
+    })
+
     test("saving identities sends the trimmed emails and shows the saved settings", async () => {
         let sent: unknown[] = []
-        let gitSettings = createGitSettings({
+        let settingsController = createSettings({
             api: fakeLaneway({
                 setAuthorIdentities: async identities => {
                     sent.push(identities)
-                    return { ...appState().settings, authorIdentities: identities } satisfies GitSettingsState
+                    return { ...appState().settings, authorIdentities: identities } satisfies SettingsState
                 },
             }),
             notify: () => undefined,
         })
-        gitSettings.load(appState().settings)
-        gitSettings.open()
+        settingsController.load(appState().settings)
+        settingsController.open()
 
-        gitSettings.setPrimaryEmail("  me@example.test ")
-        gitSettings.setSecondaryEmails("work@example.test, , old@example.test ")
-        await gitSettings.saveIdentities()
+        settingsController.setPrimaryEmail("  me@example.test ")
+        settingsController.setSecondaryEmails("work@example.test, , old@example.test ")
+        await settingsController.saveIdentities()
 
         let identities = { primary: "me@example.test", secondary: ["work@example.test", "old@example.test"] }
         expect(sent).toEqual([identities])
-        expect(gitSettings.snapshot()).toMatchObject({ action: "idle", settings: { authorIdentities: identities } })
+        expect(settingsController.snapshot()).toMatchObject({ action: "idle", settings: { authorIdentities: identities } })
     })
 })
 

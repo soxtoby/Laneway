@@ -1,3 +1,4 @@
+import type { AISettings } from "./ai"
 import { type ComparisonRef, type DiffLayout } from "./changes"
 import type { RepositoryIdentity } from "./repository-icon"
 import type { RepositoryScript, RepositoryScripts } from "./repository-script"
@@ -147,7 +148,8 @@ export interface EntryDefaults {
 
 export type Appearance = "light" | "dark"
 
-export interface GitSettingsState {
+export interface SettingsState {
+    ai?: AISettings
     path: string
     override?: string
     git?: GitInstallationInfo

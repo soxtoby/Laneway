@@ -178,7 +178,7 @@ describe("React repository entry", () => {
             },
         }))
 
-        await app.act(() => press(button(document.body, "Git settings")))
+        await app.act(() => press(button(document.body, "Settings")))
         let dialog = document.querySelector("[role=dialog]")!
         await app.act(() => press(button(dialog, "Choose executable")))
 
@@ -186,6 +186,45 @@ describe("React repository entry", () => {
         expect(dialog.textContent).toContain("D:\\Tools\\Git\\git.exe")
         expect(dialog.textContent).toContain("Application override")
         expect(button(document.body, "Clone").hasAttribute("disabled")).toBe(false)
+    })
+
+    test("AI settings discover model-specific thinking levels and keep the built-in prompt private", async () => {
+        let saved: unknown[] = []
+        let app = await startApp(fakeLaneway({
+            readAIOptions: async ({ model }) => ({
+                models: [{ value: "sonnet", name: "Sonnet" }],
+                efforts: model == "sonnet" ? [{ value: "adaptive", name: "Adaptive" }] : [],
+            }),
+            setAISettings: async ai => {
+                saved.push(ai)
+                return { ...appState().settings, ai }
+            },
+        }))
+        await app.act(() => press(button(document.body, "Settings")))
+        let dialog = document.querySelector("[role=dialog]")!
+        let tab = (name: string) => [...dialog.querySelectorAll<HTMLElement>("[role=tab]")].find(element => element.textContent == name)!
+        let choose = async (from: string, to: string) => {
+            await app.act(() => press(button(dialog, from)))
+            let option = [...document.querySelectorAll<HTMLElement>("[role=option]")].find(element => element.textContent == to)!
+            await app.act(() => press(option))
+        }
+        await app.act(() => press(tab("AI")))
+        await choose("Off", "Claude Code")
+        expect(dialog.querySelector("textarea")?.value).toBe("")
+        await choose("Provider default", "Sonnet")
+        await choose("Provider default", "Adaptive")
+        await app.act(() => type(dialog.querySelector("textarea")!, "Keep it short"))
+        await app.act(() => press(tab("Git")))
+        await app.act(() => press(tab("AI")))
+        await app.act(() => press(button(dialog, "Save AI settings")))
+        expect(saved).toEqual([{ provider: "claude", model: "sonnet", effort: "adaptive", prompt: "Keep it short" }])
+        await app.act(() => type(dialog.querySelector("textarea")!, ""))
+        await app.act(() => press(button(dialog, "Save AI settings")))
+        expect(saved[1]).toEqual({ provider: "claude", model: "sonnet", effort: "adaptive", prompt: undefined })
+        await choose("Claude Code", "Off")
+        await app.act(() => press(button(dialog, "Save AI settings")))
+        expect(saved[2]).toBeUndefined()
+        expect(saved).toHaveLength(3)
     })
 
     test("a cancelled clone keeps its dialog and values", async () => {

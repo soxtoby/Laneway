@@ -13,6 +13,7 @@ import { projectHistoricalEdits } from "./historical-edit"
 import { readRegisteredWorktrees, workingFilesTree } from "./worktrees"
 
 export { stashLabel } from "./branch-graph"
+export { readCommitDiff } from "./commit-diff"
 export { GitError, type GitErrorCode } from "./git-error"
 export { parseGitVersion, selectGit } from "./git-installation"
 export { redactGitText } from "./git-process"

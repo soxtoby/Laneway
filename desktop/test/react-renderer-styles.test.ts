@@ -91,7 +91,7 @@ test("React renderer styles and menus work under production CSP in the built app
             diffScrollbar: { takesRoom: true, onColumnEdge: true },
             contextMenu: { items: ["File history", "Discard changes", "Copy full path", "Copy relative path", "Copy file name"], atPointer: true },
             disabledCommit: { disabled: true, grey: true },
-            settingsDialog: { tall: true, centred: true },
+            settingsDialog: { tabsOnLeft: true, tall: true, centred: true, panelOverflow: 0, tabMovement: 0, singlePanel: true },
             diffColumn: { joined: true, headersAligned: true, focused: true, width: 620, split: true },
             styleElements: 0,
             problems: [],

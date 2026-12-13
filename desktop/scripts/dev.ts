@@ -7,7 +7,7 @@ import type { Subprocess } from "bun"
 import electron from "electron"
 import { mkdirSync, watch } from "node:fs"
 import { relative, resolve } from "node:path"
-import { buildMain, buildPreload, desktop, reported } from "./bundles"
+import { buildAdapters, buildMain, buildPreload, desktop, reported } from "./bundles"
 
 let root = resolve(desktop, "..")
 let ownFlags = ["--inspect", "--renderer-only"]
@@ -24,7 +24,7 @@ let url = await serveRenderer()
 if (flags.includes("--renderer-only"))
     console.log(url)
 else {
-    if (!await buildProcesses())
+    if (!await buildAdapters() || !await buildProcesses())
         process.exit(1)
     launch()
     watchProcesses()
