@@ -2,7 +2,7 @@ import { GitError, type GitInstallation, type GitTask, inferCloneDirectoryName, 
 import { defaultSettingsPath, readSettings, SettingsError, WorkspaceStateError, writeSettings } from "@laneway/settings"
 import type { Appearance, AuthorIdentitySettings, BranchGraph, BranchGraphReadOptions, BranchHistoryPage, BranchHistoryRequest, ChangesRequest, EntryError, FileDiffRequest, FileImageRequest, FileListView, FileVersionRequest, RepositoryGraphSettings, RepositoryInfo, SettingsState } from "@laneway/shared"
 import type { FileHistoryRequest } from "@laneway/shared"
-import { type AISettings, defaultFileListView } from "@laneway/shared"
+import { type AISettings, defaultFileListView, type TourSettings } from "@laneway/shared"
 import { basename, dirname, resolve } from "node:path"
 import { watchRepository } from "./repository-watcher"
 
@@ -36,6 +36,7 @@ export class OpenRepositories {
             let settings = await readSettings(this.settingsPath)
             state.override = settings.gitPath
             state.ai = settings.ai
+            state.tours = settings.tours
             state.authorIdentities = settings.authorIdentities ?? { secondary: [] }
             state.git = await this.git(settings.gitPath)
         } catch (error) {
@@ -51,11 +52,23 @@ export class OpenRepositories {
 
         this.cachedGit = { override, installation: git }
 
-        return { path: this.settingsPath, override, git, ai: settings.ai, authorIdentities: settings.authorIdentities ?? { secondary: [] } }
+        return {
+            path: this.settingsPath,
+            override,
+            git,
+            ai: settings.ai,
+            tours: settings.tours,
+            authorIdentities: settings.authorIdentities ?? { secondary: [] },
+        }
     }
 
     async setAISettings(ai?: AISettings) {
         await this.updateSettings(current => ({ ...current, ai }))
+        return this.applicationSettings()
+    }
+
+    async setTourSettings(tours: TourSettings) {
+        await this.updateSettings(current => ({ ...current, tours }))
         return this.applicationSettings()
     }
 

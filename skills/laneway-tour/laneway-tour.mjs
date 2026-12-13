@@ -212,12 +212,15 @@ function focusLines(file, spec, report) {
     else if (entry == "changes") {
       if (file.status == "unchanged")
         report(`"changes" on an unchanged file`);
-      file.rows.forEach((row, index) => {
+      let next = lines.length;
+      for (let index = file.rows.length - 1;index >= 0; index--) {
+        let row = file.rows[index];
+        next = row.newNo ?? next;
         if (row.type == "add")
           selected.add(row.newNo);
         if (row.type == "del")
-          selected.add(file.rows.slice(index).find((next) => next.newNo)?.newNo ?? lines.length);
-      });
+          selected.add(next);
+      }
     } else if (typeof entry == "string") {
       let index = find(entry);
       if (index >= 0)
@@ -245,12 +248,12 @@ function focusLines(file, spec, report) {
 }
 function focusExcerpt(file, selected, report) {
   let rows = file.rows;
-  let keep = rows.map((row, index) => {
-    if (row.type != "del")
-      return selected.has(row.newNo);
-    let next = rows.slice(index).find((candidate) => candidate.type != "del");
-    return next ? selected.has(next.newNo) : selected.has(file.newLines.length);
-  });
+  let keep = [];
+  let next = file.newLines.length;
+  for (let index = rows.length - 1;index >= 0; index--) {
+    next = rows[index].newNo ?? next;
+    keep[index] = selected.has(next);
+  }
   let runs = [];
   rows.forEach((_, index) => {
     if (!keep[index])
@@ -7259,6 +7262,16 @@ class PublishError extends Error {
     this.problems = problems;
   }
 }
+
+class PublishSignInRequired extends PublishError {
+  page;
+  code;
+  constructor(message, page, code) {
+    super(message);
+    this.page = page;
+    this.code = code;
+  }
+}
 function tokensPath() {
   if (process.env.LANEWAY_TOUR_TOKENS)
     return process.env.LANEWAY_TOUR_TOKENS;
@@ -7280,10 +7293,18 @@ async function publishTour(folder, to, publishing, options = {}) {
   if (!tour.ok)
     throw new PublishError("This isn't a tour to publish.", tour.problems);
   let instance = to == undefined ? defaultInstance() : origin(to);
-  let screens = Object.fromEntries(tour.value.screens.map((screen) => [screen.image, readScreenshot(folder, screen)]));
-  let body = JSON.stringify({ tour: tour.value, screens });
+  let answer = await publishSnapshot(tour.value, folder, instance, publishing, options);
+  record2(folder, answer.url, publishing);
+  return answer;
+}
+async function publishSnapshot(tour, images, instance, publishing, options = {}) {
+  if (!images && tour.screens.length)
+    throw new PublishError("This tour is missing its screenshots.");
+  let screens = Object.fromEntries(tour.screens.map((screen) => [screen.image, readScreenshot(images, screen)]));
+  let body = JSON.stringify({ tour, screens });
   let response = await authorized(instance, publishing, options, (token) => fetch(`${instance}/api/tours`, {
     method: "POST",
+    redirect: "error",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body
   }));
@@ -7295,21 +7316,21 @@ async function publishTour(folder, to, publishing, options = {}) {
     signIns.default = instance;
     writeSignIns(signIns);
   }
-  record2(folder, answer.url, publishing);
   return { url: answer.url, standing: answer.standing?.state ?? "checked" };
 }
-function readScreenshot(folder, screen) {
+function readScreenshot(images, screen) {
   let bytes;
   try {
-    bytes = readFileSync(join(folder, screen.image));
+    bytes = typeof images == "string" ? readFileSync(join(images, screen.image)) : images.get(screen.image);
   } catch (error) {
     if (error.code != "ENOENT")
       throw error;
-    throw new PublishError(`${screen.image} is missing. Restore it or update the tour and rebuild before publishing.`);
   }
+  if (!bytes)
+    throw new PublishError(`${screen.image} is missing. Restore it or update the tour and rebuild before publishing.`);
   if (!matchesScreenshot(bytes, screen))
     throw new PublishError(`${screen.image} has changed since the tour was built. Rebuild the tour before publishing.`);
-  return bytes.toString("base64");
+  return Buffer.from(bytes).toString("base64");
 }
 async function unpublishTour(address, publishing, options = {}) {
   let id = URL.canParse(address) ? new URL(address).pathname.match(/^\/t\/([\w-]{22})$/)?.[1] : undefined;
@@ -7410,7 +7431,7 @@ async function deviceFlow(instance, app, publishing, waiting) {
   if (waiting)
     publishing.say(enter);
   else if (begun != kept)
-    throw new PublishError(`${enter}, then run this again.`);
+    throw new PublishSignInRequired(`${enter}, then run this again.`, begun.page, begun.code);
   while (begun.expires > Date.now()) {
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, begun.next - Date.now())));
     let granted = await exchange(begun, { device_code: begun.device, grant_type: "urn:ietf:params:oauth:grant-type:device_code" });
@@ -7425,7 +7446,7 @@ async function deviceFlow(instance, app, publishing, waiting) {
     begun.next = Date.now() + begun.interval * 1000;
     keepBegun(instance, begun);
     if (!waiting)
-      throw new PublishError(`GitHub is still waiting for the code. ${enter}, then run this again.`);
+      throw new PublishSignInRequired(`GitHub is still waiting for the code. ${enter}, then run this again.`, begun.page, begun.code);
   }
   keepBegun(instance, undefined);
   throw new PublishError(expired(begun));
@@ -7596,6 +7617,8 @@ function resolveTour(source, options) {
     let stat;
     if (!binary) {
       rows = parseRows(git.diff(entry.base.sha, entry.head.sha, path, Math.max(oldLines.length, newLines.length, 3)));
+      if (!rows.length && oldText == newText)
+        rows = oldLines.map((text, index) => ({ type: "ctx", oldNo: index + 1, newNo: index + 1, text }));
       patch = git.diff(entry.base.sha, entry.head.sha, path, 3);
       stat = { added: rows.filter((row) => row.type == "add").length, removed: rows.filter((row) => row.type == "del").length };
       let rebuilt = (kept, lines) => kept.length == lines.length && kept.every((row, index) => row.text == lines[index]);

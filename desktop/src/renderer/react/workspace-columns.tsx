@@ -24,7 +24,7 @@ import { CommitDiffColumn, FileHistoryColumn, HostedDiffScope } from "./file-his
 import { type AuxiliaryView, type CommitDiffView, type FileHistoryView, hostedView, type Inspection, type InspectionSnapshot } from "./inspection"
 import { type Publish, publishBranches } from "./publish"
 import { ScriptButton } from "./script-button"
-import { TourColumn } from "./tour-column"
+import { GenerateTourButton, TourColumn } from "./tour-column"
 import { minimumTourColumnWidth, rowOrder, type TourColumnView, tourColumnWidth, tourRoot, type Tours, type ToursSnapshot } from "./tours"
 import { useRepositorySnapshot, useSnapshot } from "./use-snapshot"
 import { FileListViewMenu } from "./working-changes"
@@ -688,6 +688,15 @@ function AuxiliaryFrame({ repositoryId, view, column, inspected, graph, controll
     let { inspection } = controller
     // A diff column opened from a Commit Diff column shows that column's files, laid out as it lays them out.
     let host = view.kind == "diff" ? hostedView(inspected?.auxiliary[column.id] ?? [], view.ownerId) : undefined
+    let owner = view.kind == "commit" ? view.host : host?.host ?? inspected?.columns[column.id]
+    let tourButton = view.kind != "history"
+        && <GenerateTourButton
+            controller={controller}
+            repositoryId={repositoryId}
+            afterId={column.id}
+            inspected={owner}
+            group={view.kind == "commit" ? view.entry.objectId : view.group}
+        />
     // Closing it returns focus to the column it was opened from.
     let returnFocus = () =>
         requestAnimationFrame(() => {
@@ -703,8 +712,9 @@ function AuxiliaryFrame({ repositoryId, view, column, inspected, graph, controll
                             view={view}
                             sourceName={host?.kind == "commit" ? host.entry.subject : column.name}
                             stacked={stacked}
-                            inspected={host ? host.host : inspected?.columns[column.id]}
+                            inspected={owner}
                             eligible={host ? host.eligible.includes(view.group) : view.group != "comparison" && view.group != "stash"}
+                            tourButton={tourButton}
                             listView={fileListView}
                             inspection={inspection}
                             root={root}
@@ -726,7 +736,17 @@ function AuxiliaryFrame({ repositoryId, view, column, inspected, graph, controll
                         onClose={returnFocus}
                     />
                 )
-                : <CommitDiffColumn commit={view} inspection={inspection} view={fileListView} root={root} stacked={stacked} onClose={returnFocus} />}
+                : (
+                    <CommitDiffColumn
+                        tourButton={tourButton}
+                        commit={view}
+                        inspection={inspection}
+                        view={fileListView}
+                        root={root}
+                        stacked={stacked}
+                        onClose={returnFocus}
+                    />
+                )}
         </ColumnScopes>
     )
 }

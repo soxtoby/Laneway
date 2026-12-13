@@ -73,11 +73,14 @@ describe("open repositories", () => {
         let repositories = new OpenRepositories(path)
         let ai = { provider: "codex", model: "my-model", effort: "high", prompt: "Use bullets" } as const
         await repositories.setAISettings(ai)
+        let tours = { ai: { provider: "claude", model: "opus", effort: "high" }, server: "https://reviews.example.com" } as const
+        await repositories.setTourSettings(tours)
         let git = await selectGit()
         expect((await repositories.setGitOverride(git.path)).ai).toEqual(ai)
         expect((await new OpenRepositories(path).applicationSettings()).ai).toEqual(ai)
         await repositories.setAISettings(undefined)
         expect((await readSettings(path)).ai).toBeUndefined()
+        expect((await new OpenRepositories(path).applicationSettings()).tours).toEqual(tours)
         expect((await readSettings(path)).gitPath).toBe(git.path)
     })
 

@@ -8,11 +8,11 @@ import { Tab, TabList, TabPanel, TabPanels, Tabs } from "@laneway/ui/kit/Tabs"
 import { TextArea, TextField } from "@laneway/ui/kit/TextField"
 import { useId } from "react"
 import { DialogHeader } from "./dialog-header"
-import type { SettingsController } from "./settings"
+import type { Purpose, SettingsController } from "./settings"
 import { useSnapshot } from "./use-snapshot"
 
 export function SettingsDialog({ controller }: { controller: SettingsController }) {
-    let { isOpen, action } = useSnapshot(controller)
+    let { isOpen, action, initialTab } = useSnapshot(controller)
     return (
         <Modal className="react-aria-Modal settings-modal" isOpen={isOpen} onOpenChange={open => open || controller.close()}>
             <Dialog className="react-aria-Dialog settings-dialog">
@@ -21,21 +21,26 @@ export function SettingsDialog({ controller }: { controller: SettingsController 
                 </DialogHeader>
                 <Tabs
                     orientation="vertical"
+                    defaultSelectedKey={initialTab}
                     onSelectionChange={key => {
-                        if (key == "ai")
-                            void controller.loadOptions()
+                        if (key == "ai" || key == "tours")
+                            void controller.loadOptions(key)
                     }}
                 >
                     <TabList aria-label="Settings sections">
                         <Tab id="git">Git</Tab>
                         <Tab id="ai">AI</Tab>
+                        <Tab id="tours">Tours</Tab>
                     </TabList>
                     <TabPanels>
                         <TabPanel id="git" shouldForceMount>
                             <GitPanel controller={controller} />
                         </TabPanel>
                         <TabPanel id="ai" shouldForceMount>
-                            <AIPanel controller={controller} />
+                            <AIPanel controller={controller} purpose="ai" />
+                        </TabPanel>
+                        <TabPanel id="tours" shouldForceMount>
+                            <AIPanel controller={controller} purpose="tours" />
                         </TabPanel>
                     </TabPanels>
                 </Tabs>
@@ -44,10 +49,15 @@ export function SettingsDialog({ controller }: { controller: SettingsController 
     )
 }
 
-function AIPanel({ controller }: { controller: SettingsController }) {
-    let { ai, action, aiError, settings, options, loadingOptions, optionsError } = useSnapshot(controller)
+function AIPanel({ controller, purpose }: { controller: SettingsController; purpose: Purpose }) {
+    let state = useSnapshot(controller)
+    let { action, settings, server } = state
+    let { ai, error: aiError, options, loadingOptions, optionsError } = state[purpose]
+    let tours = purpose == "tours"
     let pending = action != "idle"
-    let saved = ai === settings.ai
+    let original = tours ? settings.tours?.ai : settings.ai
+    let sameProvider = ai?.provider == original?.provider && ai?.model == original?.model && ai?.effort == original?.effort
+    let saved = sameProvider && (tours ? server == settings.tours?.server : ai?.prompt == settings.ai?.prompt)
     let invalidEffort = ai?.effort && options && !options.efforts.some(entry => entry.value == ai.effort)
     return (
         <>
@@ -57,9 +67,9 @@ function AIPanel({ controller }: { controller: SettingsController }) {
                 isDisabled={pending}
                 onChange={key => {
                     if (key == "off")
-                        controller.editAI()
+                        controller.editAI(undefined, purpose)
                     else if (key == "claude" || key == "codex")
-                        controller.editAI({ provider: key, prompt: ai?.prompt })
+                        controller.editAI({ provider: key, prompt: ai?.prompt }, purpose)
                 }}
             >
                 <SelectItem id="off">Off</SelectItem>
@@ -67,7 +77,9 @@ function AIPanel({ controller }: { controller: SettingsController }) {
                 <SelectItem id="claude">Claude Code</SelectItem>
             </Select>
             <p className="ai-description">
-                Leave both commit fields blank to send the diff and recent commit subjects to the selected provider and commit its message automatically.
+                {tours
+                    ? "The agent runs the app in a temporary copy of the selected revision to capture screenshots. Your provider receives the diff, project context and screenshots. Publishing is separate."
+                    : "Leave both commit fields blank to send the diff and recent commit subjects to the selected provider and commit its message automatically."}
                 {ai && ` Uses your current ${providerNames[ai.provider]} sign-in. Switch accounts in the CLI.`}
             </p>
             {ai && (
@@ -79,7 +91,7 @@ function AIPanel({ controller }: { controller: SettingsController }) {
                             choices={options?.models}
                             loading={loadingOptions}
                             disabled={pending}
-                            onChange={model => controller.editAI({ ...ai, model, effort: undefined })}
+                            onChange={model => controller.editAI({ ...ai, model, effort: undefined }, purpose)}
                         />
                         <OptionPicker
                             label="Thinking level"
@@ -87,30 +99,64 @@ function AIPanel({ controller }: { controller: SettingsController }) {
                             choices={options?.efforts}
                             loading={loadingOptions}
                             disabled={pending}
-                            onChange={effort => controller.editAI({ ...ai, effort })}
+                            onChange={effort => controller.editAI({ ...ai, effort }, purpose)}
                         />
                     </div>
                     {optionsError && (
                         <div className="settings-error" role="alert">
                             <p>{optionsError}</p>
-                            <Button variant="secondary" onPress={() => void controller.loadOptions()}>Retry</Button>
+                            <Button variant="secondary" onPress={() => void controller.loadOptions(purpose)}>Retry</Button>
                         </div>
                     )}
                     {invalidEffort && <p role="alert">Choose a thinking level available for this model.</p>}
-                    <TextArea
-                        label="Custom commit message prompt"
-                        placeholder="Leave blank to use the built-in prompt"
-                        value={ai.prompt ?? ""}
+                    {!tours && (
+                        <TextArea
+                            label="Custom commit message prompt"
+                            placeholder="Leave blank to use the built-in prompt"
+                            value={ai.prompt ?? ""}
+                            isDisabled={pending}
+                            onChange={prompt => controller.editAI({ ...ai, prompt })}
+                        />
+                    )}
+                </>
+            )}
+            {tours && (
+                <>
+                    <Select
+                        label="Tour server"
+                        value={server == undefined ? "hosted" : "custom"}
                         isDisabled={pending}
-                        onChange={prompt => controller.editAI({ ...ai, prompt })}
-                    />
+                        onChange={value => controller.setServer(value == "custom" ? "" : undefined)}
+                    >
+                        <SelectItem id="hosted">laneway.dev</SelectItem>
+                        <SelectItem id="custom">Custom server</SelectItem>
+                    </Select>
+                    {server == undefined
+                        ? (
+                            <p className="ai-description">
+                                Tours will be hosted securely by laneway.dev. Only people with access to the GitHub repository can view them.
+                            </p>
+                        )
+                        : (
+                            <TextField
+                                label="Server URL"
+                                placeholder="https://tours.example.com"
+                                value={server}
+                                onChange={controller.setServer}
+                                isDisabled={pending}
+                            />
+                        )}
                 </>
             )}
             {aiError && <p role="alert" tabIndex={-1} ref={element => element?.focus()} className="settings-error">{aiError}</p>}
             <div className="dialog-actions">
                 <Button variant="secondary" isDisabled={pending} onPress={controller.close}>Close</Button>
-                <Button variant="accent" isDisabled={pending || saved || !!ai && (!options || !!invalidEffort)} onPress={() => void controller.saveAI()}>
-                    Save AI settings
+                <Button
+                    variant="accent"
+                    isDisabled={pending || saved || !sameProvider && !!ai && (!options || !!invalidEffort)}
+                    onPress={() => void controller.saveAI(purpose)}
+                >
+                    {tours ? "Save tour settings" : "Save AI settings"}
                 </Button>
             </div>
         </>

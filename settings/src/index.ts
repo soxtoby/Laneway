@@ -1,4 +1,4 @@
-import { type AISettings, AISettingsSchema } from "@laneway/shared"
+import { type AISettings, AISettingsSchema, type TourSettings, TourSettingsSchema } from "@laneway/shared"
 import type { Appearance, AuthorIdentitySettings, FileListView, RepositoryGraphSettings } from "@laneway/shared"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
@@ -9,6 +9,7 @@ export * from "./workspace"
 export interface LanewaySettings {
     version: 1
     ai?: AISettings
+    tours?: TourSettings
     gitPath?: string
     virtualBranchPrefix?: string
     appearance?: Appearance
@@ -71,6 +72,7 @@ export async function readSettings(path = defaultSettingsPath()): Promise<Lanewa
 
         let authorIdentities = parseAuthorIdentities(record.authorIdentities)
         let ai = AISettingsSchema.optional().parse(record.ai)
+        let tours = TourSettingsSchema.optional().parse(record.tours)
         let appearance = parseAppearance(record.appearance)
         let fileListView = parseFileListView(record.fileListView)
         let repositories = parseRepositories(record.repositories)
@@ -85,6 +87,7 @@ export async function readSettings(path = defaultSettingsPath()): Promise<Lanewa
             ...(record.graphWidth != undefined ? { graphWidth: record.graphWidth as number } : {}),
             ...(authorIdentities ? { authorIdentities } : {}),
             ...(ai ? { ai } : {}),
+            ...(tours ? { tours } : {}),
             ...(repositories ? { repositories } : {}),
         }
     } catch {

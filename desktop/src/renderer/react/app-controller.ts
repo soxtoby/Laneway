@@ -417,7 +417,7 @@ export function createAppController(api: Api): AppController {
     })
 
     let comparisonPicker = createComparisonPicker(api, columns, inspection)
-    let tours = createTours({ api, columns, notify })
+    let tours = createTours({ api, columns, notify, openSettings: () => settingsController.openTours() })
     let lens = createCommandLens({ api, workspace: () => ready()?.workspace })
 
     // The active repository's open columns' local branches; a column showing a remote branch has no stack to update.

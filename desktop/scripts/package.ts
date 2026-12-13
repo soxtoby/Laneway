@@ -41,8 +41,9 @@ await build({
         // Only the installed app takes Laneway's name, which names its user data folder, so it runs beside `bun dev`.
         extraMetadata: { name: "laneway", productName: "Laneway", version },
         directories: { output: "dist" },
-        // The bundles import nothing from node_modules but Electron, so the app is only them and its icons.
+        // The agent reads the same skill folder as in development, outside the app archive.
         files: ["out/**/*", "resources/**/*"],
+        extraResources: [{ from: "../skills/laneway-tour", to: "skills/laneway-tour" }],
         // Returning false leaves out node_modules, which electron-builder would otherwise install and collect.
         beforeBuild: async () => false,
         // The desktop app finds the Engine beside its executable.

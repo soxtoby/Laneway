@@ -11,9 +11,9 @@ import { type Page, tierLabels } from "./tour-data"
 type Stop = Tour["stops"][number]
 type Decision = NonNullable<Stop["decisions"]>[number]
 
-export function PageContent({ page, index }: { page: Page; index: number }) {
+export function PageContent({ page, index, localSnapshot }: { page: Page; index: number; localSnapshot: boolean }) {
     return page.kind == "overview"
-        ? <Overview index={index} />
+        ? <Overview index={index} localSnapshot={localSnapshot} />
         : page.kind == "stop"
         ? <StopPage stop={page.stop} number={page.number} index={index} />
         : <AllFiles index={index} />
@@ -45,7 +45,7 @@ function Section({ title, note, action, children }: { title: string; note?: Reac
  * The goal, how risky merging is, the issue, the stack when there's more than one entry, each document's diff, a walk
  * through the app, and every decision.
  */
-function Overview({ index }: { index: number }) {
+function Overview({ index, localSnapshot }: { index: number; localSnapshot: boolean }) {
     let { controller } = useTour()
     let tour = controller.tour
     let decisions = tour.stops.flatMap((stop, at) => (stop.decisions ?? []).map(decision => ({ decision, step: at + 1, title: stop.title })))
@@ -55,6 +55,7 @@ function Overview({ index }: { index: number }) {
     return (
         <>
             <PageHead mark="◎" tone="overview" title="Overview" />
+            {localSnapshot && <span className="tour-section-note">Local snapshot of the diff at generation time.</span>}
             <div className="tour-narrative">
                 <Prose className="tour-goal" text={tour.overview.goal} />
                 <div className="tour-facts">

@@ -39,13 +39,16 @@ export function focusLines(file: FocusFile, spec: FocusEntry[], report: Report) 
         else if (entry == "changes") {
             if (file.status == "unchanged")
                 report(`"changes" on an unchanged file`)
-            file.rows.forEach((row, index) => {
+            let next = lines.length
+            for (let index = file.rows.length - 1; index >= 0; index--) {
+                let row = file.rows[index]!
+                next = row.newNo ?? next
                 if (row.type == "add")
                     selected.add(row.newNo!)
                 // A deletion shows with the line that follows it; one at the end, with the last line.
                 if (row.type == "del")
-                    selected.add(file.rows.slice(index).find(next => next.newNo)?.newNo ?? lines.length)
-            })
+                    selected.add(next)
+            }
         } else if (typeof entry == "string") {
             let index = find(entry)
             if (index >= 0)
@@ -77,12 +80,12 @@ export function focusLines(file: FocusFile, spec: FocusEntry[], report: Report) 
 /** The chosen lines as a patch, with a deletion kept beside the line after it, and what each gap between hunks hides. */
 export function focusExcerpt(file: FocusFile, selected: Set<number>, report: Report): TourExcerpt | undefined {
     let rows = file.rows
-    let keep = rows.map((row, index) => {
-        if (row.type != "del")
-            return selected.has(row.newNo!)
-        let next = rows.slice(index).find(candidate => candidate.type != "del")
-        return next ? selected.has(next.newNo!) : selected.has(file.newLines.length)
-    })
+    let keep: boolean[] = []
+    let next = file.newLines.length
+    for (let index = rows.length - 1; index >= 0; index--) {
+        next = rows[index]!.newNo ?? next
+        keep[index] = selected.has(next)
+    }
     let runs: { start: number; end: number }[] = []
     rows.forEach((_, index) => {
         if (!keep[index])

@@ -77,7 +77,7 @@ describe("Settings", () => {
         responses.get("claude")!.resolve(choices)
         responses.get("codex")!.resolve({ models: [], efforts: [] })
         await settle()
-        expect(controller.snapshot().options).toEqual(choices)
+        expect(controller.snapshot().ai.options).toEqual(choices)
     })
 
     test("saving identities sends the trimmed emails and shows the saved settings", async () => {

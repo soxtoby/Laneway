@@ -1,10 +1,20 @@
-import type { AIOptions, AISettings, SettingsState } from "@laneway/shared"
+import { type AIOptions, type AISettings, type SettingsState, TourSettingsSchema } from "@laneway/shared"
 import { errorMessage, type Notice } from "./notice"
 import { createStore, type Store } from "./store"
 
 type Api = Window["laneway"]
 
 export type SettingsAction = "idle" | "choosing" | "path" | "resetting" | "opening-file" | "saving-identities" | "saving-ai"
+
+export type Purpose = "ai" | "tours"
+
+interface ProviderDraft {
+    ai?: AISettings
+    options?: AIOptions
+    loadingOptions?: boolean
+    optionsError?: string
+    error?: string
+}
 
 export interface SettingsSnapshot {
     isOpen: boolean
@@ -13,17 +23,18 @@ export interface SettingsSnapshot {
     action: SettingsAction
     primaryEmail: string
     secondaryEmails: string
-    ai?: AISettings
-    options?: AIOptions
-    loadingOptions?: boolean
-    optionsError?: string
-    aiError?: string
+    initialTab: "git" | "tours"
+    ai: ProviderDraft
+    tours: ProviderDraft
+    server?: string
 }
 
 export interface SettingsController extends Store<SettingsSnapshot> {
     /** Shows the settings read at startup. */
     load(settings: SettingsState): void
     open(): void
+    openTours(): void
+    setServer(server?: string): void
     close(): void
     chooseExecutable(): Promise<void>
     useGitFromPath(): Promise<void>
@@ -32,15 +43,18 @@ export interface SettingsController extends Store<SettingsSnapshot> {
     setPrimaryEmail(value: string): void
     setSecondaryEmails(value: string): void
     saveIdentities(): Promise<void>
-    editAI(ai?: AISettings): void
-    loadOptions(): Promise<void>
-    saveAI(): Promise<void>
+    editAI(ai?: AISettings, purpose?: Purpose): void
+    loadOptions(purpose?: Purpose): Promise<void>
+    saveAI(purpose?: Purpose): Promise<void>
 }
 
 /** Application settings. Edits survive switching tabs until the dialog closes. */
 export function createSettings({ api, notify }: { api: Api; notify(notice: Notice): void }): SettingsController {
     let store = createStore<SettingsSnapshot>({
         isOpen: false,
+        initialTab: "git",
+        ai: {},
+        tours: {},
         settings: { path: "", authorIdentities: { secondary: [] } },
         action: "idle",
         primaryEmail: "",
@@ -48,36 +62,54 @@ export function createSettings({ api, notify }: { api: Api; notify(notice: Notic
     })
     let state = store.snapshot
     let update = (change: Partial<SettingsSnapshot>) => store.publish({ ...state(), ...change })
-    let generation = 0
+    let generation = { ai: 0, tours: 0 }
+    function edit(purpose: Purpose, changes: Partial<ProviderDraft>) {
+        update({ [purpose]: { ...state()[purpose], ...changes } })
+    }
 
-    async function loadOptions() {
-        let { ai, options, loadingOptions } = state()
+    function open(initialTab: "git" | "tours") {
+        let { authorIdentities, ai, tours } = state().settings
+        update({
+            isOpen: true,
+            initialTab,
+            primaryEmail: authorIdentities.primary ?? "",
+            secondaryEmails: authorIdentities.secondary.join(", "),
+            ai: { ai },
+            tours: { ai: tours?.ai },
+            server: tours?.server,
+        })
+        if (initialTab == "tours")
+            void loadOptions("tours")
+    }
+
+    async function loadOptions(purpose: Purpose = "ai") {
+        let { ai, options, loadingOptions } = state()[purpose]
         if (!ai || loadingOptions || options)
             return
-        let request = ++generation
-        update({ loadingOptions: true, optionsError: undefined })
+        let request = ++generation[purpose]
+        edit(purpose, { loadingOptions: true, optionsError: undefined })
         try {
             let choices = await api.readAIOptions({ provider: ai.provider, model: ai.model })
-            if (request == generation)
-                update({ options: choices, loadingOptions: false })
+            if (request == generation[purpose])
+                edit(purpose, { options: choices, loadingOptions: false })
         } catch (error) {
-            if (request == generation)
-                update({ optionsError: errorMessage(error), loadingOptions: false })
+            if (request == generation[purpose])
+                edit(purpose, { optionsError: errorMessage(error), loadingOptions: false })
         }
     }
 
     // One change at a time; a second request while one runs is ignored, as its controls are disabled.
-    async function run(action: SettingsAction, change: () => Promise<SettingsState | void>) {
+    async function run(action: SettingsAction, change: () => Promise<SettingsState | void>, purpose?: Purpose) {
         if (state().action != "idle")
             return
-        update({ action, aiError: undefined })
+        update({ action })
         try {
             let settings = await change()
             if (settings)
-                update({ settings, ...(action == "resetting" ? { ai: undefined } : {}) })
+                update({ settings, ...(action == "resetting" ? { ai: {}, tours: {}, server: undefined } : {}) })
         } catch (error) {
-            if (action == "saving-ai")
-                return update({ aiError: errorMessage(error) })
+            if (purpose)
+                return edit(purpose, { error: errorMessage(error) })
             notify({ code: action == "opening-file" ? "settings.open.failed" : "settings.update.failed", message: errorMessage(error) })
         } finally {
             update({ action: "idle" })
@@ -92,23 +124,16 @@ export function createSettings({ api, notify }: { api: Api; notify(notice: Notic
             update({ settings })
         },
 
-        open() {
-            let { authorIdentities, ai } = state().settings
-            update({
-                isOpen: true,
-                primaryEmail: authorIdentities.primary ?? "",
-                secondaryEmails: authorIdentities.secondary.join(", "),
-                ai,
-                options: undefined,
-                optionsError: undefined,
-                loadingOptions: false,
-                aiError: undefined,
-            })
+        open: () => open("git"),
+        openTours: () => open("tours"),
+        setServer(server) {
+            update({ server, tours: { ...state().tours, error: undefined } })
         },
 
         close() {
             if (state().action == "idle") {
-                generation++
+                generation.ai++
+                generation.tours++
                 update({ isOpen: false })
             }
         },
@@ -133,21 +158,30 @@ export function createSettings({ api, notify }: { api: Api; notify(notice: Notic
         },
 
         loadOptions,
-        editAI(ai) {
-            let previous = state().ai
+        editAI(ai, purpose = "ai") {
+            let previous = state()[purpose].ai
             if (previous?.provider == ai?.provider && previous?.model == ai?.model)
-                return update({ ai, aiError: undefined })
-            generation++
-            update({ ai, aiError: undefined, options: undefined, loadingOptions: false, optionsError: undefined })
-            void loadOptions()
+                return edit(purpose, { ai, error: undefined })
+            generation[purpose]++
+            update({ [purpose]: { ai } })
+            void loadOptions(purpose)
         },
-        saveAI: () =>
+        saveAI: (purpose = "ai") =>
             run("saving-ai", async () => {
-                let { ai } = state()
+                let { ai } = state()[purpose]
+                if (purpose == "tours") {
+                    let parsed = TourSettingsSchema.safeParse({ ai, server: state().server })
+                    if (!parsed.success)
+                        throw new Error(parsed.error.issues[0].message)
+                    let saved = await api.setTourSettings(parsed.data)
+                    update({ server: saved.tours?.server })
+                    edit(purpose, { ai: saved.tours?.ai, error: undefined })
+                    return saved
+                }
                 let saved = await api.setAISettings(ai && { ...ai, prompt: ai.prompt?.trim() || undefined })
-                update({ ai: saved.ai })
+                edit(purpose, { ai: saved.ai, error: undefined })
                 return saved
-            }),
+            }, purpose),
 
         saveIdentities: () =>
             run("saving-identities", () =>

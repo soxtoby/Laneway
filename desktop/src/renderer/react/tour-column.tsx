@@ -1,12 +1,20 @@
+import type { TourPublishResult } from "@laneway/shared"
 import { stackLabel, type TourFile } from "@laneway/tour/format"
 import { type TourHost, TourStack, TourViewer } from "@laneway/tour/viewer"
 import { Hint, IconButton } from "@laneway/ui/controls"
-import { CloseIcon, CompareIcon, MaximizeIcon, RestoreIcon, TourIcon } from "@laneway/ui/icons"
-import { type KeyboardEvent, type MouseEvent, useMemo, useRef, useSyncExternalStore } from "react"
+import { CloseIcon, CompareIcon, FetchIcon, MaximizeIcon, RestoreIcon, TourIcon } from "@laneway/ui/icons"
+import { Button } from "@laneway/ui/kit/Button"
+import { Dialog, Heading } from "@laneway/ui/kit/Dialog"
+import { Modal } from "@laneway/ui/kit/Modal"
+import { ProgressCircle } from "@laneway/ui/kit/ProgressCircle"
+import { type KeyboardEvent, type MouseEvent, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import type { AppController } from "./app-controller"
+import { DialogHeader } from "./dialog-header"
 import { CopyPathButton, FileScriptButton, useFileScripts } from "./file-scripts"
+import type { ColumnInspection } from "./inspection"
+import { errorMessage } from "./notice"
 import type { TourBranch } from "./tour-branches"
-import type { TourColumnView } from "./tours"
+import type { TourColumnView, TourSession } from "./tours"
 
 /**
  * A Tour Column: a tour in a column of its own, headed by its title and its stack, each pull request with its files and
@@ -80,6 +88,8 @@ export function TourColumn({ view, root, controller, maximized }: {
                         <TourStack tour={session.tour} host={host} />
                     </div>
                 </div>
+                {session.generated && <RegenerateTour session={session} controller={controller} />}
+                <PublishTour key={session.tourId} session={session} controller={controller} />
                 <IconButton label={maximized ? "Restore column" : "Maximize column"} onPress={toggleMaximized}>
                     {maximized ? <RestoreIcon /> : <MaximizeIcon />}
                 </IconButton>
@@ -88,9 +98,163 @@ export function TourColumn({ view, root, controller, maximized }: {
                 </IconButton>
             </header>
             <div className="tour-column-body">
-                <TourViewer controller={session.controller} host={host} keyScope={element} standing={standing} heading={false} />
+                <TourViewer key={session.tourId} controller={session.controller} host={host} keyScope={element} standing={standing} heading={false} />
             </div>
         </aside>
+    )
+}
+
+export function GenerateTourButton({ controller, repositoryId, afterId, inspected, group }: {
+    controller: AppController
+    repositoryId: string
+    afterId: string
+    inspected?: ColumnInspection
+    group: string
+}) {
+    let [generating, setGenerating] = useState(false)
+    let files = inspected?.files[group]
+    let inventory = files?.inventory
+    let disabled = generating || !!files?.loading || !inventory?.files.some(file => !file.ignored)
+    let generate = async () => {
+        if (!inventory || generating)
+            return
+        let { settingsController, tours } = controller
+        let provider = settingsController.snapshot().settings.tours?.ai?.provider
+        setGenerating(true)
+        try {
+            await tours.open(repositoryId, {
+                afterId,
+                request: {
+                    source: inventory.source,
+                    version: inventory.version,
+                    provider,
+                    view: group == "working-staged" ? "staged" : group == "working-unstaged" ? "unstaged" : "combined",
+                    includeIgnored: inspected?.showIgnored ?? false,
+                },
+            })
+        } finally {
+            setGenerating(false)
+        }
+    }
+    return (
+        <IconButton
+            label={generating ? "Opening tour…" : inspected?.filter ? "Open or generate tour of the entire diff" : "Open or generate tour"}
+            isDisabled={disabled}
+            onPress={() => void generate()}
+        >
+            {generating ? <ProgressCircle aria-label="Opening tour…" isIndeterminate /> : <TourIcon />}
+        </IconButton>
+    )
+}
+
+function RegenerateTour({ session, controller }: { session: TourSession; controller: AppController }) {
+    let [pending, setPending] = useState(false)
+    let regenerate = async () => {
+        let provider = controller.settingsController.snapshot().settings.tours?.ai?.provider
+        if (!provider)
+            return controller.settingsController.openTours()
+        setPending(true)
+        try {
+            await controller.tours.open(session.repositoryId, { request: { regenerate: session.tourId, provider } })
+        } finally {
+            setPending(false)
+        }
+    }
+    return (
+        <IconButton label={pending ? "Regenerating tour…" : "Regenerate tour"} isDisabled={pending} onPress={() => void regenerate()}>
+            {pending ? <ProgressCircle aria-label="Regenerating tour…" isIndeterminate /> : <FetchIcon />}
+        </IconButton>
+    )
+}
+
+function PublishTour({ session, controller }: { session: TourSession; controller: AppController }) {
+    let [open, setOpen] = useState(false)
+    let [pending, setPending] = useState(false)
+    let [server, setServer] = useState<string>()
+    let [result, setResult] = useState<TourPublishResult>()
+    let [copied, setCopied] = useState(false)
+    let show = () => {
+        let next = controller.settingsController.snapshot().settings.tours?.server
+        if (next != server)
+            setResult(undefined)
+        setServer(next)
+        setCopied(false)
+        setOpen(true)
+    }
+    let publish = async () => {
+        setPending(true)
+        setCopied(false)
+        try {
+            setResult(await session.publish(server))
+        } catch (error) {
+            setResult({ state: "error", message: errorMessage(error) })
+        } finally {
+            setPending(false)
+        }
+    }
+    let copy = async (value: string) => {
+        try {
+            await navigator.clipboard.writeText(value)
+            setCopied(true)
+        } catch (error) {
+            controller.notify({ code: "tour.copy.failed", message: errorMessage(error) })
+        }
+    }
+    let repository = session.tour.repository.url
+    return (
+        <>
+            <Button variant="secondary" onPress={show}>{result?.state == "published" ? "Share tour" : "Publish tour"}</Button>
+            <Modal isOpen={open} onOpenChange={value => !pending && setOpen(value)}>
+                <Dialog className="react-aria-Dialog entry-dialog publish-tour">
+                    <DialogHeader isDismissDisabled={pending}>
+                        <Heading slot="title">{result?.state == "published" ? "Share tour" : "Publish tour"}</Heading>
+                    </DialogHeader>
+                    <strong>{session.tour.title}</strong>
+                    <p>{server ? `Hosted by ${server}` : "Hosted securely by laneway.dev"}</p>
+                    {!repository
+                        ? <p role="alert">Publishing needs a GitHub repository. Set a GitHub origin and generate the tour again.</p>
+                        : result?.state == "published"
+                        ? (
+                            <>
+                                <p role="status">Published. {result.standing == "unchecked" && "GitHub could not verify every commit."}</p>
+                                <p>{result.url}</p>
+                            </>
+                        )
+                        : (
+                            <>
+                                <p>The full tour, including patches, excerpts and screenshots, will be available to anyone who can read {repository}.</p>
+                                {result?.state == "sign-in" && (
+                                    <>
+                                        <p>
+                                            Enter <strong>{result.code}</strong> on GitHub, then continue publishing.
+                                        </p>
+                                        <div className="dialog-actions">
+                                            <Button variant="secondary" onPress={() => void copy(result.code)}>{copied ? "Copied" : "Copy code"}</Button>
+                                            <Button variant="secondary" onPress={() => session.openLink(result.page)}>Open GitHub</Button>
+                                        </div>
+                                    </>
+                                )}
+                                {result?.state == "error" && <p role="alert">{result.message}</p>}
+                            </>
+                        )}
+                    <div className="dialog-actions">
+                        <Button variant="quiet" isDisabled={pending} onPress={() => setOpen(false)}>Close</Button>
+                        {result?.state == "published"
+                            ? (
+                                <>
+                                    <Button variant="secondary" onPress={() => session.openLink(result.url)}>Open tour</Button>
+                                    <Button variant="accent" onPress={() => void copy(result.url)}>{copied ? "Copied" : "Copy link"}</Button>
+                                </>
+                            )
+                            : repository && (
+                                <Button variant="accent" isDisabled={pending} onPress={() => void publish()}>
+                                    {pending ? "Publishing…" : result?.state == "sign-in" ? "Continue publishing" : "Publish"}
+                                </Button>
+                            )}
+                    </div>
+                </Dialog>
+            </Modal>
+        </>
     )
 }
 

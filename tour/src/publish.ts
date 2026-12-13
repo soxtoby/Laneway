@@ -78,6 +78,12 @@ export class PublishError extends Error {
     }
 }
 
+export class PublishSignInRequired extends PublishError {
+    constructor(message: string, readonly page: string, readonly code: string) {
+        super(message)
+    }
+}
+
 export function tokensPath() {
     if (process.env.LANEWAY_TOUR_TOKENS)
         return process.env.LANEWAY_TOUR_TOKENS
@@ -114,11 +120,27 @@ export async function publishTour(folder: string, to: string | undefined, publis
         throw new PublishError("This isn't a tour to publish.", tour.problems)
 
     let instance = to == undefined ? defaultInstance() : origin(to)
-    let screens = Object.fromEntries(tour.value.screens.map(screen => [screen.image, readScreenshot(folder, screen)]))
-    let body = JSON.stringify({ tour: tour.value, screens })
+    let answer = await publishSnapshot(tour.value, folder, instance, publishing, options)
+    record(folder, answer.url, publishing)
+    return answer
+}
+
+/** Publish the snapshot the reader sees, including the exact images supplied for a generated tour. */
+export async function publishSnapshot(
+    tour: Tour,
+    images: string | ReadonlyMap<string, Uint8Array> | undefined,
+    instance: string,
+    publishing: Publishing,
+    options: SignInOptions = {},
+) {
+    if (!images && tour.screens.length)
+        throw new PublishError("This tour is missing its screenshots.")
+    let screens = Object.fromEntries(tour.screens.map(screen => [screen.image, readScreenshot(images!, screen)]))
+    let body = JSON.stringify({ tour, screens })
     let response = await authorized(instance, publishing, options, token =>
         fetch(`${instance}/api/tours`, {
             method: "POST",
+            redirect: "error",
             headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
             body,
         }))
@@ -131,22 +153,22 @@ export async function publishTour(folder: string, to: string | undefined, publis
         writeSignIns(signIns)
     }
 
-    record(folder, answer.url, publishing)
     return { url: answer.url, standing: answer.standing?.state ?? "checked" }
 }
 
-function readScreenshot(folder: string, screen: Tour["screens"][number]) {
-    let bytes: Buffer
+function readScreenshot(images: string | ReadonlyMap<string, Uint8Array>, screen: Tour["screens"][number]) {
+    let bytes: Uint8Array | undefined
     try {
-        bytes = readFileSync(join(folder, screen.image))
+        bytes = typeof images == "string" ? readFileSync(join(images, screen.image)) : images.get(screen.image)
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code != "ENOENT")
             throw error
-        throw new PublishError(`${screen.image} is missing. Restore it or update the tour and rebuild before publishing.`)
     }
+    if (!bytes)
+        throw new PublishError(`${screen.image} is missing. Restore it or update the tour and rebuild before publishing.`)
     if (!matchesScreenshot(bytes, screen))
         throw new PublishError(`${screen.image} has changed since the tour was built. Rebuild the tour before publishing.`)
-    return bytes.toString("base64")
+    return Buffer.from(bytes).toString("base64")
 }
 
 /** Deletes a tour its publisher published, by its address, signing in first as publishing does. */
@@ -281,7 +303,7 @@ async function deviceFlow(instance: string, app: App, publishing: Publishing, wa
     if (waiting)
         publishing.say(enter)
     else if (begun != kept)
-        throw new PublishError(`${enter}, then run this again.`)
+        throw new PublishSignInRequired(`${enter}, then run this again.`, begun.page, begun.code)
 
     while (begun.expires > Date.now()) {
         await new Promise(resolve => setTimeout(resolve, Math.max(0, begun.next - Date.now())))
@@ -298,7 +320,7 @@ async function deviceFlow(instance: string, app: App, publishing: Publishing, wa
         begun.next = Date.now() + begun.interval * 1000
         keepBegun(instance, begun)
         if (!waiting)
-            throw new PublishError(`GitHub is still waiting for the code. ${enter}, then run this again.`)
+            throw new PublishSignInRequired(`GitHub is still waiting for the code. ${enter}, then run this again.`, begun.page, begun.code)
     }
     keepBegun(instance, undefined)
     throw new PublishError(expired(begun))

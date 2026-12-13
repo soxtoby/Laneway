@@ -150,6 +150,9 @@ export function resolveTour(source: TourSource | LegacySource, options: ResolveO
         let stat: { added: number; removed: number } | undefined
         if (!binary) {
             rows = parseRows(git.diff(entry.base.sha, entry.head.sha, path, Math.max(oldLines.length, newLines.length, 3)))
+            // A permission-only change has no hunks, even with context covering the whole file.
+            if (!rows.length && oldText == newText)
+                rows = oldLines.map((text, index) => ({ type: "ctx", oldNo: index + 1, newNo: index + 1, text }))
             patch = git.diff(entry.base.sha, entry.head.sha, path, 3)
             stat = { added: rows.filter(row => row.type == "add").length, removed: rows.filter(row => row.type == "del").length }
             // The whole diff's rows must rebuild both versions exactly.

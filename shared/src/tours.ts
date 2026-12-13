@@ -1,7 +1,39 @@
-// Opening a Laneway Tour in the desktop app: main reads the tour the reader chooses, and its screenshots.
+import { z } from "zod"
+import { AISettingsSchema } from "./ai"
+import { DiffSourceSchema } from "./changes"
+
+export let tourHost = "https://tour.laneway.dev"
+
+export let TourSettingsSchema = z.object({
+    ai: AISettingsSchema.omit({ prompt: true }).optional(),
+    server: z.string().trim().refine(address => {
+        if (!URL.canParse(address))
+            return false
+        let url = new URL(address)
+        return (url.protocol == "https:" || url.protocol == "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
+            && !url.username && !url.password && url.pathname == "/" && !url.search && !url.hash
+    }, "Use an HTTPS server address without a path.").transform(address => new URL(address).origin).optional(),
+})
+export type TourSettings = z.infer<typeof TourSettingsSchema>
+
+let diff = z.object({
+    source: DiffSourceSchema,
+    version: z.string().min(1),
+    view: z.enum(["staged", "unstaged", "combined"]),
+    includeIgnored: z.boolean(),
+    provider: AISettingsSchema.shape.provider.optional(),
+})
+export let GenerateTourSchema = z.union([z.object({ regenerate: z.string().min(1), provider: AISettingsSchema.shape.provider }), diff])
+export type TourDiff = z.infer<typeof diff>
+export type GenerateTour = z.infer<typeof GenerateTourSchema>
+
+export type TourPublishResult =
+    | { state: "published"; url: string; standing: string }
+    | { state: "sign-in"; page: string; code: string }
+    | { state: "error"; message: string }
 
 /** A tour the reader chose, as its folder holds it: the renderer checks its format. */
-export type TourOpenResult = { ok: true; tourId: string; tour: unknown } | { ok: false; cancelled?: boolean; reason?: string }
+export type TourOpenResult = { ok: true; tourId: string; tour: unknown } | { ok: false; cancelled?: boolean; reason?: string; needsProvider?: boolean }
 
 /**
  * How an opened tour stands against its commits in the repository it's open in: checked, not checked because the

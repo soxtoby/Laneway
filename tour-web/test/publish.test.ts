@@ -2,8 +2,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:te
 import { spawn } from "node:child_process"
 import { readFileSync, renameSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import type { TourDocument } from "../../tour/src/format"
-import { type Publishing, publishTour, signIn } from "../../tour/src/publish"
+import { parseTour, type TourDocument } from "../../tour/src/format"
+import { type Publishing, publishSnapshot, publishTour, signIn } from "../../tour/src/publish"
 import { resolveTour } from "../../tour/src/resolve"
 import { png, recipeDirectory, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "../../tour/test/fixtures"
 import { fakeGitHub } from "../scripts/fake-github"
@@ -234,6 +234,24 @@ test("publish with a lapsed sign-in, in a terminal, signs in again at the same G
     expect(sut.asked).toEqual([])
     expect(JSON.parse(readFileSync(tokens, "utf8")).default).toBe(first.url)
 }, 60000)
+
+test("a generated tour publishes from memory after the author enters the device code", async () => {
+    let instance = await startInstance()
+    instance.github.holdCodes()
+    let parsed = parseTour(tour)
+    if (!parsed.ok)
+        throw new Error(parsed.problems.join("\n"))
+    let snapshot = parsed.value
+    let images = new Map(snapshot.screens.map(screen => [screen.image, readFileSync(join(folder, screen.image))]))
+    let publish = () => publishSnapshot(snapshot, images, instance.url, { say() {} }, { githubUrl: instance.github.url })
+    await expect(publish()).rejects.toMatchObject({ code: "WDJB-MJHT", page: instance.github.url + "/login/device" })
+    expect(instance.requests).toEqual(["GET /api/config"])
+    await enterCode(instance.github.url)
+    let result = await publish()
+    expect(result.url.startsWith(instance.url + "/t/")).toBe(true)
+    expect(result.standing).toBe("checked")
+    expect(instance.requests.filter(request => request == "POST /api/tours")).toHaveLength(1)
+}, 30000)
 
 test("publish names missing or resized screenshots before signing in", async () => {
     let instance = await startInstance()

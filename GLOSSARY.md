@@ -258,7 +258,7 @@ Guided, explained reviews of a pull request or a stack of them, drawn with the d
 _Avoid_: Explainer, walkthrough
 
 **Tour**:
-A guided walk through one pull request, a branch without one yet, or a stack of them: an overview of its goal, merge risk, issue, stack, decision records, a clickable walk through the app, and the decisions worth questioning, then its Stops, then every file's whole diff. It is data, the author's explanations with the diff excerpts and screenshots they point at, in a versioned format that viewers refuse when they don't know its version. A Tour never means an onboarding tour of Laneway's own interface.
+A guided walk through a diff, a pull request, a branch without one yet, or a stack of them. An overview explains its goal and merge risk and can include an issue, stack, decision records, a clickable walk through the app, and decisions worth questioning. Stops follow, then every file's whole diff. A Tour holds the author's explanations with the diff excerpts and screenshots they point at, in a versioned format that viewers refuse when they don't know its version. A Tour never means an onboarding tour of Laneway's own interface.
 _Avoid_: Onboarding tour, product tour, explainer
 
 **Stop**:
@@ -266,7 +266,7 @@ One part of a Tour's change, grouped as Look closely, Core, or Supporting: why i
 _Avoid_: Step, section, chapter
 
 **Tour Column**:
-A transient column showing a Tour, tied to no Workspace Column: it opens after the column of its branch, when one is open, else after every column, with a tab among the columns'. It opens only from **Open tour…** in the Command Lens, which starts where the last Tour was chosen, maximizes to fill the row's view, and closes when Laneway restarts or its repository closes. Its header carries the Tour's title and stack. Its pages, the page being read, and where the reader is each resize and narrow to a strip; the page and where the reader is can fill the Tour, and the pages collapse. Its diffs take a diff column's controls, pictures and rendered Markdown included. Each pull request says whether its branch here has moved on, been rewritten, or isn't here since the Tour, with a comparison from the Tour's head to a branch that holds it.
+A transient column showing a Tour, with a tab among the columns'. **Open or generate tour** opens it beside the diff's Workspace Column. Laneway saves generated Tours locally and reuses them for the same repository and diff endpoints. **Regenerate tour** replaces the Tour for that snapshot using the current AI settings. **Open tour…** in the Command Lens starts where the last Tour was chosen and opens it after its branch's column, or after every column when its branch isn't open. The column maximizes to fill the row's view and closes when Laneway restarts or its repository closes. Its header carries the Tour's title, stack and **Publish tour** action. Its pages, the page being read, and where the reader is each resize and narrow to a strip. The page and where the reader is can fill the Tour, and the pages collapse. Its diffs take a diff column's controls, pictures and rendered Markdown included. Each pull request says whether its branch here has moved on, been rewritten, or isn't here since the Tour, with a comparison from the Tour's head to a branch that holds it.
 _Avoid_: Tour panel, Tour Workspace Column
 
 **Ticket Link**:

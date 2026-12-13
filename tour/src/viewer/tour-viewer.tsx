@@ -190,7 +190,7 @@ export function TourViewer({ controller, host, keyScope, standing, heading = tru
                                         </span>
                                     </div>
                                 )}
-                                <PageContent key={opened} page={page} index={snapshot.page} />
+                                <PageContent key={opened} page={page} index={snapshot.page} localSnapshot={standing?.state == "snapshot"} />
                                 <div className="tour-page-nav">
                                     <Button
                                         variant="secondary"

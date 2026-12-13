@@ -92,7 +92,11 @@ app.on("browser-window-created", (_event, window) => {
                 // A dialog taller than half the window stays centred.
                 document.querySelector('header button[aria-label="Settings"]').click();
                 const dialog = await wait(() => document.querySelector('[role=dialog]'), 'Settings');
-                await wait(() => document.getAnimations().length == 0, 'the dialog to settle');
+                // React Aria starts the overlay fade and modal zoom on the next frame. Measure tab
+                // changes after the entrance, including when the dialog was found before its first paint.
+                await new Promise(requestAnimationFrame);
+                await new Promise(requestAnimationFrame);
+                await wait(() => !dialog.closest('[data-entering]') && document.getAnimations().length == 0, 'the dialog to settle');
                 const dialogRect = dialog.getBoundingClientRect();
                 const settingsDialog = {
                     tabsOnLeft: dialog.querySelector('[role=tablist]').getBoundingClientRect().right <= dialog.querySelector('[role=tabpanel]').getBoundingClientRect().left,
@@ -103,7 +107,7 @@ app.on("browser-window-created", (_event, window) => {
                     singlePanel: true,
                 };
                 // Check during the switch, while the outgoing panel can still be visible.
-                for (const name of ['AI', 'Git']) {
+                for (const name of ['AI', 'Tours', 'Git']) {
                     const tab = [...dialog.querySelectorAll('[role=tab]')].find(element => element.textContent == name);
                     const top = tab.getBoundingClientRect().top;
                     tab.click();

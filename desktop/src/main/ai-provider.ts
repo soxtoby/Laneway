@@ -46,30 +46,59 @@ export async function closeAgents() {
     await Promise.all([...agents].map(stop => stop()))
 }
 
+export type ApproveTour = (title: string, input: unknown) => Promise<boolean>
+
 /** The installed agent owns authentication. Only its ACP adapter talks to it. */
-async function withAgent<T>(provider: AISettings["provider"], run: (agent: ClientContext, cwd: string) => Promise<T>) {
+async function withAgent<T>(
+    provider: AISettings["provider"],
+    run: (agent: ClientContext, cwd: string) => Promise<T>,
+    tour?: { directory: string; approve: ApproveTour },
+) {
     let executable = providerExecutable(provider)
     let adapter = fileURLToPath(new URL(`./${provider}-acp.mjs`, import.meta.url))
-    let cwd = await mkdtemp(join(tmpdir(), "laneway-acp-"))
+    let cwd = tour?.directory ?? await mkdtemp(join(tmpdir(), "laneway-acp-"))
     let env = provider == "codex"
         ? {
             CODEX_PATH: executable,
-            CODEX_CONFIG: JSON.stringify({ sandbox_mode: "read-only", web_search: "disabled", features: { shell_tool: false }, mcp_servers: {} }),
+            CODEX_CONFIG: JSON.stringify({
+                sandbox_mode: sessionMode(provider, !!tour),
+                web_search: "disabled",
+                features: { shell_tool: !!tour },
+                mcp_servers: {},
+            }),
         }
         : { CLAUDE_CODE_EXECUTABLE: executable }
+    let environment: NodeJS.ProcessEnv = { ...process.env, ...env, ELECTRON_RUN_AS_NODE: "1" }
+    if (tour) {
+        // A test instance of Laneway must load the snapshot's renderer and its own test data.
+        delete environment.ELECTRON_RENDERER_URL
+        delete environment.LANEWAY_ENGINE_PATH
+        environment.LANEWAY_WORKSPACE_PATH = join(cwd, "workspace.json")
+        environment.LANEWAY_SETTINGS_PATH = join(cwd, "settings.json")
+    }
     let child = spawn(process.execPath, [adapter], {
         cwd,
         windowsHide: true,
         stdio: ["pipe", "pipe", "ignore"],
-        env: { ...process.env, ...env, ELECTRON_RUN_AS_NODE: "1" },
+        env: environment,
     })
     let closed = new Promise<void>(resolve => child.once("close", () => resolve()))
-    let client = new ClientApp().onRequest("session/request_permission", () => ({ outcome: { outcome: "cancelled" } }))
+    let denied = false
+    let client = new ClientApp().onRequest("session/request_permission", async ({ params: { options, toolCall } }) => {
+        let once = options.find(option => option.kind == "allow_once")
+        if (tour && once && await tour.approve(toolCall.title ?? toolCall.name ?? "Tool request", toolCall.rawInput))
+            return { outcome: { outcome: "selected", optionId: once.optionId } }
+        denied = true
+        let reject = options.find(option => option.kind == "reject_once")
+        if (tour && reject)
+            return { outcome: { outcome: "selected", optionId: reject.optionId } }
+        return { outcome: { outcome: "cancelled" } }
+    })
     // Node and the DOM declare different overloads for the same web stream's getReader.
     let output = Readable.toWeb(child.stdout) as unknown as ReadableStream<Uint8Array>
     let connection = client.connect(ndJsonStream(Writable.toWeb(child.stdin), output))
     child.once("error", error => connection.close(error))
-    let timeout = setTimeout(() => connection.close(new Error("ACP timed out")), 120_000)
+    let timeout = setTimeout(() => connection.close(new Error("ACP timed out")), tour ? 1_200_000 : 120_000)
     let stopping: Promise<void> | undefined
     function stop() {
         if (stopping)
@@ -81,7 +110,9 @@ async function withAgent<T>(provider: AISettings["provider"], run: (agent: Clien
         let kill = setTimeout(() => child.kill(), 3000)
         stopping = closed.then(() => {
             clearTimeout(kill)
-            return rm(cwd, { recursive: true, force: true, maxRetries: 3 })
+            // The caller reads the finished tour before removing its workspace.
+            if (!tour)
+                return rm(cwd, { recursive: true, force: true, maxRetries: 3 })
         }).catch(() => {}).finally(() => agents.delete(stop))
         return stopping
     }
@@ -91,15 +122,28 @@ async function withAgent<T>(provider: AISettings["provider"], run: (agent: Clien
         await agent.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: "Laneway", version: "1" } })
         return await run(agent, cwd)
     } catch {
+        if (tour && denied)
+            throw new Error("The agent couldn't generate the tour after a permission request was denied.")
+        if (tour)
+            throw new Error(`${providerNames[provider]} couldn't generate the tour. Check the agent's tool permissions and model settings.`)
         throw new Error(`Could not complete the ${providerNames[provider]} ACP request. Check your installation, sign-in and model settings.`)
     } finally {
-        void stop()
+        if (tour)
+            await stop()
+        else
+            void stop()
     }
 }
 
-function sessionRequest(cwd: string, { provider, model, effort }: AISettings): NewSessionRequest {
+function sessionMode(provider: AISettings["provider"], tour: boolean) {
+    if (provider == "claude")
+        return "default"
+    return tour ? "workspace-write" : "read-only"
+}
+
+function sessionRequest(cwd: string, { provider, model, effort }: AISettings, tour = false): NewSessionRequest {
     let codex = provider == "codex"
-    let configOptions = [{ configId: "mode", value: codex ? "read-only" : "default" }]
+    let configOptions = [{ configId: "mode", value: sessionMode(provider, tour) }]
     if (model)
         configOptions.push({ configId: "model", value: model })
     if (effort)
@@ -109,7 +153,15 @@ function sessionRequest(cwd: string, { provider, model, effort }: AISettings): N
         mcpServers: [],
         configOptions,
         _meta: codex ? undefined : {
-            claudeCode: { options: { tools: [], strictMcpConfig: true, persistSession: false, settingSources: [], allowDangerouslySkipPermissions: false } },
+            claudeCode: {
+                options: {
+                    tools: tour ? ["Read", "Glob", "Grep", "Bash", "Write", "Edit"] : [],
+                    strictMcpConfig: true,
+                    persistSession: false,
+                    settingSources: [],
+                    allowDangerouslySkipPermissions: false,
+                },
+            },
         },
     }
 }
@@ -142,13 +194,19 @@ export async function askProvider(settings: AISettings, prompt: string) {
     return withAgent(settings.provider, (agent, cwd) => promptAgent(agent, cwd, settings, prompt))
 }
 
-export async function promptAgent(agent: ClientContext, cwd: string, settings: AISettings, prompt: string) {
-    return agent.buildSession(sessionRequest(cwd, settings)).withSession(async session => {
+/** The tour agent gets tools in a disposable workspace. Commit generation stays read-only. */
+export async function runTourAgent(settings: AISettings, directory: string, prompt: string, approve: ApproveTour) {
+    return withAgent(settings.provider, (agent, cwd) => promptAgent(agent, cwd, settings, prompt, true), { directory, approve })
+}
+
+export async function promptAgent(agent: ClientContext, cwd: string, settings: AISettings, prompt: string, tour = false) {
+    let request = sessionRequest(cwd, settings, tour)
+    return agent.buildSession(request).withSession(async session => {
         let options = session.newSessionResponse.configOptions ?? []
         if (
             settings.model && settings.model != select(options, "model")?.current
             || settings.effort && settings.effort != select(options, "thought_level")?.current
-            || settings.provider == "codex" && select(options, "mode")?.current != "read-only"
+            || settings.provider == "codex" && select(options, "mode")?.current != sessionMode(settings.provider, tour)
         ) {
             throw new Error("The agent did not accept the requested settings.")
         }

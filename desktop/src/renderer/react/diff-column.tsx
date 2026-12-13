@@ -35,6 +35,7 @@ interface DiffColumnProps {
     /** Whether its source column is maximized, which it shares the row's view with. */
     maximized: boolean
     onMaximize(): void
+    tourButton?: ReactNode
     /** Closing returns focus to the source column. */
     onClose(): void
 }
@@ -47,7 +48,9 @@ interface DiffColumnProps {
  */
 export let minimumDiffColumnWidth = 380
 
-export function DiffColumn({ view, sourceName, stacked, inspected, eligible, listView, inspection, root, maximized, onMaximize, onClose }: DiffColumnProps) {
+export function DiffColumn(
+    { view, sourceName, stacked, inspected, eligible, listView, inspection, root, maximized, onMaximize, tourButton, onClose }: DiffColumnProps,
+) {
     let scroller = useRef<HTMLDivElement>(null)
     let files = inspected?.files[view.group]
     // Its source column's filter narrows it as it does the source's own list.
@@ -117,6 +120,7 @@ export function DiffColumn({ view, sourceName, stacked, inspected, eligible, lis
                         {stacked && <small className="column-path auxiliary-source">From {sourceName}</small>}
                     </div>
                 </Hint>
+                {tourButton}
                 <IconButton label="Find in diffs (Ctrl+F)" onPress={() => navigation.open("find")}>
                     <SearchIcon />
                 </IconButton>

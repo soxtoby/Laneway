@@ -2597,6 +2597,14 @@
     width: 500px;
 }
 
+.publish-tour {
+    overflow-wrap: anywhere;
+
+    p {
+        margin: 0;
+    }
+}
+
 .react-aria-Modal.settings-modal {
     max-width: 90vw;
 }
@@ -2920,7 +2928,7 @@
     }
 }
 
-/* Both panels size the same grid cell so the centred dialog stays put when switching tabs. */
+/* All panels size the same grid cell so the centred dialog stays put when switching tabs. */
 .settings-dialog .react-aria-TabPanels {
     display: grid;
     min-width: 0;

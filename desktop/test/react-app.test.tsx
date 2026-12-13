@@ -227,6 +227,36 @@ describe("React repository entry", () => {
         expect(saved).toHaveLength(3)
     })
 
+    test("Tours has independent provider settings and only shows an address for a custom server", async () => {
+        let saved: unknown[] = []
+        let app = await startApp(fakeLaneway({
+            readAIOptions: async () => ({ models: [{ value: "sonnet", name: "Sonnet" }], efforts: [{ value: "low", name: "Low" }] }),
+            setTourSettings: async tours => {
+                saved.push(tours)
+                return { ...appState().settings, tours }
+            },
+        }))
+        await app.act(() => app.controller.settingsController.openTours())
+        let panel = document.querySelector("[role=tabpanel]:not([data-inert])")!
+        let choose = async (from: string, to: string) => {
+            await app.act(() => press(button(panel, from)))
+            let option = [...document.querySelectorAll<HTMLElement>("[role=option]")].find(element => element.textContent == to)!
+            await app.act(() => press(option))
+        }
+        expect(panel.textContent).toContain("Tours will be hosted securely by laneway.dev. Only people with access to the GitHub repository can view them.")
+        expect(panel.textContent).not.toContain("tour.laneway.dev")
+        await choose("Off", "Claude Code")
+        await choose("Provider default", "Sonnet")
+        await choose("Provider default", "Low")
+        await choose("laneway.dev", "Custom server")
+        expect(panel.textContent).not.toContain("hosted securely")
+        let address = panel.querySelector<HTMLInputElement>('input[placeholder="https://tours.example.com"]')!
+        await app.act(() => type(address, "https://tours.example.com/"))
+        await app.act(() => press(button(panel, "Save tour settings")))
+        expect(saved).toEqual([{ ai: { provider: "claude", model: "sonnet", effort: "low" }, server: "https://tours.example.com" }])
+        expect(app.controller.settingsController.snapshot().settings.ai).toBeUndefined()
+    })
+
     test("a cancelled clone keeps its dialog and values", async () => {
         let progress: ((progress: EntryProgress) => void) | undefined
         let finishClone: (result: EntryResult) => void = () => undefined

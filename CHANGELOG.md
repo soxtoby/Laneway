@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Open or generate tour** in a diff column opens a guided review with screenshots, focused diffs and a code map. Laneway reopens the saved tour for the same diff, even after a restart. Use **Regenerate tour** to replace it or **Publish tour** to share it with people who can read the repository on GitHub. Choose your model and hosting in **Settings → Tours**.
 - Choose Codex or Claude Code in **Settings → AI** to generate a commit message when you leave both fields blank. Pick a model and thinking level from your provider and optionally add a custom prompt. For large changes, Laneway sends a file summary and prioritizes handwritten changes over generated files and lockfiles.
 - From a commit’s menu, **Drop commit** removes it and replays later commits, **Revert commit** adds a new commit that undoes its changes, and **Merge with previous commit** combines both changes and messages. All three support Undo.
 - Find text across a diff column with Ctrl+F, starting in the current file and wrapping through the column. Enter or F3 finds the next match; Shift reverses direction. Ctrl+G goes to a line in the current file, using new-line numbers in unified view and the focused side in split view (new when ambiguous).

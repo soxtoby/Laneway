@@ -4,6 +4,8 @@
     "type": "module",
     "exports": {
         "./format": "./src/format.ts",
+        "./remote": "./src/remote.ts",
+        "./publish": "./src/publish.ts",
         "./check": "./src/check.ts",
         "./local-commits": "./src/local-commits.ts",
         "./resolve": "./src/resolve.ts",

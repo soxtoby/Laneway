@@ -1,6 +1,10 @@
-import type { TourOpenResult } from "@laneway/shared"
-import { BrowserWindow, dialog, ipcMain } from "electron"
-import { dirname } from "node:path"
+import { GenerateTourSchema, providerNames, tourHost, type TourOpenResult, TourSettingsSchema } from "@laneway/shared"
+import { app, BrowserWindow, dialog, ipcMain } from "electron"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
+import { generateTour, resolveTourRange } from "../generate-tour"
+import type { OpenRepositories } from "../repositories"
+import { TourCache } from "../tour-cache"
 import type { OpenedTours } from "../tours"
 import type { WorkspaceManager } from "../workspace-manager"
 
@@ -8,7 +12,54 @@ import type { WorkspaceManager } from "../workspace-manager"
  * Opening a tour: the reader chooses its `tour.json`, starting where they last chose one, and the renderer reads that
  * tour's screenshots, and checks it against its commits in a repository, by its ID.
  */
-export function registerTourHandlers(tours: OpenedTours, workspace: Pick<WorkspaceManager, "tourOpenDefaultPath" | "rememberTourFolder">) {
+export function registerTourHandlers(
+    tours: OpenedTours,
+    workspace: Pick<WorkspaceManager, "tourOpenDefaultPath" | "rememberTourFolder">,
+    repositories: OpenRepositories,
+) {
+    let cache = new TourCache(join(app.getPath("userData"), "tours"))
+    ipcMain.handle("settings:tours", (_event, value: unknown) => repositories.setTourSettings(TourSettingsSchema.parse(value)))
+
+    ipcMain.handle("tour:generate", async (event, repositoryId: string, value: unknown): Promise<TourOpenResult> => {
+        let request = GenerateTourSchema.parse(value)
+        let repository = repositories.worktreeRepository(repositoryId)
+        let range = "regenerate" in request
+            ? tours.rangeOf(request.regenerate, repository.descriptor.commonDirectory)
+            : await resolveTourRange(repository, request)
+        let owner = BrowserWindow.fromWebContents(event.sender)
+        let root = app.isPackaged ? process.resourcesPath : fileURLToPath(new URL("../../../", import.meta.url))
+        let result = await cache.open(range, "regenerate" in request, async () => {
+            let ai = (await repositories.applicationSettings()).tours?.ai
+            if (!ai || !request.provider)
+                return
+            if (ai.provider != request.provider)
+                throw new Error("Check the provider in Settings → Tours.")
+            return generateTour(repository, range, ai, join(root, "skills/laneway-tour"), async (title, input) => {
+                if (!owner || owner.isDestroyed())
+                    return false
+                let { response } = await dialog.showMessageBox(owner, {
+                    type: "question",
+                    title: "Generate tour",
+                    message: `${providerNames[ai.provider]} needs permission to generate the tour`,
+                    detail: [title, JSON.stringify(input, null, 2)].filter(Boolean).join("\n"),
+                    buttons: ["Deny", "Allow once"],
+                    cancelId: 0,
+                    defaultId: 0,
+                })
+                return response == 1
+            })
+        })
+        return result ? tours.show(result.tour, result.images, range) : { ok: false, needsProvider: true }
+    })
+
+    ipcMain.handle("tour:publish", async (_event, tourId: unknown, expectedServer: unknown) => {
+        let settings = await repositories.applicationSettings()
+        let server = settings.tours?.server
+        if (settings.error || server !== expectedServer)
+            throw new Error("Check the server in Settings → Tours before publishing.")
+        return tours.publish(tourId, server ?? tourHost)
+    })
+
     ipcMain.handle("tour:open", async (event): Promise<TourOpenResult> => {
         let selection = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender)!, {
             title: "Open tour",

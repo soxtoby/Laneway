@@ -34,6 +34,7 @@ export interface TourHost {
 /** How a tour stands against its commits `where` its host read them, such as "on GitHub" or "in this repository". */
 export type TourStanding =
     | { state: "checked" }
+    | { state: "snapshot" }
     | { state: "unchecked"; where: string }
     | { state: "mismatch"; where: string; problems: string[] }
 

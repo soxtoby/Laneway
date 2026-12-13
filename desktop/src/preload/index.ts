@@ -1,5 +1,6 @@
 import type { Appearance, AuthorIdentitySettings, BranchHistoryRequest, EntryProgress, RepositoryGraphSettings, Workspace } from "@laneway/shared"
 import type { ChangesRequest, FileDiffRequest, FileImageRequest, FileListView, FileVersionRequest } from "@laneway/shared"
+import type { GenerateTour, TourSettings } from "@laneway/shared"
 import type { FileHistoryRequest } from "@laneway/shared"
 import type { WorktreeRequest } from "@laneway/shared"
 import type { AISettings, CommitDraft, LocalRequest } from "@laneway/shared"
@@ -56,6 +57,9 @@ contextBridge.exposeInMainWorld("laneway", {
     readRemoteImage: (url: string) => ipcRenderer.invoke("markdown:image", url),
     openLink: (url: string) => ipcRenderer.invoke("markdown:open-link", url),
     openTour: () => ipcRenderer.invoke("tour:open"),
+    generateTour: (repositoryId: string, request: GenerateTour) => ipcRenderer.invoke("tour:generate", repositoryId, request),
+    publishTour: (tourId: string, server?: string) => ipcRenderer.invoke("tour:publish", tourId, server),
+    setTourSettings: (settings: TourSettings) => ipcRenderer.invoke("settings:tours", settings),
     readTourImage: (tourId: string, image: string) => ipcRenderer.invoke("tour:image", tourId, image),
     checkTour: (tourId: string, repositoryId: string) => ipcRenderer.invoke("tour:check", tourId, repositoryId),
     closeTour: (tourId: string) => ipcRenderer.invoke("tour:close", tourId),

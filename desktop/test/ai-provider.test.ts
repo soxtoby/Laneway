@@ -52,6 +52,34 @@ test("Codex receives a read-only ACP session and only the answer chunks form the
     })
 })
 
+test("only tour generation accepts a writable Codex session", async () => {
+    let modes: unknown[] = []
+    let prompts = 0
+    let adapter = new AgentApp()
+        .onRequest("session/new", ({ params }) => {
+            modes.push(params.configOptions?.find(option => option.configId == "mode")?.value)
+            return { sessionId: "session-" + modes.length, configOptions: [select("mode", "mode", "workspace-write")] }
+        })
+        .onRequest("session/prompt", async ({ client, params }) => {
+            prompts++
+            await client.notify("session/update", {
+                sessionId: params.sessionId,
+                update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Captured" } },
+            })
+            return { stopReason: "end_turn" }
+        })
+    await new ClientApp().connectWith(adapter, async agent => {
+        await promptAgent(agent, "/disposable", { provider: "codex" }, "write tour", true)
+        expect(modes).toEqual(["workspace-write"])
+        expect(prompts).toBe(1)
+    })
+    await new ClientApp().connectWith(adapter, async agent => {
+        await expect(promptAgent(agent, "/empty", { provider: "codex" }, "write commit")).rejects.toThrow("did not accept")
+        expect(modes).toEqual(["workspace-write", "read-only"])
+        expect(prompts).toBe(1)
+    })
+})
+
 test("an agent that ignores the selected thinking level never receives the diff", async () => {
     let prompted = false
     let adapter = new AgentApp()

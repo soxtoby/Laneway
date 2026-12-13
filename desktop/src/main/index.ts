@@ -115,6 +115,7 @@ function registerHandlers() {
             return { root: mainWorktree, git: git.path }
         }),
         workspace,
+        repositories,
     )
     ipcMain.handle("app:state", async () => ({
         workspace: await workspace.refreshAvailability(),

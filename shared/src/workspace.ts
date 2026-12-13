@@ -2,6 +2,7 @@ import type { AISettings } from "./ai"
 import { type ComparisonRef, type DiffLayout } from "./changes"
 import type { RepositoryIdentity } from "./repository-icon"
 import type { RepositoryScript, RepositoryScripts } from "./repository-script"
+import type { TourSettings } from "./tours"
 
 export type ObjectFormat = "sha1" | "sha256"
 
@@ -150,6 +151,7 @@ export type Appearance = "light" | "dark"
 
 export interface SettingsState {
     ai?: AISettings
+    tours?: TourSettings
     path: string
     override?: string
     git?: GitInstallationInfo

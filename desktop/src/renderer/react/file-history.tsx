@@ -246,12 +246,15 @@ function Blame({ history, inspection }: { history: FileHistoryView; inspection: 
 }
 
 /** A history entry's whole commit: its files against the parent the history followed, and files related to the history's. */
-export function CommitDiffColumn({ commit, inspection, view, root, stacked, onClose }: AuxiliaryProps & { commit: CommitDiffView }) {
+export function CommitDiffColumn(
+    { commit, inspection, view, root, stacked, onClose, tourButton }: AuxiliaryProps & { commit: CommitDiffView; tourButton?: ReactNode },
+) {
     let { entry, related } = commit
     let objectId = entry.objectId
     return (
         <AuxiliaryFrame
             column={commit}
+            tourButton={tourButton}
             className="commit-diff"
             label={`Commit diff · ${entry.subject}`}
             title={entry.subject}
@@ -320,7 +323,8 @@ export function CommitDiffColumn({ commit, inspection, view, root, stacked, onCl
 }
 
 /** An auxiliary column's card: a header like its Workspace Column's, then its contents scrolling beneath. */
-function AuxiliaryFrame({ column, className, label, title, from, close, onClose, inspection, stacked, children }: {
+function AuxiliaryFrame({ column, className, label, title, from, close, onClose, inspection, stacked, children, tourButton }: {
+    tourButton?: ReactNode
     column: FileHistoryView | CommitDiffView
     className: string
     label: string
@@ -352,6 +356,7 @@ function AuxiliaryFrame({ column, className, label, title, from, close, onClose,
                             {stacked && <small className="column-path auxiliary-source">{from}</small>}
                         </div>
                     </Hint>
+                    {tourButton}
                     <IconButton
                         label={close.label}
                         onPress={() => {

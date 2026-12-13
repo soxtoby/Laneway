@@ -49,6 +49,116 @@ let tourColumn = () => document.querySelector<HTMLElement>(".tour-column")
 let statuses = () => [...tourColumn()!.querySelectorAll(".tour-stack-status")].map(status => status.textContent)
 
 describe("Tour Column", () => {
+    test("a diff opens its generated tour immediately and publishes only after confirmation and sign-in", async () => {
+        let scenario = inspectionScenario()
+        let requests: unknown[] = []
+        let published: unknown[] = []
+        let server = "https://tours.example.com"
+        let app = await startReactApp({
+            ...scenario.api,
+            getState: async () => {
+                let state = await scenario.api.getState()
+                return { ...state, settings: { ...state.settings, tours: { ai: { provider: "claude" }, server } } }
+            },
+            generateTour: async (repositoryId, input) => {
+                requests.push({ repositoryId, input })
+                if (requests.length == 1)
+                    return { ok: false, cancelled: true }
+                return { ok: true, tourId: "generated", tour: sampleTour() }
+            },
+            checkTour: async () => ({ ok: true, check: { state: "unchecked", missing: ["a"] } }),
+            publishTour: async (id, host) => {
+                published.push([id, host])
+                if (published.length == 1)
+                    return { state: "sign-in", page: "https://github.com/login/device", code: "TEST-CODE" }
+                return { state: "published", url: server + "/t/example", standing: "checked" }
+            },
+        })
+        await app.act(() => press(button(document.querySelector(".commit-trail")!, "Inspect changes")))
+        let row = document.querySelector(".commit-files .file-row")!
+        await app.act(() => press(button(row, `Open ${row.getAttribute("aria-label")} in diff column`)))
+        await app.act(() => press(button(document.querySelector(".diff-column")!, "Open or generate tour")))
+        expect(tourColumn() == null).toBe(true)
+        await app.act(() => press(button(document.querySelector(".diff-column")!, "Open or generate tour")))
+        expect(requests).toHaveLength(2)
+        expect(requests[1]).toMatchObject({
+            repositoryId: scenario.graph.repositoryId,
+            input: { provider: "claude", view: "combined", source: { kind: "commit" } },
+        })
+        expect(tourColumn()?.textContent).toContain(sampleTour().title)
+        expect(tourColumn()?.querySelector(".tour-standing")).toBeNull()
+        expect(tourColumn()?.querySelector(".tour-main")?.textContent).toContain("Local snapshot")
+        await app.act(() => press(button(tourColumn()!, "Next →")))
+        expect(tourColumn()?.textContent).not.toContain("Local snapshot")
+        await app.act(() => press(button(tourColumn()!, "Publish tour")))
+        let dialog = document.querySelector(".publish-tour")!
+        expect(dialog.textContent).toContain(server)
+        expect(published).toHaveLength(0)
+        await app.act(() => press(button(dialog, "Publish")))
+        expect(dialog.textContent).toContain("TEST-CODE")
+        await app.act(() => press(button(dialog, "Continue publishing")))
+        expect(published).toEqual([["generated", server], ["generated", server]])
+        expect(dialog.textContent).toContain(server + "/t/example")
+    })
+
+    test("reopening keeps the reader's place and regeneration replaces only the original column on success", async () => {
+        let scenario = tourScenario()
+        let requests: unknown[] = []
+        let finish: (() => void) | undefined
+        let app = await startReactApp({
+            ...scenario.api,
+            getState: async () => {
+                let state = await scenario.api.getState()
+                return { ...state, settings: { ...state.settings, tours: { ai: { provider: "codex" } } } }
+            },
+            generateTour: async (_, request) => {
+                requests.push(request)
+                let count = requests.length
+                if (count == 3)
+                    throw new Error("Couldn't capture the app")
+                if (count == 5)
+                    await new Promise<void>(resolve => finish = resolve)
+                return { ok: true, tourId: "generated-" + count, tour: { ...sampleTour(), title: count < 4 ? "Original" : "New review" } }
+            },
+        })
+        let { tours } = app.controller
+        let snapshot = () => tours.snapshotFor(scenario.graph.repositoryId)
+        let open = () =>
+            app.act(() =>
+                tours.open(scenario.graph.repositoryId, {
+                    afterId: scenario.feature.id,
+                    request: { source: { kind: "commit", objectId: b }, version: "1", includeIgnored: false, view: "combined" },
+                })
+            )
+        let regenerate = () => app.act(() => press(button(tourColumn()!, "Regenerate tour")))
+        await open()
+        let id = snapshot().columns[0]!.id
+        await app.act(() => tours.resize(id, 810))
+        await app.act(() => press(button(tourColumn()!, "Next →")))
+        await open()
+        expect(snapshot().columns).toHaveLength(1)
+        expect(snapshot().selectedId).toBe(id)
+        expect(tourColumn()?.querySelector(".tour-main h2")?.textContent).not.toBe("Overview")
+        expect(scenario.closed).toEqual(["generated-2"])
+        await app.act(() => tours.toggleMaximized(id))
+        await regenerate()
+        expect(requests[2]).toEqual({ regenerate: "generated-1", provider: "codex" })
+        expect(tourColumn()!.getAttribute("aria-label")).toBe("Original tour")
+        expect(scenario.closed).toEqual(["generated-2"])
+        await regenerate()
+        expect(tourColumn()!.getAttribute("aria-label")).toBe("New review tour")
+        expect(snapshot()).toMatchObject({ maximizedId: id, columns: [{ id, width: 810, afterId: scenario.feature.id }] })
+        expect(scenario.closed).toEqual(["generated-2", "generated-1"])
+
+        await regenerate()
+        expect(requests[4]).toEqual({ regenerate: "generated-4", provider: "codex" })
+        expect(button(tourColumn()!, "Regenerating tour…").hasAttribute("disabled")).toBe(true)
+        await app.act(() => press(button(tourColumn()!, "Close tour")))
+        await app.act(() => finish!())
+        expect(snapshot().columns).toEqual([])
+        expect(scenario.closed).toEqual(["generated-2", "generated-1", "generated-4", "generated-5"])
+    })
+
     test("says when the tour doesn't match its commits in this repository, once main has checked it", async () => {
         let scenario = tourScenario()
         let checked: string[][] = []
