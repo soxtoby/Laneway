@@ -62,6 +62,7 @@
 
 ### Fixed
 
+- Generating a tour uses local Git LFS files and leaves missing ones as pointers, so a failed download no longer blocks checkout.
 - Generate tours when the repository and the system temporary folder are on different drives.
 - Large file lists respond faster when you hover, move with the arrow keys, or select files.
 - Select and copy text in rendered Markdown diffs in diff columns and File History, as in code diffs. A selection stays within its file, and side by side, on the side you start it on.

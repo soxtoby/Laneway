@@ -90,7 +90,13 @@ async function prepareProject(repository: RepositoryGit, range: TourRange, proje
     let head = await commit(after, "-p", base)
     await git("update-ref", "refs/heads/tour-base", base)
     await git("update-ref", "HEAD", head)
-    await git("-c", "core.symlinks=false", "read-tree", "--reset", "-u", head)
+    // This checkout has no remote. Leave LFS pointers in place, then materialize only objects
+    // already available locally. The source store is visible to this command alone.
+    await repository.command(project, ["-c", "core.symlinks=false", "read-tree", "--reset", "-u", head], undefined, { GIT_LFS_SKIP_SMUDGE: "1" })
+    let lfs = await repository.run(mainWorktree, ["lfs", "env"])
+    let storage = /^LfsStorageDir=(.+)$/m.exec(lfs.stdout.toString())?.[1]
+    if (!lfs.exitCode && storage && await lstat(join(storage, "objects")).catch(() => false))
+        await git("-c", "lfs.storage=" + storage, "lfs", "checkout")
     return { base, head }
 }
 

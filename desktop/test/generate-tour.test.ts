@@ -4,7 +4,7 @@ import { checkTour } from "@laneway/tour/check"
 import type { TourSource } from "@laneway/tour/format"
 import { localCommits } from "@laneway/tour/local-commits"
 import { afterEach, expect, test } from "bun:test"
-import { execFileSync } from "node:child_process"
+import { execFileSync, spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { png, removeDirectories, temporaryDirectory } from "../../tour/test/fixtures"
@@ -107,6 +107,35 @@ test("a tour can copy a repository on the checkout drive to the system temp driv
     expect(await opened.image(result.tourId, "screens/home.png")).toEqual({ ok: true, bytes: png(600, 300), mimeType: "image/png" })
     opened.close(result.tourId)
     expect((await opened.image(result.tourId, "screens/home.png")).ok).toBe(false)
+}, 30000)
+
+let hasLfs = spawnSync("git", ["lfs", "version"], { windowsHide: true }).status == 0
+
+test.skipIf(!hasLfs)("the isolated checkout uses local LFS files and leaves missing ones as pointers", async () => {
+    let { root, repo, git, write, request } = await fixture()
+    git("config", "filter.lfs.process", "git-lfs filter-process")
+    git("config", "lfs.storage", join(root, ".git", "local LFS"))
+    write("*.dll filter=lfs diff=lfs merge=lfs -text", ".gitattributes")
+    let missing = `version https://git-lfs.github.com/spec/v1\noid sha256:${"a".repeat(64)}\nsize 123`
+    write(missing, "missing.dll")
+    let binary = Buffer.from([0, 1, 2, 255])
+    writeFileSync(join(root, "available.dll"), binary)
+    git("add", ".")
+    git("commit", "-qm", "Track dependencies with LFS")
+    expect(git("show", "HEAD:available.dll")).toContain("oid sha256:")
+    write("changed")
+    let input = await request({ kind: "working", worktreePath: root })
+    let range = await resolveTourRange(repo, input)
+    await generateTour(repo, range, { provider: "claude" }, skill, deny, async (_, cwd) => {
+        let project = join(cwd, "project")
+        expect(readFileSync(join(project, "available.dll"))).toEqual(binary)
+        expect(readFileSync(join(project, "missing.dll"), "utf8").trim()).toBe(missing)
+        let config = execFileSync("git", ["config", "--local", "--list"], { cwd: project, encoding: "utf8", windowsHide: true })
+        expect(config).not.toContain("lfs.storage=")
+        expect(config).not.toContain("remote.origin.url=")
+        build(cwd, range.label, ["file.txt"])
+        return "Ready."
+    })
 }, 30000)
 
 test("the same diff shares one generation and reopens with its screenshots after restart", async () => {
