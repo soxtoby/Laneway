@@ -14,9 +14,9 @@ describe("parseSource", () => {
     })
 
     test("on a version it doesn't know, refuses it whole", () => {
-        expect(parseSource({ ...recipeSource(), version: 2, stack: "anything" })).toEqual({
+        expect(parseSource({ ...recipeSource(), version: 3, stack: "anything" })).toEqual({
             ok: false,
-            problems: ["This tour source is version 2; this reads version 1."],
+            problems: ["This tour is version 3; this reads version 2."],
         })
     })
 
@@ -40,11 +40,31 @@ describe("parseSource", () => {
 
 describe("parseTour", () => {
     test("on a version it doesn't know, refuses it", () => {
-        expect(parseTour({ format: "laneway-tour", version: 2 })).toEqual({ ok: false, problems: ["This tour is version 2; this reads version 1."] })
+        expect(parseTour({ format: "laneway-tour", version: 3 })).toEqual({
+            ok: false,
+            problems: ["This tour is version 3. This reader supports versions 1 and 2."],
+        })
     })
 
-    test("on a tour source, says it isn't a tour", () => {
-        expect(parseTour(recipeSource())).toEqual({ ok: false, problems: [`This isn't a Laneway tour: its format should be "laneway-tour".`] })
+    test("on an unbuilt tour, tells the author how to build it", () => {
+        expect(parseTour(recipeSource())).toMatchObject({ ok: false, problems: [expect.stringContaining("laneway-tour build tour.json")] })
+        expect(parseTour({ ...recipeSource(), resolved: {} })).toMatchObject({ ok: false, problems: [expect.stringContaining("laneway-tour build tour.json")] })
+    })
+
+    test("on a missing version, gives the same error when building and opening", () => {
+        let input = { format: "laneway-tour" }
+        for (let result of [parseSource(input), parseTour(input)])
+            expect(result).toEqual({ ok: false, problems: ["This tour has no version."] })
+    })
+
+    test("on invalid generated data, keeps the field name for the builder", () => {
+        let result = parseTour({ ...recipeSource(), resolved: {} }, "build")
+
+        expect(!result.ok && result.problems.some(problem => problem.startsWith("resolved.files:"))).toBe(true)
+    })
+
+    test("on unrelated version 2 JSON, reports the wrong format", () => {
+        expect(parseTour({ version: 2 })).toMatchObject({ ok: false, problems: [expect.stringContaining("isn't a Laneway tour")] })
     })
 })
 

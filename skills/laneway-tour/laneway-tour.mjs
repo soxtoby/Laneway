@@ -108,7 +108,8 @@ __export(exports_regexes, {
 });
 
 // tour/src/cli.ts
-import { copyFileSync, existsSync as existsSync2, mkdirSync as mkdirSync2, readdirSync, readFileSync as readFileSync3, rmSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { chmodSync as chmodSync2, constants, copyFileSync, existsSync as existsSync2, lstatSync, mkdirSync as mkdirSync2, readdirSync, readFileSync as readFileSync3, realpathSync, renameSync, rmSync, statSync, writeFileSync as writeFileSync2 } from "node:fs";
 import { basename, dirname as dirname2, extname, join as join2, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
@@ -6368,10 +6369,8 @@ function superRefine(fn, params) {
   return _superRefine(fn, params);
 }
 // tour/src/format.ts
-var sourceFormat = "laneway-tour-source";
 var tourFormat = "laneway-tour";
-var sourceVersion = 1;
-var tourVersion = 1;
+var tourVersion = 2;
 var id = string2().regex(/^[A-Za-z0-9][\w.-]*$/, "Use letters, digits, '_', '-' and '.', starting with a letter or digit");
 var text = string2().trim().min(1);
 var ref = string2().min(1).regex(/^[^-\s][^\s]*$/, "A Git ref or commit, without spaces, not starting with '-'");
@@ -6477,9 +6476,9 @@ var seam = strictObject({
   right: text.meta({ description: "What lies below it, such as the server" })
 });
 var edge = strictObject({ from: id, to: id, label: text, http: boolean2().optional() });
-var TourSource = strictObject({
-  format: literal(sourceFormat),
-  version: literal(sourceVersion),
+var legacySource = strictObject({
+  format: literal("laneway-tour-source"),
+  version: literal(1),
   title: text,
   base: ref.meta({ description: "What the stack is built on, such as origin/main" }),
   remote: string2().min(1).optional().meta({
@@ -6495,6 +6494,12 @@ var TourSource = strictObject({
   stops: array(stop).min(1),
   otherFiles: array(otherFile).optional().meta({ description: "Changed files outside the code map, shown under All files" }),
   screens: array(screen).optional()
+});
+var screenshot = string2().regex(/^screens\/[\w.-]+\.(png|jpg)$/).meta({ description: "A PNG or JPEG in screens/ beside tour.json, such as screens/menu.png" });
+var TourSource = legacySource.extend({
+  format: literal(tourFormat),
+  version: literal(tourVersion),
+  screens: array(screen.extend({ image: screenshot })).optional()
 }).meta({
   title: "Laneway tour source",
   description: "Its overview's goal, and its whys, points, ui, summaries, notes, and decisions, are GitHub Flavored Markdown"
@@ -6534,7 +6539,7 @@ var file = strictObject({
 });
 var Tour = strictObject({
   format: literal(tourFormat),
-  version: literal(tourVersion),
+  version: literal(1),
   title: text,
   repository: strictObject({ url: https.optional() }),
   base: commit,
@@ -6558,7 +6563,7 @@ var Tour = strictObject({
   otherFiles: array(otherFile.omit({ focus: true }).extend({ pr: entry.optional(), file: fileKey, view })),
   screens: array(screen.extend({
     hotspots: array(hotspot.extend({ to: id.optional() })).optional(),
-    image: string2().regex(/^screens\/[\w.-]+\.(png|jpg)$/).meta({ description: "Beside the tour" }),
+    image: screenshot,
     width: int().positive(),
     height: int().positive()
   })),
@@ -6567,6 +6572,20 @@ var Tour = strictObject({
     description: "Where each name the tour shows is defined, on lines it can show"
   })
 }).meta({ title: "Laneway tour" });
+var resolution = strictObject({
+  sourceHash: int(),
+  repository: Tour.shape.repository,
+  base: sha,
+  stack: array(strictObject({ head: sha, base: sha, url: https.optional(), stat: Tour.shape.stack.element.shape.stat })),
+  documents: array(Tour.shape.documents.element.pick({ markdown: true, view: true })),
+  nodes: array(view),
+  stops: array(Tour.shape.stops.element.shape.views),
+  otherFiles: array(view),
+  screens: array(Tour.shape.screens.element.pick({ width: true, height: true })),
+  files: Tour.shape.files,
+  symbols: Tour.shape.symbols
+});
+var tourDocument = TourSource.extend({ resolved: resolution });
 function stackKey(entry) {
   return entry.number ?? (typeof entry.head == "string" ? entry.head : entry.head.ref);
 }
@@ -6574,15 +6593,125 @@ function stackLabel(key) {
   return typeof key == "number" ? `#${key}` : key;
 }
 function parseSource(input) {
-  return parse4(input, TourSource, sourceFormat, sourceVersion, "tour source");
+  if (input && typeof input == "object" && "format" in input) {
+    if (input.format == "laneway-tour-source")
+      return parse4(input, legacySource, "laneway-tour-source", 1, "tour source");
+    if (input.format == tourFormat && "version" in input && input.version === 1)
+      return { ok: false, problems: ["This is a version 1 snapshot. Build the editable tour.json or the original tour-source.json instead."] };
+  }
+  if (input && typeof input == "object" && "resolved" in input)
+    input = without(input, "resolved");
+  return parse4(input, TourSource, tourFormat, tourVersion, "tour");
 }
-function parseTour(input) {
-  return parse4(input, Tour, tourFormat, tourVersion, "tour");
+function sourceHash(source) {
+  let json = JSON.stringify(source);
+  let hash = 2166136261;
+  for (let index = 0;index < json.length; index++)
+    hash = Math.imul(hash ^ json.charCodeAt(index), 16777619);
+  return hash;
+}
+function parseTour(input, purpose = "read") {
+  let header = input && typeof input == "object" ? input : {};
+  if (header.version == 1)
+    return parse4(input, Tour, tourFormat, 1, "tour");
+  if (header.format == tourFormat && header.version != null && header.version != tourVersion)
+    return { ok: false, problems: [`This tour is version ${String(header.version)}. This reader supports versions 1 and ${tourVersion}.`] };
+  let parsed = parse4(input, tourDocument, tourFormat, tourVersion, "tour");
+  if (!parsed.ok) {
+    if (purpose == "read" && header.format == tourFormat && parseSource(input).ok)
+      return { ok: false, problems: ["This tour needs to be built. Run laneway-tour build tour.json."] };
+    return parsed;
+  }
+  let { resolved, ...source } = parsed.value;
+  if (sourceHash(source) != resolved.sourceHash || !matchesSource(source, resolved))
+    return { ok: false, problems: ["This tour has changed since it was built. Run laneway-tour build tour.json again."] };
+  return { ok: true, value: snapshot(source, resolved) };
+}
+function matchesSource(source, resolved) {
+  let arrays = ["stack", "documents", "nodes", "stops", "otherFiles", "screens"];
+  if (arrays.some((key) => (source[key]?.length ?? 0) != resolved[key].length))
+    return false;
+  let matches = (item, view) => {
+    let file = resolved.files[view.file];
+    return view.file == `${item.pr ?? "unchanged"}:${item.path}` && file?.path == item.path && file.pr === (item.pr ?? undefined);
+  };
+  let nodes = new Map(source.nodes.map((node) => [node.id, node]));
+  return source.nodes.every((node, i) => matches(node, resolved.nodes[i])) && resolved.documents.every(({ view }, i) => matches(source.documents[i], view)) && resolved.otherFiles.every((view, i) => matches(source.otherFiles[i], view)) && resolved.stops.every((views, i) => {
+    let stop = source.stops[i];
+    return Object.keys(views).length == Object.keys(stop.focus ?? {}).length && Object.entries(views).every(([id, view]) => {
+      let node = nodes.get(id);
+      return node && stop.nodes.includes(id) && stop.focus?.[id] && matches(node, view);
+    });
+  });
+}
+function snapshot(source, resolved) {
+  let nodeById = new Map(source.nodes.map((node) => [node.id, node]));
+  let laneOrder = new Map(source.lanes.map((lane, index) => [lane.id, index]));
+  let byFlow = (a, b) => {
+    let one = nodeById.get(a);
+    let other = nodeById.get(b);
+    return !one || !other ? 0 : (laneOrder.get(one.lane) ?? 0) - (laneOrder.get(other.lane) ?? 0) || one.row - other.row;
+  };
+  return {
+    format: tourFormat,
+    version: 1,
+    title: source.title,
+    repository: resolved.repository,
+    base: { ref: source.base, sha: resolved.base },
+    stack: source.stack.map(({ head, ...entry }, index) => {
+      let result = resolved.stack[index];
+      return {
+        ...entry,
+        ...result,
+        head: { ref: head, sha: result.head },
+        base: { ref: source.stack[index - 1]?.head ?? source.base, sha: result.base }
+      };
+    }),
+    overview: source.overview,
+    documents: (source.documents ?? []).map(({ title, label }, index) => {
+      let result = resolved.documents[index];
+      let file = result.view.file;
+      return { title, label, ...result, file, url: resolved.files[file]?.url };
+    }),
+    lanes: source.lanes,
+    seam: source.seam,
+    edges: source.edges ?? [],
+    nodes: source.nodes.map((node, index) => {
+      let view = resolved.nodes[index];
+      return { ...defined(without(node, "focus")), file: view.file, view };
+    }),
+    stops: source.stops.map((stop, index) => ({
+      ...defined(without(stop, "focus")),
+      nodes: [...stop.nodes].sort(byFlow),
+      views: resolved.stops[index]
+    })),
+    otherFiles: (source.otherFiles ?? []).map((other, index) => {
+      let view = resolved.otherFiles[index];
+      return { ...defined(without(other, "focus")), file: view.file, view };
+    }),
+    screens: (source.screens ?? []).map(({ hotspots, ...screen }, index) => ({
+      ...screen,
+      ...resolved.screens[index],
+      hotspots: hotspots?.map(defined)
+    })),
+    files: resolved.files,
+    symbols: resolved.symbols
+  };
+}
+function without(value, key) {
+  let copy = { ...value };
+  delete copy[key];
+  return copy;
+}
+function defined(value) {
+  return Object.fromEntries(Object.entries(value).filter(([, field]) => field != null));
 }
 function parse4(input, schema, format, version, name) {
   let header = input && typeof input == "object" ? input : {};
   if (header.format != format)
     return { ok: false, problems: [`This isn't a Laneway ${name}: its format should be "${format}".`] };
+  if (header.version == undefined)
+    return { ok: false, problems: [`This ${name} has no version.`] };
   if (header.version != version)
     return { ok: false, problems: [`This ${name} is version ${String(header.version)}; this reads version ${version}.`] };
   let result = schema.safeParse(input);
@@ -6592,7 +6721,7 @@ function issuePath(path) {
   return path.reduce((text, part) => typeof part == "number" ? `${text}[${part}]` : text ? `${text}.${String(part)}` : String(part), "") || "(top)";
 }
 function jsonSchema(kind) {
-  return toJSONSchema(kind == "source" ? TourSource : Tour, { target: "draft-2020-12" });
+  return toJSONSchema(kind == "source" ? TourSource : tourDocument, { target: "draft-2020-12" });
 }
 
 // tour/src/patch.ts
@@ -7093,6 +7222,34 @@ function localCommits(repository, executable = "git") {
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+
+// tour/src/images.ts
+function matchesScreenshot(bytes, screen) {
+  let size = imageSize(bytes);
+  return size != null && screen.image.endsWith(`.${size.type}`) && size.width == screen.width && size.height == screen.height;
+}
+function imageSize(bytes) {
+  let view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let png = [137, 80, 78, 71, 13, 10, 26, 10];
+  if (bytes.length >= 24 && png.every((byte, index) => bytes[index] == byte))
+    return { type: "png", width: view.getUint32(16), height: view.getUint32(20) };
+  if (bytes[0] != 255 || bytes[1] != 216)
+    return;
+  let at = 2;
+  while (at + 9 < bytes.length) {
+    if (bytes[at] != 255) {
+      at++;
+      continue;
+    }
+    let marker = bytes[at + 1];
+    if (marker >= 192 && marker <= 207 && marker != 196 && marker != 200 && marker != 204)
+      return { type: "jpg", width: view.getUint16(at + 7), height: view.getUint16(at + 5) };
+    at += 2 + view.getUint16(at + 2);
+  }
+  return;
+}
+
+// tour/src/publish.ts
 var github = "https://github.com";
 
 class PublishError extends Error {
@@ -7123,7 +7280,7 @@ async function publishTour(folder, to, publishing, options = {}) {
   if (!tour.ok)
     throw new PublishError("This isn't a tour to publish.", tour.problems);
   let instance = to == undefined ? defaultInstance() : origin(to);
-  let screens = Object.fromEntries(tour.value.screens.map((screen) => [screen.image, readFileSync(join(folder, screen.image)).toString("base64")]));
+  let screens = Object.fromEntries(tour.value.screens.map((screen) => [screen.image, readScreenshot(folder, screen)]));
   let body = JSON.stringify({ tour: tour.value, screens });
   let response = await authorized(instance, publishing, options, (token) => fetch(`${instance}/api/tours`, {
     method: "POST",
@@ -7140,6 +7297,19 @@ async function publishTour(folder, to, publishing, options = {}) {
   }
   record2(folder, answer.url, publishing);
   return { url: answer.url, standing: answer.standing?.state ?? "checked" };
+}
+function readScreenshot(folder, screen) {
+  let bytes;
+  try {
+    bytes = readFileSync(join(folder, screen.image));
+  } catch (error) {
+    if (error.code != "ENOENT")
+      throw error;
+    throw new PublishError(`${screen.image} is missing. Restore it or update the tour and rebuild before publishing.`);
+  }
+  if (!matchesScreenshot(bytes, screen))
+    throw new PublishError(`${screen.image} has changed since the tour was built. Rebuild the tour before publishing.`);
+  return bytes.toString("base64");
 }
 async function unpublishTour(address, publishing, options = {}) {
   let id = URL.canParse(address) ? new URL(address).pathname.match(/^\/t\/([\w-]{22})$/)?.[1] : undefined;
@@ -7331,31 +7501,9 @@ function readJson(path) {
 // tour/src/resolve.ts
 import { readFileSync as readFileSync2 } from "node:fs";
 import { isAbsolute, resolve as resolvePath } from "node:path";
-
-// tour/src/images.ts
-function imageSize(bytes) {
-  let view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  let png = [137, 80, 78, 71, 13, 10, 26, 10];
-  if (bytes.length >= 24 && png.every((byte, index) => bytes[index] == byte))
-    return { type: "png", width: view.getUint32(16), height: view.getUint32(20) };
-  if (bytes[0] != 255 || bytes[1] != 216)
-    return;
-  let at = 2;
-  while (at + 9 < bytes.length) {
-    if (bytes[at] != 255) {
-      at++;
-      continue;
-    }
-    let marker = bytes[at + 1];
-    if (marker >= 192 && marker <= 207 && marker != 196 && marker != 200 && marker != 204)
-      return { type: "jpg", width: view.getUint16(at + 7), height: view.getUint16(at + 5) };
-    at += 2 + view.getUint16(at + 2);
-  }
-  return;
-}
-
-// tour/src/resolve.ts
 function resolveTour(source, options) {
+  if (options.web != null && !Tour.shape.repository.shape.url.safeParse(options.web).success)
+    return { screenshots: [], problems: ["--web needs an HTTPS repository URL, such as https://github.com/owner/name."] };
   let git = options.git ?? openGit(options.repository);
   let problems = [];
   let screenshots = [];
@@ -7535,15 +7683,9 @@ function resolveTour(source, options) {
       continue;
     if (file.status != "unchanged" && /^(not changed|unchanged logic)/i.test(node.summary))
       report(where)("the summary leads with what didn't change, but the file has a diff");
-    nodes.push({ ...defined(node), file: file.key, view: view(file, focus, where) });
+    nodes.push(view(file, focus, where));
   }
   let nodeById = new Map(source.nodes.map((node) => [node.id, node]));
-  let laneOrder = new Map(source.lanes.map((lane, index) => [lane.id, index]));
-  let byFlow = (a, b) => {
-    let one = nodeById.get(a);
-    let other = nodeById.get(b);
-    return !one || !other ? 0 : (laneOrder.get(one.lane) ?? 0) - (laneOrder.get(other.lane) ?? 0) || one.row - other.row;
-  };
   let stops = [];
   for (let { focus, ...stop } of source.stops) {
     let where = `stop ${stop.id}`;
@@ -7580,7 +7722,7 @@ function resolveTour(source, options) {
       if (file)
         views[id] = view(file, spec, `${where} / ${id}`);
     }
-    stops.push({ ...defined(stop), nodes: [...stop.nodes].sort(byFlow), views });
+    stops.push(views);
   }
   let otherFiles = [];
   for (let { focus, ...other } of source.otherFiles ?? []) {
@@ -7588,10 +7730,10 @@ function resolveTour(source, options) {
     knownPr(other.pr, where);
     let file = loadFile(other.path, other.pr, where);
     if (file)
-      otherFiles.push({ ...defined(other), file: file.key, view: view(file, focus, where, false) });
+      otherFiles.push(view(file, focus, where, false));
   }
   let documents = [];
-  for (let { path, pr, ...document } of source.documents ?? []) {
+  for (let { path, pr } of source.documents ?? []) {
     let where = `document ${path}`;
     knownPr(pr, where);
     let file = loadFile(path, pr, where);
@@ -7601,7 +7743,7 @@ function resolveTour(source, options) {
       report(where)("a deleted document can't be shown");
       continue;
     }
-    documents.push({ ...document, file: file.key, ...optional2("url", file.record.url), markdown: file.text, view: view(file, ["all"], where, false) });
+    documents.push({ markdown: file.text, view: view(file, ["all"], where, false) });
   }
   for (let edge of source.edges ?? []) {
     if (!nodeIds.has(edge.from) || !nodeIds.has(edge.to))
@@ -7630,16 +7772,21 @@ function resolveTour(source, options) {
       report(where)("its image isn't a PNG or JPEG");
       continue;
     }
+    if (!size.width || !size.height) {
+      report(where)(`${screen.image} has zero width or height`);
+      continue;
+    }
     for (let hotspot of screen.hotspots ?? []) {
       if (hotspot.to && !screenIds.has(hotspot.to))
         report(where)(`unknown target ${hotspot.to}`);
       if (hotspot.x + hotspot.w > size.width || hotspot.y + hotspot.h > size.height)
         report(where)(`the hotspot "${hotspot.label}" runs past the ${size.width}×${size.height} screenshot`);
     }
-    let image = `screens/${screen.id}.${size.type}`;
+    let image = source.version == 1 ? `screens/${screen.id}.${size.type}` : screen.image;
+    if (!image.endsWith(`.${size.type}`))
+      report(where)(`its image must end in .${size.type}`);
     screenshots.push({ from, to: image });
-    let { hotspots, ...shown } = screen;
-    screens.push({ ...shown, ...optional2("hotspots", hotspots?.map((hotspot) => defined(hotspot))), image, width: size.width, height: size.height });
+    screens.push({ width: size.width, height: size.height });
   }
   let symbols = {};
   for (let [key, lines] of visible) {
@@ -7665,24 +7812,24 @@ function resolveTour(source, options) {
   }
   if (problems.length)
     return { screenshots, problems: [...new Set(problems)] };
-  let tour = {
+  let authored = TourSource.parse({
+    ...source,
     format: tourFormat,
     version: tourVersion,
-    title: source.title,
+    screens: source.screens?.map((screen, index) => ({ ...screen, image: screenshots[index].to }))
+  });
+  let resolved = {
+    sourceHash: sourceHash(authored),
     repository: optional2("url", web),
-    base: { ref: source.base, sha: baseSha },
-    stack: source.stack.map(({ number, title, side, note, url, head }) => {
+    base: baseSha,
+    stack: source.stack.map(({ number, url, head }) => {
       let key = stackKey({ number, head });
       let entry = entries.get(key);
       let stats = [...files.values()].flatMap((file) => file?.record.pr == key && file.record.stat ? [file.record.stat] : []);
       return {
-        ...optional2("number", number),
-        title,
-        ...optional2("side", side),
-        ...optional2("note", note),
-        head: entry.head,
-        base: entry.base,
-        ...optional2("url", number == undefined ? undefined : url ?? pullRequestUrl(web, number)),
+        head: entry.head.sha,
+        base: entry.base.sha,
+        ...optional2("url", number == undefined || url ? undefined : pullRequestUrl(web, number)),
         stat: {
           files: entry.changes.size,
           added: stats.reduce((sum, stat) => sum + stat.added, 0),
@@ -7690,23 +7837,17 @@ function resolveTour(source, options) {
         }
       };
     }),
-    overview: source.overview,
     documents,
-    lanes: source.lanes,
-    ...optional2("seam", source.seam),
     nodes,
-    edges: source.edges ?? [],
     stops,
     otherFiles,
     screens,
     files: Object.fromEntries([...files.values()].flatMap((file) => file ? [[file.key, file.record]] : [])),
     symbols
   };
-  let checked = parseTour(tour);
-  return checked.ok ? { tour: checked.value, screenshots, problems } : { screenshots, problems: checked.problems.map((problem) => `resolved tour: ${problem}`) };
-}
-function defined(value) {
-  return Object.fromEntries(Object.entries(value).filter(([, field]) => field != null));
+  let document = { ...authored, resolved };
+  let checked = parseTour(document, "build");
+  return checked.ok ? { tour: checked.value, document, screenshots, problems } : { screenshots, problems: checked.problems.map((problem) => `resolved tour: ${problem}`) };
 }
 function optional2(key, value) {
   return value == undefined ? {} : { [key]: value };
@@ -7717,16 +7858,16 @@ function message(error) {
 
 // tour/src/cli.ts
 var usage = `Usage:
-  laneway-tour build <source.json> [--repo <dir>] [--out <dir>] [--web <url> | --no-web]
-  laneway-tour check <source.json> [--repo <dir>] [--web <url> | --no-web]
+  laneway-tour build <tour.json> [--repo <dir>] [--out <dir>] [--web <url> | --no-web]
+  laneway-tour check <tour.json> [--repo <dir>] [--web <url> | --no-web]
   laneway-tour verify <tour dir> [--repo <dir>]
   laneway-tour sign-in <url> [--github <url>] [--make-default]
   laneway-tour publish <tour dir> [--to <url>] [--github <url>] [--make-default]
   laneway-tour unpublish <tour url>
   laneway-tour schema [source | tour]
 
-build      Writes the tour to <dir>/tour.json, with its screenshots in <dir>/screens.
-           <dir> is <source>.tour beside the source unless --out says otherwise.
+build      Updates the resolved section of tour.json in place. Screenshots stay in screens/.
+           Legacy sources still build into <source>.tour beside the source.
 check      Reports what's wrong with the source, writing nothing.
 verify     Checks a built tour against its commits in the repository.
 sign-in    Signs in to GitHub for a tour-web instance, such as https://tours.example.com, so
@@ -7738,16 +7879,17 @@ publish    Publishes a built tour to your default tour-web instance, or --to, pr
            as sign-in does; elsewhere, as when an agent runs it, it gives GitHub's code and
            ends, and publishes when run again once the code is entered.
 unpublish  Deletes a tour you published, by its address.
-schema     Prints the JSON Schema of a tour source, or of a resolved tour.
+schema     Prints the fields to write in tour.json, or with "tour", the schema including resolved.
 
 --repo          The repository the tour describes; the current directory by default.
+--out           Export a version 1 snapshot and its screenshots to a separate folder.
 --web           The repository's page, such as https://github.com/owner/name, in place of its remote's.
 --no-web        Links to no web pages, and reads no remote.
 --to            The tour-web instance to publish to.
 --github        The GitHub the instance signs in at, if it isn't https://github.com.
 --make-default  Makes the instance your default without asking, when signing in or publishing.
 
-Reads tour sources of version ${sourceVersion} and writes tours of version ${tourVersion}.`;
+Builds version ${tourVersion} tours and reads version 1 tours and sources.`;
 async function main(args) {
   let parsed;
   try {
@@ -7795,9 +7937,13 @@ ${usage}`);
     return 2;
   }
   let sourcePath = resolve(target);
+  let sourceFile;
+  let original;
   let input;
   try {
-    input = JSON.parse(readFileSync3(sourcePath, "utf8"));
+    sourceFile = realpathSync(sourcePath);
+    original = readFileSync3(sourceFile, "utf8");
+    input = JSON.parse(original);
   } catch (error) {
     console.error(`${target}: ${error instanceof Error ? error.message : String(error)}`);
     return 1;
@@ -7810,7 +7956,7 @@ ${usage}`);
     sourceDirectory: dirname2(sourcePath),
     web: values["no-web"] ? null : values.web?.replace(/\/+$/, "")
   });
-  if (!resolved.tour)
+  if (!resolved.tour || !resolved.document)
     return failed(target, resolved.problems);
   if (!resolved.tour.repository.url && !values["no-web"]) {
     console.error(`Note: ${target} links to no web pages, since its remote isn't on GitHub. That's fine; --web https://github.com/<owner>/<name> links them.`);
@@ -7819,19 +7965,75 @@ ${usage}`);
     console.log(`${target}: no problems`);
     return 0;
   }
-  let out = resolve(values.out ?? join2(dirname2(sourcePath), `${basename(sourcePath, extname(sourcePath))}.tour`));
-  if (existsSync2(out) && readdirSync(out).length && !existsSync2(join2(out, "tour.json"))) {
-    console.error(`${out} holds something other than a tour; choose an empty folder or a tour's.`);
+  try {
+    let path = sourcePath;
+    let json;
+    if (source.value.version == tourVersion && values.out == undefined) {
+      json = JSON.stringify({ ...input, resolved: resolved.document.resolved }, undefined, 2) + `
+`;
+      replaceFile(sourceFile, (temporary, mode) => {
+        writeFileSync2(temporary, json, { flag: "wx", mode });
+        if (realpathSync(path) != sourceFile || readFileSync3(sourceFile, "utf8") != original)
+          throw new Error(`${path} changed during the build. Run build again.`);
+      });
+      if (basename(path) != "tour.json")
+        console.error("Note: verify and publish look for tour.json in the folder you give them.");
+    } else {
+      let out = resolve(values.out ?? join2(dirname2(sourcePath), `${basename(sourcePath, extname(sourcePath))}.tour`));
+      path = join2(out, "tour.json");
+      json = JSON.stringify(resolved.tour);
+      exportSnapshot(path, json, resolved.screenshots, dirname2(sourcePath));
+    }
+    let count = new Set(resolved.screenshots.map((shot) => shot.to)).size;
+    console.log(`Wrote ${path}: ${Math.round(json.length / 1024)} KB, ${count} ${count == 1 ? "screenshot" : "screenshots"}`);
+    return 0;
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
     return 1;
   }
-  rmSync(join2(out, "screens"), { recursive: true, force: true });
-  mkdirSync2(join2(out, "screens"), { recursive: true });
-  for (let { from, to } of resolved.screenshots)
-    copyFileSync(from, join2(out, to));
-  let json = JSON.stringify(resolved.tour);
-  writeFileSync2(join2(out, "tour.json"), json);
-  console.log(`Wrote ${join2(out, "tour.json")}: ${Math.round(json.length / 1024)} KB, ${resolved.screenshots.length} screenshots`);
-  return 0;
+}
+function replaceFile(path, write) {
+  let existing = process.platform == "win32" ? undefined : lstatSync(path, { throwIfNoEntry: false });
+  let mode = existing?.isFile() ? existing.mode & 511 : undefined;
+  let temporary = join2(dirname2(path), `${randomUUID()}.tmp`);
+  try {
+    write(temporary, mode);
+    if (mode != null)
+      chmodSync2(temporary, mode);
+    renameSync(temporary, path);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
+}
+function exportSnapshot(path, json, screenshots, sourceDirectory) {
+  let out = dirname2(path);
+  let previous = readSnapshot(path);
+  if (!previous && existsSync2(out) && readdirSync(out).length)
+    throw new Error(`${out} holds something other than a tour snapshot. Choose an empty folder or a previous export.`);
+  let screens = join2(out, "screens");
+  let destination = lstatSync(screens, { bigint: true, throwIfNoEntry: false });
+  let originals = statSync(join2(sourceDirectory, "screens"), { bigint: true, throwIfNoEntry: false });
+  if (destination?.isSymbolicLink() || destination && originals && destination.dev == originals.dev && destination.ino == originals.ino)
+    throw new Error(`${screens} must be a separate export folder to avoid replacing or deleting the original screenshots.`);
+  mkdirSync2(screens, { recursive: true });
+  for (let { from, to } of screenshots)
+    replaceFile(join2(out, to), (temporary) => copyFileSync(from, temporary, constants.COPYFILE_EXCL));
+  replaceFile(path, (temporary, mode) => writeFileSync2(temporary, json, { flag: "wx", mode }));
+  let kept = new Set(screenshots.map((shot) => shot.to));
+  let present = new Set(readdirSync(screens));
+  for (let { image } of previous?.screens ?? []) {
+    if (!kept.has(image) && present.has(basename(image)))
+      rmSync(join2(out, image), { force: true });
+  }
+}
+function readSnapshot(path) {
+  try {
+    let input = JSON.parse(readFileSync3(path, "utf8"));
+    let parsed = input.version == 1 && parseTour(input);
+    return parsed && parsed.ok ? parsed.value : undefined;
+  } catch {
+    return;
+  }
 }
 function parse5(args) {
   return parseArgs({

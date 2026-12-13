@@ -1,7 +1,8 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
-import { parseTour } from "./format"
+import { parseTour, type Tour } from "./format"
+import { matchesScreenshot } from "./images"
 
 // Publishing a tour to a tour-web instance (ADR 0034, ADR 0039). The tool sends a tour or a token only to an instance
 // its author signed in to, by entering the code GitHub gives for it, which the tool shows beside the instance's address:
@@ -113,7 +114,7 @@ export async function publishTour(folder: string, to: string | undefined, publis
         throw new PublishError("This isn't a tour to publish.", tour.problems)
 
     let instance = to == undefined ? defaultInstance() : origin(to)
-    let screens = Object.fromEntries(tour.value.screens.map(screen => [screen.image, readFileSync(join(folder, screen.image)).toString("base64")]))
+    let screens = Object.fromEntries(tour.value.screens.map(screen => [screen.image, readScreenshot(folder, screen)]))
     let body = JSON.stringify({ tour: tour.value, screens })
     let response = await authorized(instance, publishing, options, token =>
         fetch(`${instance}/api/tours`, {
@@ -132,6 +133,20 @@ export async function publishTour(folder: string, to: string | undefined, publis
 
     record(folder, answer.url, publishing)
     return { url: answer.url, standing: answer.standing?.state ?? "checked" }
+}
+
+function readScreenshot(folder: string, screen: Tour["screens"][number]) {
+    let bytes: Buffer
+    try {
+        bytes = readFileSync(join(folder, screen.image))
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code != "ENOENT")
+            throw error
+        throw new PublishError(`${screen.image} is missing. Restore it or update the tour and rebuild before publishing.`)
+    }
+    if (!matchesScreenshot(bytes, screen))
+        throw new PublishError(`${screen.image} has changed since the tour was built. Rebuild the tour before publishing.`)
+    return bytes.toString("base64")
 }
 
 /** Deletes a tour its publisher published, by its address, signing in first as publishing does. */

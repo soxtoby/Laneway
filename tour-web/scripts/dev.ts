@@ -305,8 +305,8 @@ function call(method: string, path: string, body?: string) {
 
 function recipeBoxTour() {
     let source = join(state, "recipe-box-source")
-    mkdirSync(source, { recursive: true })
-    copyFileSync(join(laneway, "assets/brand/preview.png"), join(source, "list.png"))
+    mkdirSync(join(source, "screens"), { recursive: true })
+    copyFileSync(join(laneway, "assets/brand/preview.png"), join(source, "screens", "list.png"))
     let resolved = resolveTour(recipeSource(), { repository: served, sourceDirectory: source, web: `https://github.com/${owner}/${name}` })
     if (!resolved.tour)
         throw new Error(resolved.problems.join("\n  "))

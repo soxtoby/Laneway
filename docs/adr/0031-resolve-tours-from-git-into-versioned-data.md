@@ -1,5 +1,7 @@
 # Resolve tours from Git into versioned data
 
+The two-document layout is superseded by [ADR 0042](0042-edit-and-read-one-tour-file.md). The Git resolution and verification rules still apply.
+
 A Tour is two JSON documents. The author's agent writes a tour source: what to say, and which lines to show. A command line tool resolves it against the repository into a tour, which viewers read. The agent never types code, and every excerpt is checked against both versions of its file.
 
 - Each document names its format and an integer version, and a reader refuses a version it doesn't know. Any change a reader must understand bumps the version.

@@ -135,10 +135,17 @@ export function asBranches(source: TourSource, numbers = source.stack.flatMap(en
     }
 }
 
+export function recipeDirectory() {
+    let directory = temporaryDirectory("source")
+    mkdirSync(join(directory, "screens"))
+    writeFileSync(join(directory, "screens", "list.png"), png(800, 465))
+    return directory
+}
+
 export function recipeSource(overrides: Partial<TourSource> = {}): TourSource {
     return {
-        format: "laneway-tour-source",
-        version: 1,
+        format: "laneway-tour",
+        version: 2,
         title: "Recipe box: menus and the pantry",
         base: "main",
         stack: [{ number: 11, title: "Plan menus", head: "recipes" }, { number: 12, title: "Track the pantry", head: "pantry", note: "Behind #11" }, {
@@ -196,7 +203,7 @@ export function recipeSource(overrides: Partial<TourSource> = {}): TourSource {
             id: "list",
             title: "Shopping list",
             short: "List",
-            image: "list.png",
+            image: "screens/list.png",
             col: 0,
             row: 0,
             hotspots: [{ x: 10, y: 10, w: 50, h: 20, label: "Add" }],

@@ -1,11 +1,11 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test"
 import { spawn } from "node:child_process"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { readFileSync, renameSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import type { Tour } from "../../tour/src/format"
+import type { TourDocument } from "../../tour/src/format"
 import { type Publishing, publishTour, signIn } from "../../tour/src/publish"
 import { resolveTour } from "../../tour/src/resolve"
-import { png, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "../../tour/test/fixtures"
+import { png, recipeDirectory, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "../../tour/test/fixtures"
 import { fakeGitHub } from "../scripts/fake-github"
 import { createTourWeb } from "../src/server/app"
 import { createSealer } from "../src/server/sessions"
@@ -16,7 +16,7 @@ import { memoryStore } from "../src/server/store"
 
 let bundle: string
 let repository: StackRepository
-let tour: Tour
+let tour: TourDocument
 let folder: string
 let tokens: string
 let instances: Instance[] = []
@@ -34,16 +34,13 @@ beforeAll(async () => {
         throw new AggregateError(built.logs, "The tour tool didn't build")
     bundle = join(directory, "laneway-tour.mjs")
     repository = stackRepository()
-    let sourceDirectory = temporaryDirectory("source")
-    writeFileSync(join(sourceDirectory, "list.png"), png(800, 465))
-    tour = resolveTour(recipeSource(), { repository: repository.root, sourceDirectory, web: "https://github.com/example/recipe-box" }).tour!
+    let sourceDirectory = recipeDirectory()
+    tour = resolveTour(recipeSource(), { repository: repository.root, sourceDirectory, web: "https://github.com/example/recipe-box" }).document!
 })
 
 beforeEach(() => {
-    folder = temporaryDirectory("tour")
-    mkdirSync(join(folder, "screens"))
+    folder = recipeDirectory()
     writeFileSync(join(folder, "tour.json"), JSON.stringify(tour))
-    writeFileSync(join(folder, "screens", "list.png"), png(800, 465))
     tokens = join(temporaryDirectory("tokens"), "tokens.json")
     // The tool run here, rather than as the file that ships, keeps its sign-ins there too, never in the user's own.
     process.env.LANEWAY_TOUR_TOKENS = tokens
@@ -238,6 +235,21 @@ test("publish with a lapsed sign-in, in a terminal, signs in again at the same G
     expect(JSON.parse(readFileSync(tokens, "utf8")).default).toBe(first.url)
 }, 60000)
 
+test("publish names missing or resized screenshots before signing in", async () => {
+    let instance = await startInstance()
+    let path = join(folder, "screens", "list.png")
+    let publish = () => run("publish", folder, "--to", instance.url)
+    renameSync(path, join(folder, "screens", "moved.png"))
+
+    let missing = await publish()
+    writeFileSync(path, png(100, 100))
+    let resized = await publish()
+
+    expect(missing.stderr).toContain("screens/list.png is missing")
+    expect(resized.stderr).toContain("screens/list.png has changed")
+    expect(resized.stderr).toContain("Rebuild")
+}, 30000)
+
 test("publish without --to and no default instance says how to sign in and choose one", async () => {
     let result = await run("publish", folder)
 
@@ -249,7 +261,7 @@ test("publish without --to and no default instance says how to sign in and choos
 
 test("verifies a built tour against the repository it's of", async () => {
     let edited = structuredClone(tour)
-    edited.stack[0]!.stat.added++
+    edited.resolved.stack[0]!.stat.added++
     let other = temporaryDirectory("edited")
     writeFileSync(join(other, "tour.json"), JSON.stringify(edited))
 

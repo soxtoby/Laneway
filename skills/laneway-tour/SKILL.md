@@ -5,11 +5,11 @@ description: Use when writing a Laneway tour of a pull request, a branch, or a s
 
 # Laneway tour
 
-A tour walks a reviewer through a pull request, a branch without one yet, or a stack of them. It has an overview, stops grouped in tiers (each with focused diffs and decisions), screenshots of the app, and a map of the code. You write the judgement in a tour source. The tool beside this file resolves everything else from Git (patches, focused excerpts, the names a reviewer can follow) and checks the source against the commits.
+A tour walks a reviewer through a pull request, a branch without one yet, or a stack of them. It has an overview, stops grouped in tiers (each with focused diffs and decisions), screenshots of the app, and a map of the code. Write the explanations in `tour.json`. The tool beside this file adds patches, focused excerpts and names from Git and checks the tour against its commits.
 
 Below, `laneway-tour` means `node <this skill's folder>/laneway-tour.mjs`, which needs Node 20 or later and Git. `laneway-tour --help` lists its commands.
 
-Write the source as `tour-source.json` in `laneway-tours/<repository folder's name>/<top branch>/` under the user's home folder, with `/` in a branch name as `-`; a folder the user names replaces that one. Its screenshots go beside it.
+Write `tour.json` in `laneway-tours/<repository folder's name>/<top branch>/` under the user's home folder, replacing `/` in the branch name with `-`. Use a folder the user names instead. Put screenshots in `screens/` beside the file. Write only the fields from `laneway-tour schema`. On edits, leave `resolved` to the build and rebuild before handing over the tour.
 
 ## Steps
 
@@ -21,7 +21,7 @@ Write the source as `tour-source.json` in `laneway-tours/<repository folder's na
 
     Done when you can say, for every changed file, what it does differently now.
 
-2. **Read the source's fields**: `laneway-tour schema` prints the JSON Schema of a tour source, with every field described.
+2. **Read the fields**. Run `laneway-tour schema` for the JSON Schema describing the fields to write in `tour.json`.
 
 3. **Map the code.**
     - Lanes run top to bottom in the order a request flows through this codebase, such as Pages, Components, Loaders, API routes, Commands, Rules & data. When nothing in the change calls anything else, lanes are the areas it touches, and the map has no edges.
@@ -44,9 +44,9 @@ Write the source as `tour-source.json` in `laneway-tours/<repository folder's na
 
 6. **Capture the app** when the change shows in an app the user can run here, as [screens.md](screens.md) says. Leave screens out otherwise.
 
-7. **Check until clean**: `laneway-tour check <tour-source.json> --repo <repository>`. Each problem names where it is. Fix it and run again until it reports no problems.
+7. **Check until clean**. Run `laneway-tour check <tour.json> --repo <repository>`. Each problem names where it is. Fix it and run again until it reports no problems.
 
-8. **Build and verify**: `laneway-tour build <tour-source.json> --repo <repository>` writes the tour to `tour-source.tour/`: `tour.json` and its screenshots. A note that it links to no web pages is fine for a repository not on GitHub. `laneway-tour verify <tour folder> --repo <repository>` checks the tour against its commits. Done when it says the tour matches its commits, and each key file's `focus.lines` holds about 20 lines at most.
+8. **Build and verify**. Run `laneway-tour build <tour.json> --repo <repository>` to replace the `resolved` section in that file. A note that it links to no web pages is fine for a repository outside GitHub. Run `laneway-tour verify <tour folder> --repo <repository>` on the folder containing that same file. Done when it says the tour matches its commits and each key file's `focus.lines` holds about 20 lines at most.
 
 9. **Hand it over.** Tell the user where the tour is, and that **Open tour…** in Laneway's Command Lens opens its `tour.json` in a column of its own.
 
@@ -64,7 +64,7 @@ Write the source as `tour-source.json` in `laneway-tours/<repository folder's na
 
 - **Merge risk.** `Low`, `Medium`, or `High`, then why, judged by how far the change reaches and how cleanly it reverts: "Low: nothing persists, and reverting removes it."
 - **Issue.** `<keyword> <issue>`: `Fixes` for a bug it resolves, `Completes` for other work it finishes, `Part of` for some of it, `Related to` for work it bears on. Leave it out when there's no issue.
-- **Focus.** A key file's focus is the change's skeleton: the signatures and interfaces other files use, the conditions that decide its behaviour, and the calls that carry it out, each as an anchor: `["export function restock", "if (shelf.count < shelf.minimum)", "orders.place("]`. Function bodies stay behind "lines hidden", a click away. `"changes"` suits a change of a few lines. An unchanged file on the map shows only the lines the change relies on. Each view's `focus.lines` in the built `tour.json` lists the lines it shows.
+- **Focus.** A key file's focus is the change's skeleton: the signatures and interfaces other files use, the conditions that decide its behaviour, and the calls that carry it out, each as an anchor: `["export function restock", "if (shelf.count < shelf.minimum)", "orders.place("]`. Function bodies stay behind "lines hidden", a click away. `"changes"` suits a change of a few lines. An unchanged file on the map shows only the lines the change relies on. Check `resolved.nodes[i].focus.lines` for the node at index `i`, or `resolved.stops[i][nodeId].focus.lines` for a stop's override.
 - **Short.** A why is one or two sentences; a point, a note, or a summary is one. Where behaviour turns on conditions, give its logic as a few lines of pseudo-code in a fenced block after the why, in place of a point per condition:
 
     ```json

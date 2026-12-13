@@ -1,6 +1,6 @@
 import { checkTour, type TourCheck } from "@laneway/tour/check"
 import { parseTour, type StackKey, stackKey, stackLabel, type Tour } from "@laneway/tour/format"
-import { imageSize } from "@laneway/tour/images"
+import { matchesScreenshot } from "@laneway/tour/images"
 import { decodeText } from "@laneway/tour/patch"
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { extname, join } from "node:path"
@@ -513,11 +513,10 @@ export function createTourWeb(options: TourWebOptions) {
         let bytes = 0
         for (let screen of tour.screens) {
             let given = body.screens?.[screen.image]
-            let image = typeof given == "string" ? Uint8Array.from(atob(given), char => char.charCodeAt(0)) : undefined
-            let size = image && imageSize(image)
-            if (!image || !size || !screen.image.endsWith(`.${size.type}`) || size.width != screen.width || size.height != screen.height)
+            let image = screens.get(screen.image) ?? (typeof given == "string" ? Uint8Array.from(atob(given), char => char.charCodeAt(0)) : undefined)
+            if (!image || !matchesScreenshot(image, screen))
                 problems.push(`${screen.image}: missing, or not the PNG or JPEG the tour measured`)
-            else {
+            else if (!screens.has(screen.image)) {
                 screens.set(screen.image, image)
                 bytes += image.length
             }

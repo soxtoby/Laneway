@@ -1,20 +1,17 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { writeFileSync } from "node:fs"
-import { join } from "node:path"
 import { diffUnset, looksBinary } from "../src/attributes"
 import { checkTour, type TourCheck } from "../src/check"
 import type { Tour } from "../src/format"
 import { localCommits } from "../src/local-commits"
 import { applyPatch } from "../src/patch"
 import { resolveTour } from "../src/resolve"
-import { png, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "./fixtures"
+import { recipeDirectory, recipeSource, removeDirectories, type StackRepository, stackRepository } from "./fixtures"
 
 let repository: StackRepository
 let tour: Tour
 
 beforeAll(() => {
-    let sourceDirectory = temporaryDirectory("source")
-    writeFileSync(join(sourceDirectory, "list.png"), png(800, 465))
+    let sourceDirectory = recipeDirectory()
     repository = stackRepository()
     tour = resolveTour(recipeSource(), { repository: repository.root, sourceDirectory }).tour!
 })

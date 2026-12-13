@@ -1,4 +1,10 @@
-// A screenshot's kind and size, read from its header: hotspots are placed in its pixels, so a viewer scales them with it.
+import type { Tour } from "./format"
+
+// Hotspots are placed in the screenshot's pixels, so a viewer scales them with it.
+export function matchesScreenshot(bytes: Uint8Array, screen: Tour["screens"][number]) {
+    let size = imageSize(bytes)
+    return size != undefined && screen.image.endsWith(`.${size.type}`) && size.width == screen.width && size.height == screen.height
+}
 
 export function imageSize(bytes: Uint8Array): { type: "png" | "jpg"; width: number; height: number } | undefined {
     let view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)

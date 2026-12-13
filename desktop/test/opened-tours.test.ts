@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { resolveTour } from "../../tour/src/resolve"
-import { png, recipeSource, removeDirectories, stackRepository, temporaryDirectory } from "../../tour/test/fixtures"
+import { recipeDirectory, recipeSource, removeDirectories, stackRepository } from "../../tour/test/fixtures"
 import { OpenedTours } from "../src/main/tours"
 
 let folder = await mkdtemp(join(tmpdir(), "laneway-tour-"))
@@ -36,11 +36,10 @@ test("OpenedTours says why a file isn't a tour", async () => {
 
 test("OpenedTours checks a tour against its commits in an open repository, and says when it can't", async () => {
     let repository = stackRepository()
-    let sourceDirectory = temporaryDirectory("source")
-    await writeFile(join(sourceDirectory, "list.png"), png(800, 465))
-    let built = resolveTour(recipeSource(), { repository: repository.root, sourceDirectory }).tour!
+    let sourceDirectory = recipeDirectory()
+    let built = resolveTour(recipeSource(), { repository: repository.root, sourceDirectory }).document!
     let edited = structuredClone(built)
-    edited.files["11:src/menu.ts"]!.patch = edited.files["11:src/menu.ts"]!.patch!.replace("+    return days * 4", "+    return days * 5")
+    edited.resolved.files["11:src/menu.ts"]!.patch = edited.resolved.files["11:src/menu.ts"]!.patch!.replace("+    return days * 4", "+    return days * 5")
     let write = async (name: string, value: unknown) => {
         await mkdir(join(folder, name), { recursive: true })
         await writeFile(join(folder, name, "tour.json"), JSON.stringify(value))

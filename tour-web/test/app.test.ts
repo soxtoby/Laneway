@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { resolveTour } from "../../tour/src/resolve"
-import { asBranches, png, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "../../tour/test/fixtures"
+import { asBranches, png, recipeDirectory, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "../../tour/test/fixtures"
 import { fakeGitHub, type FakeGitHubOptions, type FakeRepository } from "../scripts/fake-github"
 import { createTourWeb, type Limits } from "../src/server/app"
 import { createSealer } from "../src/server/sessions"
@@ -35,8 +35,7 @@ let www: string
 let running: { stop(): void }[] = []
 
 beforeAll(() => {
-    let sourceDirectory = temporaryDirectory("source")
-    writeFileSync(join(sourceDirectory, "list.png"), screenshot)
+    let sourceDirectory = recipeDirectory()
     repository = stackRepository()
     let resolve = (source: ReturnType<typeof recipeSource>) =>
         resolveTour(source, { repository: repository.root, sourceDirectory, web: "https://github.com/example/recipe-box" }).tour!
@@ -524,6 +523,17 @@ describe("tour-web", () => {
         let expired = await read()
 
         expect([first.status, remembered.status, withdrawn.status, unavailable.status, expired.status]).toEqual([200, 200, 404, 502, 401])
+    }, 30000)
+
+    test("counts a screenshot shared between two screens once toward the tour size", async () => {
+        let shared = structuredClone(tour)
+        shared.screens.push({ ...shared.screens[0]!, id: "again" })
+        let tourBytes = JSON.stringify(shared).length + screenshot.length
+        let { publish } = await start(() => {}, { limits: { tourBytes } })
+
+        let result = await publish(shared)
+
+        expect(result.status).toBe(201)
     }, 30000)
 
     test("caps the tours one person keeps, and the size of each", async () => {

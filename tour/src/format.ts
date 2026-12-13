@@ -1,14 +1,9 @@
 import { z } from "zod"
 
-// A Tour's two documents. The author's agent writes a tour source: what to say about a pull request, a branch, or a
-// stack of them, and which lines to show. The command line tool resolves it against the repository into a tour: the same
-// explanations with the patches, excerpts, and screenshots they point at. Each carries its format and version, and a
-// reader refuses a version it doesn't know.
-
-export let sourceFormat = "laneway-tour-source"
+// Version 2 keeps the author's fields and the generated data in one file. Readers and publishing still use the
+// version 1 snapshot, so hosted tours need neither the author's instructions nor a matching server upgrade.
 export let tourFormat = "laneway-tour"
-export let sourceVersion = 1
-export let tourVersion = 1
+export let tourVersion = 2
 
 /** An ID that names one thing in a tour, and stays usable in a page's element IDs. */
 let id = z.string().regex(/^[A-Za-z0-9][\w.-]*$/, "Use letters, digits, '_', '-' and '.', starting with a letter or digit")
@@ -130,9 +125,9 @@ let seam = z.strictObject({
 })
 let edge = z.strictObject({ from: id, to: id, label: text, http: z.boolean().optional() })
 
-export let TourSource = z.strictObject({
-    format: z.literal(sourceFormat),
-    version: z.literal(sourceVersion),
+let legacySource = z.strictObject({
+    format: z.literal("laneway-tour-source"),
+    version: z.literal(1),
     title: text,
     base: ref.meta({ description: "What the stack is built on, such as origin/main" }),
     remote: z.string().min(1).optional().meta({
@@ -148,12 +143,20 @@ export let TourSource = z.strictObject({
     stops: z.array(stop).min(1),
     otherFiles: z.array(otherFile).optional().meta({ description: "Changed files outside the code map, shown under All files" }),
     screens: z.array(screen).optional(),
+})
+
+let screenshot = z.string().regex(/^screens\/[\w.-]+\.(png|jpg)$/).meta({ description: "A PNG or JPEG in screens/ beside tour.json, such as screens/menu.png" })
+export let TourSource = legacySource.extend({
+    format: z.literal(tourFormat),
+    version: z.literal(tourVersion),
+    screens: z.array(screen.extend({ image: screenshot })).optional(),
 }).meta({
     title: "Laneway tour source",
     description: "Its overview's goal, and its whys, points, ui, summaries, notes, and decisions, are GitHub Flavored Markdown",
 })
 
 export type TourSource = z.infer<typeof TourSource>
+export type LegacySource = z.infer<typeof legacySource>
 export type FocusEntry = z.infer<typeof focusEntry>
 
 let sha = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
@@ -196,7 +199,7 @@ let file = z.strictObject({
 
 export let Tour = z.strictObject({
     format: z.literal(tourFormat),
-    version: z.literal(tourVersion),
+    version: z.literal(1),
     title: text,
     repository: z.strictObject({ url: https.optional() }),
     base: commit,
@@ -220,7 +223,7 @@ export let Tour = z.strictObject({
     otherFiles: z.array(otherFile.omit({ focus: true }).extend({ pr: entry.optional(), file: fileKey, view })),
     screens: z.array(screen.extend({
         hotspots: z.array(hotspot.extend({ to: id.optional() })).optional(),
-        image: z.string().regex(/^screens\/[\w.-]+\.(png|jpg)$/).meta({ description: "Beside the tour" }),
+        image: screenshot,
         width: z.int().positive(),
         height: z.int().positive(),
     })),
@@ -231,6 +234,23 @@ export let Tour = z.strictObject({
 }).meta({ title: "Laneway tour" })
 
 export type Tour = z.infer<typeof Tour>
+
+let resolution = z.strictObject({
+    sourceHash: z.int(),
+    repository: Tour.shape.repository,
+    base: sha,
+    stack: z.array(z.strictObject({ head: sha, base: sha, url: https.optional(), stat: Tour.shape.stack.element.shape.stat })),
+    documents: z.array(Tour.shape.documents.element.pick({ markdown: true, view: true })),
+    nodes: z.array(view),
+    stops: z.array(Tour.shape.stops.element.shape.views),
+    otherFiles: z.array(view),
+    screens: z.array(Tour.shape.screens.element.pick({ width: true, height: true })),
+    files: Tour.shape.files,
+    symbols: Tour.shape.symbols,
+})
+export type Resolution = z.infer<typeof resolution>
+let tourDocument = TourSource.extend({ resolved: resolution })
+export type TourDocument = z.infer<typeof tourDocument>
 /** A stack entry as a tour names it: its pull request's number, or its head for a branch without one. */
 export type StackKey = number | string
 export type StackEntry = Tour["stack"][number]
@@ -249,20 +269,142 @@ export type TourExcerpt = z.infer<typeof excerpt>
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; problems: string[] }
 
-/** A tour source an agent wrote, or what's wrong with it. A source of another format or version is refused outright. */
-export function parseSource(input: unknown): Parsed<TourSource> {
-    return parse(input, TourSource, sourceFormat, sourceVersion, "tour source")
+/** Rebuilding replaces even an incomplete or outdated resolution. Every authored key is still checked. */
+export function parseSource(input: unknown): Parsed<TourSource | LegacySource> {
+    if (input && typeof input == "object" && "format" in input) {
+        if (input.format == "laneway-tour-source")
+            return parse(input, legacySource, "laneway-tour-source", 1, "tour source")
+        if (input.format == tourFormat && "version" in input && input.version === 1)
+            return { ok: false, problems: ["This is a version 1 snapshot. Build the editable tour.json or the original tour-source.json instead."] }
+    }
+    if (input && typeof input == "object" && "resolved" in input)
+        input = without(input, "resolved")
+    return parse(input, TourSource, tourFormat, tourVersion, "tour")
 }
 
-/** A resolved tour, or what's wrong with it. A tour of a version this reader doesn't know is refused. */
-export function parseTour(input: unknown): Parsed<Tour> {
-    return parse(input, Tour, tourFormat, tourVersion, "tour")
+/** Detect accidental edits between builds before pairing authored and generated arrays by position. */
+export function sourceHash(source: TourSource) {
+    let json = JSON.stringify(source)
+    let hash = 2166136261
+    for (let index = 0; index < json.length; index++)
+        hash = Math.imul(hash ^ json.charCodeAt(index), 16777619)
+    return hash
+}
+
+/** The builder needs the failing fields, even when only generated data is invalid. */
+export function parseTour(input: unknown, purpose: "read" | "build" = "read"): Parsed<Tour> {
+    let header = input && typeof input == "object" ? input as { format?: unknown; version?: unknown } : {}
+    if (header.version == 1)
+        return parse(input, Tour, tourFormat, 1, "tour")
+    if (header.format == tourFormat && header.version != undefined && header.version != tourVersion)
+        return { ok: false, problems: [`This tour is version ${String(header.version)}. This reader supports versions 1 and ${tourVersion}.`] }
+    let parsed = parse(input, tourDocument, tourFormat, tourVersion, "tour")
+    if (!parsed.ok) {
+        if (purpose == "read" && header.format == tourFormat && parseSource(input).ok)
+            return { ok: false, problems: ["This tour needs to be built. Run laneway-tour build tour.json."] }
+        return parsed
+    }
+    let { resolved, ...source } = parsed.value
+    if (sourceHash(source) != resolved.sourceHash || !matchesSource(source, resolved))
+        return { ok: false, problems: ["This tour has changed since it was built. Run laneway-tour build tour.json again."] }
+
+    return { ok: true, value: snapshot(source, resolved) }
+}
+
+function matchesSource(source: TourSource, resolved: Resolution) {
+    let arrays = ["stack", "documents", "nodes", "stops", "otherFiles", "screens"] as const
+    if (arrays.some(key => (source[key]?.length ?? 0) != resolved[key].length))
+        return false
+
+    let matches = (item: { path: string; pr?: StackKey | null }, view: TourView) => {
+        let file = resolved.files[view.file]
+        return view.file == `${item.pr ?? "unchanged"}:${item.path}` && file?.path == item.path && file.pr === (item.pr ?? undefined)
+    }
+    let nodes = new Map(source.nodes.map(node => [node.id, node]))
+    return source.nodes.every((node, i) => matches(node, resolved.nodes[i]!))
+        && resolved.documents.every(({ view }, i) => matches(source.documents![i]!, view))
+        && resolved.otherFiles.every((view, i) => matches(source.otherFiles![i]!, view))
+        && resolved.stops.every((views, i) => {
+            let stop = source.stops[i]!
+            return Object.keys(views).length == Object.keys(stop.focus ?? {}).length && Object.entries(views).every(([id, view]) => {
+                let node = nodes.get(id)
+                return node && stop.nodes.includes(id) && stop.focus?.[id] && matches(node, view)
+            })
+        })
+}
+
+function snapshot(source: TourSource, resolved: Resolution): Tour {
+    let nodeById = new Map(source.nodes.map(node => [node.id, node]))
+    let laneOrder = new Map(source.lanes.map((lane, index) => [lane.id, index]))
+    let byFlow = (a: string, b: string) => {
+        let one = nodeById.get(a)
+        let other = nodeById.get(b)
+        return !one || !other ? 0 : (laneOrder.get(one.lane) ?? 0) - (laneOrder.get(other.lane) ?? 0) || one.row - other.row
+    }
+
+    return {
+        format: tourFormat,
+        version: 1,
+        title: source.title,
+        repository: resolved.repository,
+        base: { ref: source.base, sha: resolved.base },
+        stack: source.stack.map(({ head, ...entry }, index) => {
+            let result = resolved.stack[index]!
+            return {
+                ...entry,
+                ...result,
+                head: { ref: head, sha: result.head },
+                base: { ref: source.stack[index - 1]?.head ?? source.base, sha: result.base },
+            }
+        }),
+        overview: source.overview,
+        documents: (source.documents ?? []).map(({ title, label }, index) => {
+            let result = resolved.documents[index]!
+            let file = result.view.file
+            return { title, label, ...result, file, url: resolved.files[file]?.url }
+        }),
+        lanes: source.lanes,
+        seam: source.seam,
+        edges: source.edges ?? [],
+        nodes: source.nodes.map((node, index) => {
+            let view = resolved.nodes[index]!
+            return { ...defined(without(node, "focus")), file: view.file, view }
+        }),
+        stops: source.stops.map((stop, index) => ({
+            ...defined(without(stop, "focus")),
+            nodes: [...stop.nodes].sort(byFlow),
+            views: resolved.stops[index]!,
+        })),
+        otherFiles: (source.otherFiles ?? []).map((other, index) => {
+            let view = resolved.otherFiles[index]!
+            return { ...defined(without(other, "focus")), file: view.file, view }
+        }),
+        screens: (source.screens ?? []).map(({ hotspots, ...screen }, index) => ({
+            ...screen,
+            ...resolved.screens[index]!,
+            hotspots: hotspots?.map(defined),
+        })),
+        files: resolved.files,
+        symbols: resolved.symbols,
+    }
+}
+
+function without<T extends object, K extends keyof T>(value: T, key: K) {
+    let copy = { ...value }
+    delete copy[key]
+    return copy
+}
+
+function defined<T extends object>(value: T) {
+    return Object.fromEntries(Object.entries(value).filter(([, field]) => field != null)) as { [K in keyof T]: Exclude<T[K], null> }
 }
 
 function parse<T>(input: unknown, schema: z.ZodType<T>, format: string, version: number, name: string): Parsed<T> {
     let header = input && typeof input == "object" ? input as { format?: unknown; version?: unknown } : {}
     if (header.format != format)
         return { ok: false, problems: [`This isn't a Laneway ${name}: its format should be "${format}".`] }
+    if (header.version == undefined)
+        return { ok: false, problems: [`This ${name} has no version.`] }
     if (header.version != version)
         return { ok: false, problems: [`This ${name} is version ${String(header.version)}; this reads version ${version}.`] }
     let result = schema.safeParse(input)
@@ -275,7 +417,7 @@ function issuePath(path: PropertyKey[]) {
     return path.reduce<string>((text, part) => typeof part == "number" ? `${text}[${part}]` : text ? `${text}.${String(part)}` : String(part), "") || "(top)"
 }
 
-/** The JSON Schema of a tour source, for an agent to check what it writes, or of a resolved tour. */
+/** The JSON Schema of the authored fields or the complete built tour.json. */
 export function jsonSchema(kind: "source" | "tour") {
-    return z.toJSONSchema(kind == "source" ? TourSource : Tour, { target: "draft-2020-12" })
+    return z.toJSONSchema(kind == "source" ? TourSource : tourDocument, { target: "draft-2020-12" })
 }

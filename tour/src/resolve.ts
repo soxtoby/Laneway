@@ -3,14 +3,14 @@ import { isAbsolute, resolve as resolvePath } from "node:path"
 import { attributeFolders, attributesPath, diffUnset, looksBinary } from "./attributes"
 import type { CommitChange } from "./check"
 import { focusExcerpt, type FocusFile, focusLines } from "./focus"
-import { type FocusEntry, parseTour, type StackKey, stackKey, stackLabel, type Tour, type TourFile, tourFormat, type TourSource, tourVersion, type TourView } from "./format"
+import { type FocusEntry, type LegacySource, parseTour, type Resolution, sourceHash, type StackKey, stackKey, stackLabel, Tour, type TourDocument, type TourFile, tourFormat, TourSource, tourVersion, type TourView } from "./format"
 import { type Git, openGit } from "./git"
 import { imageSize } from "./images"
 import { decodeText, parseRows, type Row, splitLines } from "./patch"
 import { fileUrl, pullRequestUrl, webRepository } from "./remote"
 import { definedName, isTestPath } from "./symbols"
 
-// Resolves a tour source against the repository: each pull request's patches and stats, focused excerpts checked
+// Resolves the authored fields against the repository: each pull request's patches and stats, focused excerpts checked
 // against both versions of their files, the names the tour can show defined, and screenshots measured. What an agent
 // got wrong comes back as problems, each naming where it is, and then there's no tour.
 
@@ -26,7 +26,8 @@ export interface ResolveOptions {
 
 export interface Resolved {
     tour?: Tour
-    /** Screenshots to copy beside the tour: from a path on disk to a path in the tour's directory. */
+    document?: TourDocument
+    /** Only separate exports need copies of the screenshots. */
     screenshots: { from: string; to: string }[]
     problems: string[]
 }
@@ -45,7 +46,10 @@ interface LoadedFile extends FocusFile {
     text: string
 }
 
-export function resolveTour(source: TourSource, options: ResolveOptions): Resolved {
+export function resolveTour(source: TourSource | LegacySource, options: ResolveOptions): Resolved {
+    if (options.web != null && !Tour.shape.repository.shape.url.safeParse(options.web).success)
+        return { screenshots: [], problems: ["--web needs an HTTPS repository URL, such as https://github.com/owner/name."] }
+
     let git = options.git ?? openGit(options.repository)
     let problems: string[] = []
     let screenshots: Resolved["screenshots"] = []
@@ -231,7 +235,7 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
     unique("stop", source.stops.map(stop => stop.id))
     let screenIds = unique("screen", (source.screens ?? []).map(screen => screen.id))
 
-    let nodes: Tour["nodes"] = []
+    let nodes: Resolution["nodes"] = []
     for (let { focus, ...node } of source.nodes) {
         let where = `node ${node.id}`
         if (!laneIds.has(node.lane))
@@ -242,18 +246,10 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
             continue
         if (file.status != "unchanged" && /^(not changed|unchanged logic)/i.test(node.summary))
             report(where)("the summary leads with what didn't change, but the file has a diff")
-        nodes.push({ ...defined(node), file: file.key, view: view(file, focus, where) })
+        nodes.push(view(file, focus, where))
     }
     let nodeById = new Map(source.nodes.map(node => [node.id, node]))
-    let laneOrder = new Map(source.lanes.map((lane, index) => [lane.id, index]))
-    // Files follow the map's flow: down the lanes, then along each lane.
-    let byFlow = (a: string, b: string) => {
-        let one = nodeById.get(a)
-        let other = nodeById.get(b)
-        return !one || !other ? 0 : (laneOrder.get(one.lane) ?? 0) - (laneOrder.get(other.lane) ?? 0) || one.row - other.row
-    }
-
-    let stops: Tour["stops"] = []
+    let stops: Resolution["stops"] = []
     for (let { focus, ...stop } of source.stops) {
         let where = `stop ${stop.id}`
         knownPr(stop.pr, where)
@@ -289,20 +285,20 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
             if (file)
                 views[id] = view(file, spec, `${where} / ${id}`)
         }
-        stops.push({ ...defined(stop), nodes: [...stop.nodes].sort(byFlow), views })
+        stops.push(views)
     }
 
-    let otherFiles: Tour["otherFiles"] = []
+    let otherFiles: Resolution["otherFiles"] = []
     for (let { focus, ...other } of source.otherFiles ?? []) {
         let where = `other file ${other.path}`
         knownPr(other.pr, where)
         let file = loadFile(other.path, other.pr, where)
         if (file)
-            otherFiles.push({ ...defined(other), file: file.key, view: view(file, focus, where, false) })
+            otherFiles.push(view(file, focus, where, false))
     }
 
-    let documents: Tour["documents"] = []
-    for (let { path, pr, ...document } of source.documents ?? []) {
+    let documents: Resolution["documents"] = []
+    for (let { path, pr } of source.documents ?? []) {
         let where = `document ${path}`
         knownPr(pr, where)
         let file = loadFile(path, pr, where)
@@ -312,7 +308,7 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
             report(where)("a deleted document can't be shown")
             continue
         }
-        documents.push({ ...document, file: file.key, ...optional("url", file.record.url), markdown: file.text, view: view(file, ["all"], where, false) })
+        documents.push({ markdown: file.text, view: view(file, ["all"], where, false) })
     }
 
     for (let edge of source.edges ?? []) {
@@ -324,7 +320,7 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
     if (source.overview.walkStart && !screenIds.has(source.overview.walkStart))
         problems.push(`overview: unknown screen ${source.overview.walkStart}`)
 
-    let screens: Tour["screens"] = []
+    let screens: Resolution["screens"] = []
     for (let screen of source.screens ?? []) {
         let where = `screen ${screen.id}`
         for (let id of screen.path ?? []) {
@@ -343,16 +339,21 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
             report(where)("its image isn't a PNG or JPEG")
             continue
         }
+        if (!size.width || !size.height) {
+            report(where)(`${screen.image} has zero width or height`)
+            continue
+        }
         for (let hotspot of screen.hotspots ?? []) {
             if (hotspot.to && !screenIds.has(hotspot.to))
                 report(where)(`unknown target ${hotspot.to}`)
             if (hotspot.x + hotspot.w > size.width || hotspot.y + hotspot.h > size.height)
                 report(where)(`the hotspot "${hotspot.label}" runs past the ${size.width}×${size.height} screenshot`)
         }
-        let image = `screens/${screen.id}.${size.type}`
+        let image = source.version == 1 ? `screens/${screen.id}.${size.type}` : screen.image
+        if (!image.endsWith(`.${size.type}`))
+            report(where)(`its image must end in .${size.type}`)
         screenshots.push({ from, to: image })
-        let { hotspots, ...shown } = screen
-        screens.push({ ...shown, ...optional("hotspots", hotspots?.map(hotspot => defined(hotspot))), image, width: size.width, height: size.height })
+        screens.push({ width: size.width, height: size.height })
     }
 
     let symbols: Tour["symbols"] = {}
@@ -387,24 +388,24 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
     if (problems.length)
         return { screenshots, problems: [...new Set(problems)] }
 
-    let tour: Tour = {
+    let authored = TourSource.parse({
+        ...source,
         format: tourFormat,
         version: tourVersion,
-        title: source.title,
+        screens: source.screens?.map((screen, index) => ({ ...screen, image: screenshots[index]!.to })),
+    })
+    let resolved: Resolution = {
+        sourceHash: sourceHash(authored),
         repository: optional("url", web),
-        base: { ref: source.base, sha: baseSha },
-        stack: source.stack.map(({ number, title, side, note, url, head }) => {
+        base: baseSha,
+        stack: source.stack.map(({ number, url, head }) => {
             let key = stackKey({ number, head })
             let entry = entries.get(key)!
             let stats = [...files.values()].flatMap(file => file?.record.pr == key && file.record.stat ? [file.record.stat] : [])
             return {
-                ...optional("number", number),
-                title,
-                ...optional("side", side),
-                ...optional("note", note),
-                head: entry.head,
-                base: entry.base,
-                ...optional("url", number == undefined ? undefined : url ?? pullRequestUrl(web, number)),
+                head: entry.head.sha,
+                base: entry.base.sha,
+                ...optional("url", number == undefined || url ? undefined : pullRequestUrl(web, number)),
                 stat: {
                     files: entry.changes.size,
                     added: stats.reduce((sum, stat) => sum + stat.added, 0),
@@ -412,12 +413,8 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
                 },
             }
         }),
-        overview: source.overview,
         documents,
-        lanes: source.lanes,
-        ...optional("seam", source.seam),
         nodes,
-        edges: source.edges ?? [],
         stops,
         otherFiles,
         screens,
@@ -425,13 +422,11 @@ export function resolveTour(source: TourSource, options: ResolveOptions): Resolv
         symbols,
     }
     // A tour that its own format refuses is this tool's mistake, not the author's, but it still mustn't be written.
-    let checked = parseTour(tour)
-    return checked.ok ? { tour: checked.value, screenshots, problems } : { screenshots, problems: checked.problems.map(problem => `resolved tour: ${problem}`) }
-}
-
-/** The object without the keys an author set to null, which a tour leaves out. */
-function defined<T extends object>(value: T) {
-    return Object.fromEntries(Object.entries(value).filter(([, field]) => field != null)) as { [K in keyof T]: Exclude<T[K], null> }
+    let document = { ...authored, resolved }
+    let checked = parseTour(document, "build")
+    return checked.ok
+        ? { tour: checked.value, document, screenshots, problems }
+        : { screenshots, problems: checked.problems.map(problem => `resolved tour: ${problem}`) }
 }
 
 function optional<K extends string, V>(key: K, value: V | undefined): Partial<Record<K, V>> {

@@ -2,10 +2,10 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { checkTour } from "../src/check"
-import type { TourSource } from "../src/format"
+import { parseTour, Tour, type TourSource } from "../src/format"
 import { localCommits } from "../src/local-commits"
 import { type Resolved, resolveTour } from "../src/resolve"
-import { asBranches, hostileConfig, png, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "./fixtures"
+import { asBranches, hostileConfig, recipeDirectory, recipeSource, removeDirectories, type StackRepository, stackRepository } from "./fixtures"
 
 // Each Git command takes tens of milliseconds to start on Windows, so the tests share one repository and one tour
 // resolved from it, and resolve again only for a source or repository of their own.
@@ -14,8 +14,7 @@ let sourceDirectory: string
 let result: Resolved
 
 beforeAll(() => {
-    sourceDirectory = temporaryDirectory("source")
-    writeFileSync(join(sourceDirectory, "list.png"), png(800, 465))
+    sourceDirectory = recipeDirectory()
     repository = stackRepository()
     result = resolveRecipes(recipeSource())
 })
@@ -27,6 +26,28 @@ function resolveRecipes(source: TourSource, root = repository.root) {
 }
 
 describe("resolveTour", () => {
+    test("produces a snapshot readable by version 1 viewers", () => {
+        expect(Tour.safeParse(result.tour).success).toBe(true)
+    })
+
+    test("parseTour rejects excerpts attached to another file or stack entry", () => {
+        let built = result.document!
+        let { nodes, stops, documents, otherFiles } = built.resolved
+        let changes = [{ nodes: nodes.with(2, nodes[3]!) }, { stops: stops.with(1, { restock: nodes[2]! }) }, {
+            documents: [{ ...documents[0]!, view: nodes[0]! }],
+        }, { otherFiles: otherFiles.with(0, nodes[0]!) }]
+
+        for (let change of changes)
+            expect(parseTour({ ...built, resolved: { ...built.resolved, ...change } }).ok).toBe(false)
+    })
+
+    test("parseTour distinguishes a pull request number from a branch of the same spelling", () => {
+        let built = structuredClone(result.document!)
+        built.resolved.files["11:src/menu.ts"]!.pr = "11"
+
+        expect(parseTour(built).ok).toBe(false)
+    })
+
     test("on a stack, diffs each pull request from where it forks from the one below", () => {
         expect(result.problems).toEqual([])
         let [recipes, pantry, windows] = result.tour!.stack
@@ -109,9 +130,9 @@ describe("resolveTour", () => {
         expect(symbols.creamy).toBeUndefined()
     })
 
-    test("on a screenshot, measures it and places it beside the tour", () => {
+    test("on a screenshot, measures it in place", () => {
         expect(result.tour!.screens[0]).toMatchObject({ image: "screens/list.png", width: 800, height: 465 })
-        expect(result.screenshots).toEqual([{ from: join(sourceDirectory, "list.png"), to: "screens/list.png" }])
+        expect(result.screenshots).toEqual([{ from: join(sourceDirectory, "screens", "list.png"), to: "screens/list.png" }])
     })
 
     test("writes nothing of where the repository or the source is on disk", () => {
