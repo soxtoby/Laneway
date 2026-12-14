@@ -1,4 +1,4 @@
-import { GenerateTourSchema, providerNames, type TourOpenResult, TourSettingsSchema } from "@laneway/shared"
+import { GenerateTourSchema, providerNames, type TourOpenResult, type TourProgress, TourSettingsSchema } from "@laneway/shared"
 import { tourHost } from "@laneway/tour/publish"
 import { app, BrowserWindow, dialog, ipcMain } from "electron"
 import { dirname, join } from "node:path"
@@ -19,38 +19,65 @@ export function registerTourHandlers(
     repositories: OpenRepositories,
 ) {
     let cache = new TourCache(join(app.getPath("userData"), "tours"))
+    // Generations under way, by the ID the renderer follows and cancels each by.
+    let generations = new Map<string, AbortController>()
     ipcMain.handle("settings:tours", (_event, value: unknown) => repositories.setTourSettings(TourSettingsSchema.parse(value)))
 
-    ipcMain.handle("tour:generate", async (event, repositoryId: string, value: unknown): Promise<TourOpenResult> => {
+    ipcMain.handle("tour:generate", async (event, repositoryId: string, value: unknown, generationId: unknown): Promise<TourOpenResult> => {
         let request = GenerateTourSchema.parse(value)
+        if (typeof generationId != "string" || !generationId || generations.has(generationId))
+            throw new Error("This tour generation can't be followed.")
         let repository = repositories.worktreeRepository(repositoryId)
         let range = "regenerate" in request
             ? tours.rangeOf(request.regenerate, repository.descriptor.commonDirectory)
             : await resolveTourRange(repository, request)
         let owner = BrowserWindow.fromWebContents(event.sender)
         let root = app.isPackaged ? process.resourcesPath : fileURLToPath(new URL("../../../", import.meta.url))
-        let result = await cache.open(range, "regenerate" in request, async () => {
-            let ai = (await repositories.applicationSettings()).tours?.ai
-            if (!ai || !request.provider)
-                return
-            if (ai.provider != request.provider)
-                throw new Error("Check the provider in Settings → Tours.")
-            return generateTour(repository, range, ai, join(root, "skills/laneway-tour"), async (title, input) => {
-                if (!owner || owner.isDestroyed())
-                    return false
-                let { response } = await dialog.showMessageBox(owner, {
-                    type: "question",
-                    title: "Generate tour",
-                    message: `${providerNames[ai.provider]} needs permission to generate the tour`,
-                    detail: [title, JSON.stringify(input, null, 2)].filter(Boolean).join("\n"),
-                    buttons: ["Deny", "Allow once"],
-                    cancelId: 0,
-                    defaultId: 0,
-                })
-                return response == 1
+        let cancellation = new AbortController()
+        let { signal } = cancellation
+        generations.set(generationId, cancellation)
+        let onTrace = (trace: string) => {
+            if (!event.sender.isDestroyed())
+                event.sender.send("tour:progress", { generationId, trace } satisfies TourProgress)
+        }
+        try {
+            let result = await cache.open(range, "regenerate" in request, async () => {
+                let ai = (await repositories.applicationSettings()).tours?.ai
+                if (!ai || !request.provider)
+                    return
+                if (ai.provider != request.provider)
+                    throw new Error("Check the provider in Settings → Tours.")
+                // A saved tour opens without this: the renderer shows a generation's progress once it starts.
+                onTrace("")
+                let approve = async (title: string, input: unknown) => {
+                    if (!owner || owner.isDestroyed())
+                        return false
+                    let { response } = await dialog.showMessageBox(owner, {
+                        type: "question",
+                        title: "Generate tour",
+                        message: `${providerNames[ai.provider]} needs permission to generate the tour`,
+                        detail: [title, JSON.stringify(input, null, 2)].filter(Boolean).join("\n"),
+                        buttons: ["Deny", "Allow once"],
+                        cancelId: 0,
+                        defaultId: 0,
+                    })
+                    return response == 1
+                }
+                return generateTour(repository, range, ai, join(root, "skills/laneway-tour"), { approve, signal, onTrace })
             })
-        })
-        return result ? tours.show(result.tour, result.images, range) : { ok: false, needsProvider: true }
+            return result ? tours.show(result.tour, result.images, range) : { ok: false, needsProvider: true }
+        } catch (error) {
+            if (signal.aborted)
+                return { ok: false, cancelled: true }
+            throw error
+        } finally {
+            generations.delete(generationId)
+        }
+    })
+
+    ipcMain.handle("tour:cancel-generation", (_event, generationId: unknown) => {
+        if (typeof generationId == "string")
+            generations.get(generationId)?.abort()
     })
 
     ipcMain.handle("tour:publish", async (_event, tourId: unknown, expectedServer: unknown) => {

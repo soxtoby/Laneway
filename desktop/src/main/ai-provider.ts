@@ -1,4 +1,4 @@
-import { ClientApp, type ClientContext, ndJsonStream, type NewSessionRequest, PROTOCOL_VERSION, type SessionConfigOption, type SessionOptionsResponse } from "@agentclientprotocol/sdk/unstable"
+import { ClientApp, type ClientContext, ndJsonStream, type NewSessionRequest, PROTOCOL_VERSION, type SessionConfigOption, type SessionOptionsResponse, type SessionUpdate } from "@agentclientprotocol/sdk/unstable"
 import { type AIOptions, type AISettings, providerNames } from "@laneway/shared"
 import { spawn } from "node:child_process"
 import { existsSync } from "node:fs"
@@ -48,11 +48,21 @@ export async function closeAgents() {
 
 export type ApproveTour = (title: string, input: unknown) => Promise<boolean>
 
+/** What generating a tour asks of whoever started it, and how they follow and stop it. */
+export interface TourRun {
+    /** Answers a request the agent's own approval mode passes on. */
+    approve: ApproveTour
+    /** Aborted to cancel the agent's turn. */
+    signal?: AbortSignal
+    /** What the agent is thinking or saying at the moment, as it grows. */
+    onTrace?(trace: string): void
+}
+
 /** The installed agent owns authentication. Only its ACP adapter talks to it. */
 async function withAgent<T>(
     provider: AISettings["provider"],
     run: (agent: ClientContext, cwd: string) => Promise<T>,
-    tour?: { directory: string; approve: ApproveTour },
+    tour?: TourRun & { directory: string },
 ) {
     let executable = providerExecutable(provider)
     let adapter = fileURLToPath(new URL(`./${provider}-acp.mjs`, import.meta.url))
@@ -61,13 +71,14 @@ async function withAgent<T>(
         ? {
             CODEX_PATH: executable,
             CODEX_CONFIG: JSON.stringify({
-                sandbox_mode: sessionMode(provider, !!tour),
+                sandbox_mode: tour ? "workspace-write" : "read-only",
                 web_search: "disabled",
                 features: { shell_tool: !!tour },
                 mcp_servers: {},
             }),
         }
-        : { CLAUDE_CODE_EXECUTABLE: executable }
+        // Newer Claude models leave their thinking out unless asked for its summary.
+        : { CLAUDE_CODE_EXECUTABLE: executable, ...tour && { CLAUDE_CODE_THINKING_DISPLAY: "summarized" } }
     let environment: NodeJS.ProcessEnv = { ...process.env, ...env, ELECTRON_RUN_AS_NODE: "1" }
     if (tour) {
         // A test instance of Laneway must load the snapshot's renderer and its own test data.
@@ -117,17 +128,25 @@ async function withAgent<T>(
         return stopping
     }
     agents.add(stop)
+    // The agent ends its turn when asked. One that doesn't answer is stopped.
+    let abandon = () => {
+        setTimeout(() => void stop(), 5000)
+    }
+    tour?.signal?.addEventListener("abort", abandon)
     try {
         let { agent } = connection
         await agent.request("initialize", { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {}, clientInfo: { name: "Laneway", version: "1" } })
         return await run(agent, cwd)
     } catch {
+        if (tour?.signal?.aborted)
+            throw new Error("Tour generation was cancelled.")
         if (tour && denied)
             throw new Error("The agent couldn't generate the tour after a permission request was denied.")
         if (tour)
             throw new Error(`${providerNames[provider]} couldn't generate the tour. Check the agent's tool permissions and model settings.`)
         throw new Error(`Could not complete the ${providerNames[provider]} ACP request. Check your installation, sign-in and model settings.`)
     } finally {
+        tour?.signal?.removeEventListener("abort", abandon)
         if (tour)
             await stop()
         else
@@ -135,10 +154,12 @@ async function withAgent<T>(
     }
 }
 
+// A tour's agent approves its own tool calls, Codex inside its workspace sandbox. Either still asks about one it
+// can't decide, and Claude about commands on a model without Auto mode.
 function sessionMode(provider: AISettings["provider"], tour: boolean) {
     if (provider == "claude")
-        return "default"
-    return tour ? "workspace-write" : "read-only"
+        return tour ? "auto" : "default"
+    return tour ? "agent" : "read-only"
 }
 
 function sessionRequest(cwd: string, { provider, model, effort }: AISettings, tour = false): NewSessionRequest {
@@ -195,11 +216,12 @@ export async function askProvider(settings: AISettings, prompt: string) {
 }
 
 /** The tour agent gets tools in a disposable workspace. Commit generation stays read-only. */
-export async function runTourAgent(settings: AISettings, directory: string, prompt: string, approve: ApproveTour) {
-    return withAgent(settings.provider, (agent, cwd) => promptAgent(agent, cwd, settings, prompt, true), { directory, approve })
+export async function runTourAgent(settings: AISettings, directory: string, prompt: string, tour: TourRun) {
+    return withAgent(settings.provider, (agent, cwd) => promptAgent(agent, cwd, settings, prompt, tour), { ...tour, directory })
 }
 
-export async function promptAgent(agent: ClientContext, cwd: string, settings: AISettings, prompt: string, tour = false) {
+export async function promptAgent(agent: ClientContext, cwd: string, settings: AISettings, prompt: string, run?: Pick<TourRun, "signal" | "onTrace">) {
+    let tour = !!run
     let request = sessionRequest(cwd, settings, tour)
     return agent.buildSession(request).withSession(async session => {
         let options = session.newSessionResponse.configOptions ?? []
@@ -210,9 +232,53 @@ export async function promptAgent(agent: ClientContext, cwd: string, settings: A
         ) {
             throw new Error("The agent did not accept the requested settings.")
         }
-        let result = await session.prompt(prompt)
-        if (result.stopReason != "end_turn")
-            throw new Error("The agent did not complete the message.")
-        return session.readText()
+        let signal = run?.signal
+        signal?.throwIfAborted()
+        let cancel = () => void agent.notify("session/cancel", { sessionId: session.sessionId }).catch(() => {})
+        signal?.addEventListener("abort", cancel)
+        try {
+            // A failed prompt also fails the read of its next update.
+            session.prompt(prompt).catch(() => {})
+            let trace = run?.onTrace && traces(run.onTrace)
+            let text = ""
+            for (;;) {
+                let message = await session.nextUpdate()
+                if (message.kind == "stop") {
+                    if (message.stopReason != "end_turn")
+                        throw new Error("The agent did not complete the message.")
+                    return text
+                }
+                let { update } = message
+                if (update.sessionUpdate == "agent_message_chunk" && update.content.type == "text")
+                    text += update.content.text
+                trace?.(update)
+            }
+        } finally {
+            signal?.removeEventListener("abort", cancel)
+        }
     })
+}
+
+let traceLength = 4000
+
+/**
+ * Reports what the agent is thinking or saying as it grows: its text since it last used a tool, or turned from one to
+ * the other. Its answer is its last message, so that shows too as it's written.
+ */
+function traces(report: (trace: string) => void) {
+    let current = ""
+    let kind: string | undefined
+    let id: string | null | undefined
+    return (update: SessionUpdate) => {
+        if (update.sessionUpdate == "tool_call")
+            current = ""
+        if (update.sessionUpdate != "agent_thought_chunk" && update.sessionUpdate != "agent_message_chunk" || update.content.type != "text")
+            return
+        if (update.sessionUpdate != kind || update.messageId != id)
+            current = ""
+        kind = update.sessionUpdate
+        id = update.messageId
+        current = (current + update.content.text).slice(-traceLength)
+        report(current)
+    }
 }

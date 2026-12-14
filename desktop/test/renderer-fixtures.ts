@@ -246,6 +246,8 @@ export function fakeLaneway(overrides: Partial<Window["laneway"]> = {}): Window[
         openLink: async () => undefined,
         openTour: async () => ({ ok: false, cancelled: true }),
         generateTour: async () => ({ ok: false, cancelled: true }),
+        cancelTourGeneration: async () => undefined,
+        onTourProgress: () => () => undefined,
         publishTour: async () => ({ state: "error", message: "Unexpected publish" }),
         setTourSettings: async tours => ({ ...appState().settings, tours }),
         readTourImage: async () => ({ ok: false, reason: "No tour is open" }),

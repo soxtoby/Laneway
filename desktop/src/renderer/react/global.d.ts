@@ -1,7 +1,7 @@
 import type { Appearance, AuthorIdentitySettings, BranchGraphResult, BranchHistoryRequest, BranchHistoryResult, EntryDefaults, EntryProgress, EntryResult, RepositoryGraphSettings, RepositoryImageFile, ScriptFile, ScriptRunResult, SettingsState, Workspace } from "@laneway/shared"
 import type { ChangedWorktreesResult, ChangesRequest, ChangesResult, CommitDetails, ComparisonCommitResult, ComparisonRefsResult, FileDiffRequest, FileDiffResult, FileImageRequest, FileImageResult, FileListView, FileVersionRequest, FileVersionResult, RemoteImageResult } from "@laneway/shared"
 import type { WorktreeActionResult, WorktreePreviewResult, WorktreeRequest } from "@laneway/shared"
-import type { GenerateTour, TourCheckResult, TourImageResult, TourOpenResult, TourPublishResult, TourSettings } from "@laneway/shared"
+import type { GenerateTour, TourCheckResult, TourImageResult, TourOpenResult, TourProgress, TourPublishResult, TourSettings } from "@laneway/shared"
 import type { AIOptions, AISettings, CommitDraft, LocalActionResult, LocalRequest } from "@laneway/shared"
 import type { DiscardRequest, DiscardResult, DiscardUndoResult } from "@laneway/shared"
 import type { ConflictActionResult, ConflictRequest } from "@laneway/shared"
@@ -101,7 +101,11 @@ declare global {
             openLink(url: string): Promise<void>
             /** Asks the reader for a tour's `tour.json` and reads it. */
             openTour(): Promise<TourOpenResult>
-            generateTour(repositoryId: string, request: GenerateTour): Promise<TourOpenResult>
+            /** Opens a diff's saved tour or generates one, which `generationId` then names to follow and cancel. */
+            generateTour(repositoryId: string, request: GenerateTour, generationId: string): Promise<TourOpenResult>
+            /** Stops a generation's agent; its `generateTour` then answers as cancelled. */
+            cancelTourGeneration(generationId: string): Promise<void>
+            onTourProgress(listener: (progress: TourProgress) => void): () => void
             publishTour(tourId: string, server?: string): Promise<TourPublishResult>
             setTourSettings(settings: TourSettings): Promise<SettingsState>
             readTourImage(tourId: string, image: string): Promise<TourImageResult>

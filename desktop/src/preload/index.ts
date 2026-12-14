@@ -1,6 +1,6 @@
 import type { Appearance, AuthorIdentitySettings, BranchHistoryRequest, EntryProgress, RepositoryGraphSettings, Workspace } from "@laneway/shared"
 import type { ChangesRequest, FileDiffRequest, FileImageRequest, FileListView, FileVersionRequest } from "@laneway/shared"
-import type { GenerateTour, TourSettings } from "@laneway/shared"
+import type { GenerateTour, TourProgress, TourSettings } from "@laneway/shared"
 import type { FileHistoryRequest } from "@laneway/shared"
 import type { WorktreeRequest } from "@laneway/shared"
 import type { AISettings, CommitDraft, LocalRequest } from "@laneway/shared"
@@ -57,7 +57,14 @@ contextBridge.exposeInMainWorld("laneway", {
     readRemoteImage: (url: string) => ipcRenderer.invoke("markdown:image", url),
     openLink: (url: string) => ipcRenderer.invoke("markdown:open-link", url),
     openTour: () => ipcRenderer.invoke("tour:open"),
-    generateTour: (repositoryId: string, request: GenerateTour) => ipcRenderer.invoke("tour:generate", repositoryId, request),
+    generateTour: (repositoryId: string, request: GenerateTour, generationId: string) =>
+        ipcRenderer.invoke("tour:generate", repositoryId, request, generationId),
+    cancelTourGeneration: (generationId: string) => ipcRenderer.invoke("tour:cancel-generation", generationId),
+    onTourProgress: (listener: (progress: TourProgress) => void) => {
+        let handler = (_event: Electron.IpcRendererEvent, progress: TourProgress) => listener(progress)
+        ipcRenderer.on("tour:progress", handler)
+        return () => ipcRenderer.off("tour:progress", handler)
+    },
     publishTour: (tourId: string, server?: string) => ipcRenderer.invoke("tour:publish", tourId, server),
     setTourSettings: (settings: TourSettings) => ipcRenderer.invoke("settings:tours", settings),
     readTourImage: (tourId: string, image: string) => ipcRenderer.invoke("tour:image", tourId, image),

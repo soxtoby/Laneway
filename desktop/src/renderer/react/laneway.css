@@ -3209,6 +3209,74 @@
     }
 }
 
+/* Tours being generated: small cards at the window's corner, where toasts show, which sit above them meanwhile. */
+.tour-generations {
+    position: fixed;
+    z-index: 20;
+    right: var(--spacing-4);
+    bottom: var(--spacing-4);
+    width: min(320px, calc(100vw - 2 * var(--spacing-4)));
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-2);
+    anchor-name: --tour-generations;
+}
+
+body:has(.tour-generations) .react-aria-ToastRegion {
+    bottom: calc(anchor(--tour-generations top) + var(--spacing-2));
+}
+
+.tour-generation {
+    box-sizing: border-box;
+    padding: var(--spacing-2) var(--spacing-2) var(--spacing-2) var(--spacing-3);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--overlay-background);
+    box-shadow: var(--popover-shadow);
+    font-size: var(--font-size-sm);
+}
+
+.tour-generation-header {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+
+    .react-aria-Button {
+        height: var(--spacing-6);
+        padding: 0 var(--spacing-2);
+        font-size: var(--font-size-sm);
+    }
+}
+
+.tour-generation-title {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-weight: 600;
+}
+
+.tour-generation-toggle[aria-expanded="false"] {
+    transform: rotate(180deg);
+}
+
+/* What the agent is thinking or saying, at a steady height so the card stays put as it grows: its end shows, and
+   what came before runs off the top. */
+.tour-generation-trace {
+    height: 4lh;
+    margin: var(--spacing-2) var(--spacing-1) 0 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    overflow: hidden;
+    color: var(--text-color-placeholder);
+
+    > p {
+        flex: none;
+        margin: 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+}
+
 /* Where a pull request's branch stands since the tour, after its chip in the tour's stack. */
 .tour-stack-status {
     display: inline-flex;

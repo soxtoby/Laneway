@@ -28,6 +28,7 @@ import { RepositoryPanel } from "./repository-panel"
 import { ScriptDialog } from "./script-dialog"
 import { SettingsDialog } from "./settings-dialog"
 import { Starting, StartupFailed, WorkspaceRecovery } from "./startup"
+import { TourGenerations } from "./tour-generation"
 import { RepositoryScope, useRepositorySnapshot, useSnapshot } from "./use-snapshot"
 import { Welcome } from "./welcome"
 import { CommitProvider } from "./working-changes"
@@ -157,6 +158,7 @@ function Shell({ api, controller, snapshot }: { api: IconImageApi; controller: A
             <ComparisonPickerDialog picker={controller.comparisonPicker} />
             <RepositoryIdentityDialog editor={identity} repositories={workspace.repositories} api={api} />
             <ScriptDialog scripts={controller.scripts} workspace={workspace} />
+            <TourGenerations tours={controller.tours} />
             <Notices controller={controller} notice={notice} />
         </div>
     )

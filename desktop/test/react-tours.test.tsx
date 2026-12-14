@@ -159,6 +159,51 @@ describe("Tour Column", () => {
         expect(scenario.closed).toEqual(["generated-2", "generated-1", "generated-4", "generated-5"])
     })
 
+    test("a generation shows its agent's thinking once it starts, hides it on request, and cancels without a failure", async () => {
+        let scenario = tourScenario()
+        let progress: ((progress: { generationId: string; trace: string }) => void) | undefined
+        let started: string[] = []
+        let cancelled: string[] = []
+        let finish: ((result: { ok: false; cancelled: true }) => void) | undefined
+        let app = await startReactApp({
+            ...scenario.api,
+            onTourProgress: listener => {
+                progress = listener
+                return () => undefined
+            },
+            generateTour: async (_repositoryId, _request, generationId) => {
+                started.push(generationId)
+                return new Promise(resolve => finish = resolve)
+            },
+            cancelTourGeneration: async generationId => void cancelled.push(generationId),
+        })
+        let card = () => document.querySelector<HTMLElement>(".tour-generation")
+        void app.controller.tours.open(scenario.graph.repositoryId, {
+            request: { source: { kind: "commit", objectId: b }, version: "1", includeIgnored: false, view: "combined" },
+        })
+        // Main may yet open a saved tour, and another generation's progress isn't this one's.
+        await app.act(() => progress!({ generationId: "another", trace: "Elsewhere" }))
+        expect(card() == null).toBe(true)
+        await app.act(() => progress!({ generationId: started[0]!, trace: "" }))
+        expect(card()!.textContent).toContain("Generating tour…")
+        await app.act(() => progress!({ generationId: started[0]!, trace: "Reading the diff" }))
+        expect(card()!.textContent).toContain("Reading the diff")
+        await app.act(() => press(button(card()!, "Hide thinking")))
+        expect(card()!.textContent).not.toContain("Reading the diff")
+        expect(card()!.textContent).toContain("Generating tour…")
+        await app.act(() => press(button(card()!, "Show thinking")))
+        expect(card()!.textContent).toContain("Reading the diff")
+
+        await app.act(() => press(button(card()!, "Cancel")))
+        expect(cancelled).toEqual(started)
+        expect(card()!.textContent).toContain("Cancelling tour…")
+        expect(button(card()!, "Cancel").hasAttribute("disabled")).toBe(true)
+        await app.act(() => finish!({ ok: false, cancelled: true }))
+        expect(card() == null).toBe(true)
+        expect(tourColumn() == null).toBe(true)
+        expect(document.querySelector(".react-aria-Toast") == null).toBe(true)
+    })
+
     test("says when the tour doesn't match its commits in this repository, once main has checked it", async () => {
         let scenario = tourScenario()
         let checked: string[][] = []

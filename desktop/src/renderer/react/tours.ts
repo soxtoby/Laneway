@@ -6,7 +6,7 @@ import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
 import type { BranchWorkspace, ColumnView } from "./branch-workspace"
 import { readDiffImage, readFileVersion } from "./diff-readers"
 import { errorMessage, type Notice } from "./notice"
-import { createStore } from "./store"
+import { createStore, type Store } from "./store"
 import { type TourBranch, tourBranches } from "./tour-branches"
 import { workspaceGraph } from "./worktree-columns"
 
@@ -43,6 +43,8 @@ type TourApi = Pick<
     Window["laneway"],
     | "openTour"
     | "generateTour"
+    | "cancelTourGeneration"
+    | "onTourProgress"
     | "publishTour"
     | "readTourImage"
     | "checkTour"
@@ -82,8 +84,21 @@ export interface ToursSnapshot {
     selectedId?: string
 }
 
+/** A tour being generated, from when its agent starts until it finishes or is cancelled. */
+export interface TourGeneration {
+    id: string
+    /** What the agent is thinking or saying at the moment, empty until it has. */
+    trace: string
+    /** Cancelled, and waiting for its agent to stop. */
+    cancelling: boolean
+}
+
 export interface Tours {
     subscribe(listener: () => void): () => void
+    /** The tours being generated, in the order their agents started. */
+    generations: Store<TourGeneration[]>
+    /** Stops a generation's agent. Its tour doesn't open, and nothing reports it as a failure. */
+    cancelGeneration(id: string): void
     /** A repository's Tour Columns: the same object until they change. */
     snapshotFor(repositoryId: string): ToursSnapshot
     /**
@@ -119,6 +134,34 @@ export function createTours({ api, columns, notify, openSettings }: {
     // Rises each time a repository's tours end, so a tour still opening there when they did doesn't open after them.
     let closings = new Map<string, number>()
     let disposed = false
+    // A saved tour opens without generating, so a generation shows from its agent's first progress.
+    let generations = createStore<TourGeneration[]>([])
+    let asked = new Set<string>()
+    let unfollow = api.onTourProgress(({ generationId, trace }) => {
+        if (!asked.has(generationId))
+            return
+        let current = generations.snapshot()
+        let known = current.some(generation => generation.id == generationId)
+        generations.publish(
+            known
+                ? current.map(generation => generation.id == generationId ? { ...generation, trace } : generation)
+                : [...current, { id: generationId, trace, cancelling: false }],
+        )
+    })
+
+    // Asks main for a diff's tour, following its generation, when it needs one, until that ends.
+    async function generated(repositoryId: string, request: GenerateTour) {
+        let id = crypto.randomUUID()
+        asked.add(id)
+        try {
+            return await api.generateTour(repositoryId, request, id)
+        } finally {
+            asked.delete(id)
+            let current = generations.snapshot()
+            if (current.some(generation => generation.id == id))
+                generations.publish(current.filter(generation => generation.id != id))
+        }
+    }
 
     function change(repositoryId: string, next: ToursSnapshot) {
         if (next.columns.length == 0)
@@ -169,13 +212,21 @@ export function createTours({ api, columns, notify, openSettings }: {
 
     let tours: Tours = {
         subscribe: store.subscribe,
+        generations,
+        cancelGeneration(id) {
+            let current = generations.snapshot()
+            if (!current.some(generation => generation.id == id && !generation.cancelling))
+                return
+            generations.publish(current.map(generation => generation.id == id ? { ...generation, cancelling: true } : generation))
+            void api.cancelTourGeneration(id)
+        },
         snapshotFor: repositoryId => repositories.get(repositoryId) ?? none,
         async open(repositoryId, generate) {
             let closing = closings.get(repositoryId) ?? 0
             let replacing = generate && "regenerate" in generate.request ? generate.request.regenerate : undefined
             let opened
             try {
-                opened = generate ? await api.generateTour(repositoryId, generate.request) : await api.openTour()
+                opened = generate ? await generated(repositoryId, generate.request) : await api.openTour()
             } catch (error) {
                 return notify({ code: "tour.open.failed", message: errorMessage(error) })
             }
@@ -309,6 +360,8 @@ export function createTours({ api, columns, notify, openSettings }: {
         dispose() {
             disposed = true
             unsubscribe()
+            unfollow()
+            generations.clear()
             for (let repositoryId of [...repositories.keys()])
                 tours.closeRepository(repositoryId)
             store.clear()

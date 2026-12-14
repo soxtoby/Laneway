@@ -34,7 +34,7 @@ async function fixture(parent?: string) {
     }
     let generate = async (input: TourDiff) => {
         let range = await resolveTourRange(repo, input)
-        return generateTour(repo, range, { provider: "claude", model: "sonnet", effort: "low" }, skill, deny, async (settings, cwd, prompt) => {
+        return generateTour(repo, range, { provider: "claude", model: "sonnet", effort: "low" }, skill, { approve: deny }, async (settings, cwd, prompt) => {
             expect(settings).toEqual({ provider: "claude", model: "sonnet", effort: "low" })
             expect(prompt).toContain("skills/laneway-tour/SKILL.md")
             expect(readFileSync(join(cwd, "skills/laneway-tour/SKILL.md"), "utf8")).toBe(readFileSync(join(skill, "SKILL.md"), "utf8"))
@@ -86,7 +86,7 @@ test("a tour can copy a repository on the checkout drive to the system temp driv
     write("changed")
     let input = await request({ kind: "working", worktreePath: root })
     let calls: string[] = []
-    let { tour, images } = await generateTour(repo, await resolveTourRange(repo, input), { provider: "claude" }, skill, deny, async (_, cwd) => {
+    let { tour, images } = await generateTour(repo, await resolveTourRange(repo, input), { provider: "claude" }, skill, { approve: deny }, async (_, cwd) => {
         calls.push(cwd)
         expect(() => execFileSync("git", ["-C", "project", "cat-file", "-e", original], { cwd, stdio: "pipe", windowsHide: true })).toThrow()
         expect(readFileSync(join(cwd, "project/file.txt"), "utf8").trim()).toBe("changed")
@@ -126,7 +126,7 @@ test.skipIf(!hasLfs)("the isolated checkout uses local LFS files and leaves miss
     write("changed")
     let input = await request({ kind: "working", worktreePath: root })
     let range = await resolveTourRange(repo, input)
-    await generateTour(repo, range, { provider: "claude" }, skill, deny, async (_, cwd) => {
+    await generateTour(repo, range, { provider: "claude" }, skill, { approve: deny }, async (_, cwd) => {
         let project = join(cwd, "project")
         expect(readFileSync(join(project, "available.dll"))).toEqual(binary)
         expect(readFileSync(join(project, "missing.dll"), "utf8").trim()).toBe(missing)
@@ -147,7 +147,7 @@ test("the same diff shares one generation and reopens with its screenshots after
     let range = await working()
     let calls = 0
     let generate = () =>
-        generateTour(repo, range, { provider: "claude" }, skill, deny, async (_, cwd) => {
+        generateTour(repo, range, { provider: "claude" }, skill, { approve: deny }, async (_, cwd) => {
             calls++
             build(cwd, range.label, ["file.txt"])
             return "Ready."
@@ -190,7 +190,7 @@ test("an agent blocked on screenshots cannot hand off a screenshot-free tour", a
     let { root, repo, write, request } = await fixture()
     write("changed")
     let input = await request({ kind: "working", worktreePath: root })
-    await expect(generateTour(repo, await resolveTourRange(repo, input), { provider: "claude" }, skill, deny, async (_, cwd) => {
+    await expect(generateTour(repo, await resolveTourRange(repo, input), { provider: "claude" }, skill, { approve: deny }, async (_, cwd) => {
         build(cwd, "working-changes", ["file.txt"], false)
         return "No app to run."
     })).rejects.toThrow("No app to run.")

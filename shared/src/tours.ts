@@ -30,6 +30,13 @@ export type TourPublishResult =
     | { state: "sign-in"; page: string; code: string }
     | { state: "error"; message: string }
 
+/** What the agent generating a tour is thinking or saying, for the generation the renderer named as it asked for the tour. */
+export interface TourProgress {
+    generationId: string
+    /** Its current thought or message so far, empty until it has one. */
+    trace: string
+}
+
 /** A tour the reader chose, as its folder holds it: the renderer checks its format. */
 export type TourOpenResult = { ok: true; tourId: string; tour: unknown } | { ok: false; cancelled?: boolean; reason?: string; needsProvider?: boolean }
 
