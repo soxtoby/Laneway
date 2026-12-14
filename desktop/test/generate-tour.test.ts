@@ -1,7 +1,7 @@
 import { openRepository } from "@laneway/git"
 import type { DiffSource, TourDiff } from "@laneway/shared"
 import { checkTour } from "@laneway/tour/check"
-import type { TourSource } from "@laneway/tour/format"
+import { parseTour, type TourSource } from "@laneway/tour/format"
 import { localCommits } from "@laneway/tour/local-commits"
 import { afterEach, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
@@ -57,22 +57,22 @@ let skill = join(import.meta.dir, "../../skills/laneway-tour")
 let deny = async () => false
 
 // Stand in for the agent's writing, then run the actual skill the agent sees in its workspace.
-function build(cwd: string, head: string, paths: string[], screenshots = true) {
+function build(cwd: string, head: string, paths: string[], noScreens?: string) {
     let source: TourSource = {
         format: "laneway-tour",
         version: 2,
         base: "tour-base",
         title: "Review",
         stack: [{ head, title: "Review" }],
-        overview: { goal: "Greet people", risk: "Check punctuation", walkStart: screenshots ? "hello" : undefined },
+        overview: { goal: "Greet people", risk: "Check punctuation", ...noScreens ? { noScreens } : { walkStart: "hello" } },
         lanes: [{ id: "ui", label: "Greeting" }],
         nodes: [{ id: "greeting", label: paths[0], path: paths[0], pr: head, lane: "ui", row: 0, summary: "Welcome users", focus: ["changes"] }],
         stops: [{ id: "stop", title: "Greeting", why: "Welcome users", tier: "core", pr: head, nodes: ["greeting"], key: ["greeting"] }],
         otherFiles: paths.slice(1).map(path => ({ path, pr: head, note: "Supporting change" })),
-        screens: screenshots ? [{ id: "hello", title: "Home", short: "Home", image: "screens/home.png", row: 0, col: 0, path: ["greeting"] }] : [],
+        screens: noScreens ? [] : [{ id: "hello", title: "Home", short: "Home", image: "screens/home.png", row: 0, col: 0, path: ["greeting"] }],
     }
     writeFileSync(join(cwd, "tour/tour.json"), JSON.stringify(source))
-    if (screenshots)
+    if (!noScreens)
         writeFileSync(join(cwd, "tour/screens/home.png"), png(600, 300))
     execFileSync("node", ["skills/laneway-tour/laneway-tour.mjs", "build", "tour/tour.json", "--repo", "project", "--no-web"], { cwd, windowsHide: true })
 }
@@ -186,14 +186,37 @@ test("the same diff shares one generation and reopens with its screenshots after
     expect(await reopened.open(original, false, miss)).toBeUndefined()
 }, 30000)
 
-test("an agent blocked on screenshots cannot hand off a screenshot-free tour", async () => {
+test("an agent blocked on screenshots hands off a tour that says why, and reopens it after restart", async () => {
+    let { root, repo, write, request } = await fixture()
+    write("changed")
+    let directory = temporaryDirectory("saved-tours")
+    let range = await resolveTourRange(repo, await request({ kind: "working", worktreePath: root }))
+    let generate = () =>
+        generateTour(repo, range, { provider: "claude" }, skill, { approve: deny }, async (_, cwd) => {
+            build(cwd, range.label, ["file.txt"], "There's no app to run.")
+            return "Ready."
+        })
+
+    let result = await new TourCache(directory).open(range, false, generate)
+
+    expect(result).toMatchObject({ tour: { overview: { noScreens: "There's no app to run." }, screens: [] }, images: new Map() })
+    expect((await new TourCache(directory).open(range, false, async () => undefined))?.tour.overview.noScreens).toBe("There's no app to run.")
+}, 30000)
+
+test("a tour with neither screenshots nor a reason for leaving them out is refused with the agent's answer", async () => {
     let { root, repo, write, request } = await fixture()
     write("changed")
     let input = await request({ kind: "working", worktreePath: root })
     await expect(generateTour(repo, await resolveTourRange(repo, input), { provider: "claude" }, skill, { approve: deny }, async (_, cwd) => {
-        build(cwd, "working-changes", ["file.txt"], false)
+        build(cwd, "working-changes", ["file.txt"], "Removed below")
+        let file = join(cwd, "tour/tour.json")
+        let built = parseTour(JSON.parse(readFileSync(file, "utf8")))
+        if (!built.ok)
+            throw new Error(built.problems.join("\n"))
+        delete built.value.overview.noScreens
+        writeFileSync(file, JSON.stringify(built.value))
         return "No app to run."
-    })).rejects.toThrow("No app to run.")
+    })).rejects.toMatchObject({ message: expect.stringContaining("without screenshots"), answer: "No app to run." })
 }, 30000)
 
 test("a tour uses just its staged or unstaged side, retaining every file and refusing a stale column", async () => {

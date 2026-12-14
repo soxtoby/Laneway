@@ -176,6 +176,21 @@ describe("resolveTour", () => {
         ])
     }, 30000)
 
+    test("on a tour without screens, asks why, and takes a reason only from a tour without them", () => {
+        let bare = recipeSource()
+        delete bare.screens
+        delete bare.overview.walkStart
+        delete bare.stops[1]!.screens
+        let explained = structuredClone(bare)
+        explained.overview.noScreens = "The change is in a build script."
+        let both = recipeSource()
+        both.overview.noScreens = "The change is in a build script."
+
+        expect(resolveRecipes(bare).problems).toEqual(["overview: a tour without screens says why in noScreens"])
+        expect(resolveRecipes(explained).tour?.overview.noScreens).toBe("The change is in a build script.")
+        expect(resolveRecipes(both).problems).toEqual(["overview: noScreens says why there are no screens, but the tour has some"])
+    }, 30000)
+
     test("on a changed file the tour leaves out, asks for it, since All files is every file", () => {
         let sut = resolveRecipes(recipeSource({ otherFiles: [] }))
 

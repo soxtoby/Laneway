@@ -57,7 +57,7 @@ async function readSnapshot(path: string, range: TourRange): Promise<Snapshot | 
         let [entry] = tour.stack
         if (
             tour.repository.url != range.url || tour.base.sha != range.base || tour.stack.length != 1
-            || entry.base.sha != range.base || entry.head.sha != range.head || !tour.screens.length
+            || entry.base.sha != range.base || entry.head.sha != range.head || (!tour.screens.length && !tour.overview.noScreens)
         ) {
             return
         }

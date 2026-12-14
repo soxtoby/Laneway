@@ -43,7 +43,7 @@ function Section({ title, note, action, children }: { title: string; note?: Reac
 
 /**
  * The goal, how risky merging is, the issue, the stack when there's more than one entry, each document's diff, a walk
- * through the app, and every decision.
+ * through the app or why there isn't one, and every decision.
  */
 function Overview({ index, localSnapshot }: { index: number; localSnapshot: boolean }) {
     let { controller } = useTour()
@@ -104,6 +104,11 @@ function Overview({ index, localSnapshot }: { index: number; localSnapshot: bool
                         runs.
                     </p>
                     <ScreenArea />
+                </Section>
+            )}
+            {!tour.screens.length && tour.overview.noScreens && (
+                <Section title="In the app">
+                    <p className="tour-ui-note">No screens of the app. {tour.overview.noScreens}</p>
                 </Section>
             )}
             {decisions.length > 0 && (

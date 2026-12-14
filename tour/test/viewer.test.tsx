@@ -173,6 +173,22 @@ describe("TourViewer", () => {
         await view.unmount()
     })
 
+    test("says on the overview why a tour without screens has none", async () => {
+        let tour = sampleTour()
+        tour.screens = []
+        tour.overview = { goal: tour.overview.goal, risk: tour.overview.risk, noScreens: "The app needs a database this checkout doesn't have." }
+        for (let stop of tour.stops)
+            delete stop.screens
+        let view = await renderReact(
+            <TourViewer controller={createTourController(tour, memoryPreferences(), () => {})} host={{ screen: async image => image, openLink: () => {} }} />,
+        )
+
+        let section = view.container.querySelector('.tour-section[aria-label="In the app"]')?.textContent
+
+        expect(section).toBe("In the appNo screens of the app. The app needs a database this checkout doesn't have.")
+        await view.unmount()
+    })
+
     test("shows each document on the overview as its diff, rendered", async () => {
         let tour = sampleTour()
         let patch = "diff --git a/docs/rounding.md b/docs/rounding.md\n--- a/docs/rounding.md\n+++ b/docs/rounding.md\n@@ -1,2 +1,2 @@\n # Rounding\n"

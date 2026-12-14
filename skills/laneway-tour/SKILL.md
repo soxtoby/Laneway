@@ -42,7 +42,7 @@ Write `tour.json` in `laneway-tours/<repository folder's name>/<top branch>/` un
 
 5. **Write the title and overview.** The title names the stack's outcome. The overview gives its goal (for a stack of unrelated changes, each one's), its merge risk, and its issue. List the decision records the stack adds or changes as `documents`; the overview shows each one's diff, rendered.
 
-6. **Capture the app** when the change shows in an app the user can run here, as [screens.md](screens.md) says. Leave screens out otherwise.
+6. **Capture the app** when the change shows in an app the user can run here, as [screens.md](screens.md) says. Otherwise leave screens out and say why in the overview's `noScreens`, which the reader sees in place of the walk: that the change doesn't show in an app, or what stopped the app running here.
 
 7. **Check until clean**. Run `laneway-tour check <tour.json> --repo <repository>`. Each problem names where it is. Fix it and run again until it reports no problems.
 

@@ -62,14 +62,19 @@ test("only tour generation accepts a Codex session that writes and approves its 
         })
         .onRequest("session/prompt", async ({ client, params }) => {
             prompts++
-            await client.notify("session/update", {
-                sessionId: params.sessionId,
-                update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Captured" } },
-            })
+            let say = (text: string) =>
+                client.notify("session/update", {
+                    sessionId: params.sessionId,
+                    update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+                })
+            await say("Opening the app.")
+            await client.notify("session/update", { sessionId: params.sessionId, update: { sessionUpdate: "tool_call", toolCallId: "tool", title: "Run" } })
+            await say("Captured")
             return { stopReason: "end_turn" }
         })
     await new ClientApp().connectWith(adapter, async agent => {
-        await promptAgent(agent, "/disposable", { provider: "codex" }, "write tour", {})
+        // Its answer is what it says after its last tool.
+        expect(await promptAgent(agent, "/disposable", { provider: "codex" }, "write tour", {})).toBe("Captured")
         expect(modes).toEqual(["agent"])
         expect(prompts).toBe(1)
     })

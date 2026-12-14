@@ -249,6 +249,9 @@ export async function promptAgent(agent: ClientContext, cwd: string, settings: A
                     return text
                 }
                 let { update } = message
+                // Its answer is what it says once its tools are done, not what it said between them.
+                if (update.sessionUpdate == "tool_call")
+                    text = ""
                 if (update.sessionUpdate == "agent_message_chunk" && update.content.type == "text")
                     text += update.content.text
                 trace?.(update)

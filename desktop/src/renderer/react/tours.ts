@@ -234,7 +234,7 @@ export function createTours({ api, columns, notify, openSettings }: {
                 if (opened.needsProvider)
                     return openSettings()
                 if (!opened.cancelled)
-                    notify({ code: "tour.open.failed", message: opened.reason ?? "The tour couldn't be opened." })
+                    notify({ code: "tour.open.failed", message: opened.reason ?? "The tour couldn't be opened.", output: opened.output })
                 return
             }
             let { tourId } = opened

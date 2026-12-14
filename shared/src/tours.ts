@@ -38,7 +38,10 @@ export interface TourProgress {
 }
 
 /** A tour the reader chose, as its folder holds it: the renderer checks its format. */
-export type TourOpenResult = { ok: true; tourId: string; tour: unknown } | { ok: false; cancelled?: boolean; reason?: string; needsProvider?: boolean }
+export type TourOpenResult =
+    | { ok: true; tourId: string; tour: unknown }
+    /** `output` is what the generating agent said as it ended without a tour. */
+    | { ok: false; cancelled?: boolean; reason?: string; output?: string; needsProvider?: boolean }
 
 /**
  * How an opened tour stands against its commits in the repository it's open in: checked, not checked because the

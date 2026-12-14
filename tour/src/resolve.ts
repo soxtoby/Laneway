@@ -322,6 +322,10 @@ export function resolveTour(source: TourSource | LegacySource, options: ResolveO
         problems.push(`seam: unknown lane ${source.seam.afterLane}`)
     if (source.overview.walkStart && !screenIds.has(source.overview.walkStart))
         problems.push(`overview: unknown screen ${source.overview.walkStart}`)
+    if (!screenIds.size && !source.overview.noScreens)
+        problems.push("overview: a tour without screens says why in noScreens")
+    if (screenIds.size && source.overview.noScreens)
+        problems.push("overview: noScreens says why there are no screens, but the tour has some")
 
     let screens: Resolution["screens"] = []
     for (let screen of source.screens ?? []) {

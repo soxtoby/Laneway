@@ -166,6 +166,7 @@ describe("laneway-tour", () => {
         symlinkSync(join(target, "screens"), join(link, "screens"), process.platform == "win32" ? "junction" : "dir")
         delete source.screens
         delete source.overview.walkStart
+        source.overview.noScreens = "Nothing to show."
         delete source.stops[1]!.screens
         writeSource("tour.json", source)
 

@@ -115,6 +115,7 @@ let overview = z.strictObject({
     issue: text.optional(),
     walkStart: id.optional().meta({ description: "The screen the walk through the app starts at" }),
     walkIntro: text.optional().meta({ description: "How to walk through the app, such as who to sign in as" }),
+    noScreens: text.optional().meta({ description: "Why it shows no screens of the app. A tour without screens needs it" }),
 })
 
 let lane = z.strictObject({ id, label: text })

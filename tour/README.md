@@ -16,7 +16,7 @@ node laneway-tour.mjs publish <folder>                          # publishes it t
 node laneway-tour.mjs unpublish <tour address>                  # deletes a tour you published
 ```
 
-The tool reads local commits and leaves the repository alone. A problem names where it is, such as `stop pantry: key file menu isn't one of its files`, and then no tour is written. A tour shows every file its pull requests change, so a source lists each in its code map or `otherFiles`. Any reader with the tour's commits can check that what it shows from the code is what they give ([ADR 0035](../docs/adr/0035-check-a-tour-against-its-commits-wherever-its-read.md)). Publishing is described in [tour-web](../tour-web/README.md).
+The tool reads local commits and leaves the repository alone. A problem names where it is, such as `stop pantry: key file menu isn't one of its files`, and then no tour is written. A tour shows every file its pull requests change, so a source lists each in its code map or `otherFiles`. A tour without screens says why in its overview's `noScreens`, which the overview shows. Any reader with the tour's commits can check that what it shows from the code is what they give ([ADR 0035](../docs/adr/0035-check-a-tour-against-its-commits-wherever-its-read.md)). Publishing is described in [tour-web](../tour-web/README.md).
 
 Version 1 tours still open. Old `laneway-tour-source` files still build to a separate `.tour` folder. For an older viewer, use `build --out <separate folder>` to export a version 1 snapshot with its screenshots. Re-exporting replaces matching filenames in the destination's `screens/` folder. In-place builds leave screenshots untouched. Publishing also sends a version 1 snapshot.
 

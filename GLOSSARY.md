@@ -258,7 +258,7 @@ Guided, explained reviews of a pull request or a stack of them, drawn with the d
 _Avoid_: Explainer, walkthrough
 
 **Tour**:
-A guided walk through a diff, a pull request, a branch without one yet, or a stack of them. An overview explains its goal and merge risk and can include an issue, stack, decision records, a clickable walk through the app, and decisions worth questioning. Stops follow, then every file's whole diff. A Tour holds the author's explanations with the diff excerpts and screenshots they point at, in a versioned format that viewers refuse when they don't know its version. A Tour never means an onboarding tour of Laneway's own interface.
+A guided walk through a diff, a pull request, a branch without one yet, or a stack of them. An overview explains its goal and merge risk and can include an issue, stack, decision records, a clickable walk through the app or why it shows no screens of it, and decisions worth questioning. Stops follow, then every file's whole diff. A Tour holds the author's explanations with the diff excerpts and screenshots they point at, in a versioned format that viewers refuse when they don't know its version. A Tour never means an onboarding tour of Laneway's own interface.
 _Avoid_: Onboarding tour, product tour, explainer
 
 **Stop**:

@@ -3,7 +3,7 @@ import { tourHost } from "@laneway/tour/publish"
 import { app, BrowserWindow, dialog, ipcMain } from "electron"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
-import { generateTour, resolveTourRange } from "../generate-tour"
+import { generateTour, resolveTourRange, UnfinishedTour } from "../generate-tour"
 import type { OpenRepositories } from "../repositories"
 import { TourCache } from "../tour-cache"
 import type { OpenedTours } from "../tours"
@@ -69,7 +69,12 @@ export function registerTourHandlers(
         } catch (error) {
             if (signal.aborted)
                 return { ok: false, cancelled: true }
-            throw error
+            // Thrown, it would reach the renderer behind Electron's own words and without the agent's.
+            return {
+                ok: false,
+                reason: error instanceof Error ? error.message : String(error),
+                output: error instanceof UnfinishedTour ? error.answer : undefined,
+            }
         } finally {
             generations.delete(generationId)
         }

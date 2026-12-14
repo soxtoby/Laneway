@@ -6470,7 +6470,8 @@ var overview = strictObject({
   risk: text.meta({ description: "How risky merging is, and why" }),
   issue: text.optional(),
   walkStart: id.optional().meta({ description: "The screen the walk through the app starts at" }),
-  walkIntro: text.optional().meta({ description: "How to walk through the app, such as who to sign in as" })
+  walkIntro: text.optional().meta({ description: "How to walk through the app, such as who to sign in as" }),
+  noScreens: text.optional().meta({ description: "Why it shows no screens of the app. A tour without screens needs it" })
 });
 var lane = strictObject({ id, label: text });
 var seam = strictObject({
@@ -7773,6 +7774,10 @@ function resolveTour(source, options) {
     problems.push(`seam: unknown lane ${source.seam.afterLane}`);
   if (source.overview.walkStart && !screenIds.has(source.overview.walkStart))
     problems.push(`overview: unknown screen ${source.overview.walkStart}`);
+  if (!screenIds.size && !source.overview.noScreens)
+    problems.push("overview: a tour without screens says why in noScreens");
+  if (screenIds.size && source.overview.noScreens)
+    problems.push("overview: noScreens says why there are no screens, but the tour has some");
   let screens = [];
   for (let screen of source.screens ?? []) {
     let where = `screen ${screen.id}`;
