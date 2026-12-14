@@ -7254,6 +7254,7 @@ function imageSize(bytes) {
 
 // tour/src/publish.ts
 var github = "https://github.com";
+var tourHost = "https://tour.laneway.dev";
 
 class PublishError extends Error {
   problems;
@@ -7285,14 +7286,13 @@ async function signIn(address, options, publishing) {
 function signedIn(instance, publishesTo) {
   if (publishesTo == instance)
     return `Signed in: tours publish to ${instance} from now on`;
-  let still = publishesTo ? `Tours still publish to ${publishesTo}` : "You have no default instance";
-  return `Signed in to ${instance}. ${still}: name ${instance} with --to, adding --make-default to publish there from now on`;
+  return `Signed in to ${instance}. Tours still publish to ${publishesTo}: name ${instance} with --to, adding --make-default to publish there from now on`;
 }
 async function publishTour(folder, to, publishing, options = {}) {
   let tour = parseTour(JSON.parse(readFileSync(join(folder, "tour.json"), "utf8")));
   if (!tour.ok)
     throw new PublishError("This isn't a tour to publish.", tour.problems);
-  let instance = to == undefined ? defaultInstance() : origin(to);
+  let instance = to == undefined ? defaultInstance(readSignIns()) : origin(to);
   let answer = await publishSnapshot(tour.value, folder, instance, publishing, options);
   record2(folder, answer.url, publishing);
   return answer;
@@ -7343,11 +7343,8 @@ async function unpublishTour(address, publishing, options = {}) {
     throw new PublishError(answer.error ?? `The instance answered ${response.status}.`);
   }
 }
-function defaultInstance() {
-  let instance = readSignIns().default;
-  if (!instance)
-    throw new PublishError("You have no default instance to publish to: name one with --to, adding --make-default to publish there from now on.");
-  return instance;
+function defaultInstance(signIns) {
+  return signIns.default ?? tourHost;
 }
 function origin(address) {
   let url = URL.canParse(address) ? new URL(address) : undefined;
@@ -7377,9 +7374,9 @@ async function signInTo(instance, options, publishing, { choosing, waiting }) {
   signIns.instances[instance] = { ...app, ...tokens };
   delete signIns.begun[instance];
   writeSignIns(signIns);
-  let current = signIns.default;
-  let question = current ? `Publish tours to ${instance} from now on, instead of ${current}?` : `Publish tours to ${instance} from now on?`;
-  let chosen = options.makeDefault || choosing && current != instance && !!publishing.ask && await publishing.ask(question, !current);
+  let current = defaultInstance(signIns);
+  let question = `Publish tours to ${instance} from now on, instead of ${current}?`;
+  let chosen = options.makeDefault || choosing && current != instance && !!publishing.ask && await publishing.ask(question, !signIns.default);
   if (chosen) {
     signIns = readSignIns();
     signIns.default = instance;
@@ -7896,8 +7893,9 @@ verify     Checks a built tour against its commits in the repository.
 sign-in    Signs in to GitHub for a tour-web instance, such as https://tours.example.com, so
            you can publish to it: entering the code it gives at GitHub is how you agree to
            send tours there. In a terminal, it asks whether to make the instance your default.
-publish    Publishes a built tour to your default tour-web instance, or --to, prints its
-           address, and adds it to published.json in the tour's folder. It signs in first to
+publish    Publishes a built tour to your default tour-web instance, which is
+           https://tour.laneway.dev until you choose another, or --to, prints its address,
+           and adds it to published.json in the tour's folder. It signs in first to
            an instance you haven't signed in to, or whose sign-in has lapsed: in a terminal,
            as sign-in does; elsewhere, as when an agent runs it, it gives GitHub's code and
            ends, and publishes when run again once the code is entered.

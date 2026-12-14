@@ -1,4 +1,5 @@
-import { GenerateTourSchema, providerNames, tourHost, type TourOpenResult, TourSettingsSchema } from "@laneway/shared"
+import { GenerateTourSchema, providerNames, type TourOpenResult, TourSettingsSchema } from "@laneway/shared"
+import { tourHost } from "@laneway/tour/publish"
 import { app, BrowserWindow, dialog, ipcMain } from "electron"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"

@@ -27,8 +27,9 @@ verify     Checks a built tour against its commits in the repository.
 sign-in    Signs in to GitHub for a tour-web instance, such as https://tours.example.com, so
            you can publish to it: entering the code it gives at GitHub is how you agree to
            send tours there. In a terminal, it asks whether to make the instance your default.
-publish    Publishes a built tour to your default tour-web instance, or --to, prints its
-           address, and adds it to published.json in the tour's folder. It signs in first to
+publish    Publishes a built tour to your default tour-web instance, which is
+           https://tour.laneway.dev until you choose another, or --to, prints its address,
+           and adds it to published.json in the tour's folder. It signs in first to
            an instance you haven't signed in to, or whose sign-in has lapsed: in a terminal,
            as sign-in does; elsewhere, as when an agent runs it, it gives GitHub's code and
            ends, and publishes when run again once the code is entered.

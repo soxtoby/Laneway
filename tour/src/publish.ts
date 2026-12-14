@@ -9,7 +9,7 @@ import { matchesScreenshot } from "./images"
 // that's how they agree to send tours there. Publishing signs in first where it needs to. In a terminal, it waits for
 // the code; where no one can answer, as when an agent runs it, it gives the code and ends, and finishes signing in when
 // run again. Tours go to the author's default instance unless told another: one they chose, by answering yes when asked
-// in a terminal, or with --make-default.
+// in a terminal, or with --make-default, or else Laneway's own, which, like any instance, gets nothing until they sign in to it.
 // Signing in is GitHub's device flow through the instance's own GitHub App, which needs no secret of the App's. The
 // token, the token that renews it, and the App and GitHub that granted them are kept for the instance in the user's own
 // settings, and renewing asks that GitHub, never the instance.
@@ -72,6 +72,9 @@ interface SignIns {
 
 let github = "https://github.com"
 
+/** Laneway's own instance, where tours go until their author chooses another. */
+export let tourHost = "https://tour.laneway.dev"
+
 export class PublishError extends Error {
     constructor(message: string, readonly problems: string[] = []) {
         super(message)
@@ -102,11 +105,10 @@ export async function signIn(address: string, options: SignInOptions, publishing
     return signedIn(instance, (await signInTo(instance, options, publishing, { choosing: true, waiting: true })).publishesTo)
 }
 
-function signedIn(instance: string, publishesTo: string | undefined) {
+function signedIn(instance: string, publishesTo: string) {
     if (publishesTo == instance)
         return `Signed in: tours publish to ${instance} from now on`
-    let still = publishesTo ? `Tours still publish to ${publishesTo}` : "You have no default instance"
-    return `Signed in to ${instance}. ${still}: name ${instance} with --to, adding --make-default to publish there from now on`
+    return `Signed in to ${instance}. Tours still publish to ${publishesTo}: name ${instance} with --to, adding --make-default to publish there from now on`
 }
 
 /**
@@ -119,7 +121,7 @@ export async function publishTour(folder: string, to: string | undefined, publis
     if (!tour.ok)
         throw new PublishError("This isn't a tour to publish.", tour.problems)
 
-    let instance = to == undefined ? defaultInstance() : origin(to)
+    let instance = to == undefined ? defaultInstance(readSignIns()) : origin(to)
     let answer = await publishSnapshot(tour.value, folder, instance, publishing, options)
     record(folder, answer.url, publishing)
     return answer
@@ -190,11 +192,9 @@ export async function unpublishTour(address: string, publishing: Publishing, opt
     }
 }
 
-function defaultInstance() {
-    let instance = readSignIns().default
-    if (!instance)
-        throw new PublishError("You have no default instance to publish to: name one with --to, adding --make-default to publish there from now on.")
-    return instance
+/** Where tours go unless told another: the instance their author chose, or else Laneway's own. */
+function defaultInstance(signIns: SignIns) {
+    return signIns.default ?? tourHost
 }
 
 /** An address's origin, such as https://tours.example.com, however it was written. */
@@ -220,8 +220,8 @@ function record(folder: string, url: string, publishing: Publishing) {
 /**
  * Signs in at the GitHub the instance names, which must be `options.githubUrl`, or else GitHub itself, `waiting` for
  * GitHub's code to be entered, or else ending to finish when run again. The instance becomes the default when
- * `options.makeDefault` says so, or when `choosing` and whoever runs the tool says yes when asked: suggested for the
- * first, not for one in place of another. With no one to ask, it doesn't. Returns the new token and the default.
+ * `options.makeDefault` says so, or when `choosing` and whoever runs the tool says yes when asked: suggested until they've
+ * chosen one, not for one in place of their choice. With no one to ask, it doesn't. Returns the new token and the default.
  */
 async function signInTo(instance: string, options: SignInOptions, publishing: Publishing, { choosing, waiting }: { choosing: boolean; waiting: boolean }) {
     let config = await getJson<App>(`${instance}/api/config`)
@@ -236,9 +236,9 @@ async function signInTo(instance: string, options: SignInOptions, publishing: Pu
     signIns.instances[instance] = { ...app, ...tokens }
     delete signIns.begun[instance]
     writeSignIns(signIns)
-    let current = signIns.default
-    let question = current ? `Publish tours to ${instance} from now on, instead of ${current}?` : `Publish tours to ${instance} from now on?`
-    let chosen = options.makeDefault || (choosing && current != instance && !!publishing.ask && await publishing.ask(question, !current))
+    let current = defaultInstance(signIns)
+    let question = `Publish tours to ${instance} from now on, instead of ${current}?`
+    let chosen = options.makeDefault || (choosing && current != instance && !!publishing.ask && await publishing.ask(question, !signIns.default))
     if (chosen) {
         signIns = readSignIns()
         signIns.default = instance

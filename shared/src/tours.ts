@@ -2,8 +2,6 @@ import { z } from "zod"
 import { AISettingsSchema } from "./ai"
 import { DiffSourceSchema } from "./changes"
 
-export let tourHost = "https://tour.laneway.dev"
-
 export let TourSettingsSchema = z.object({
     ai: AISettingsSchema.omit({ prompt: true }).optional(),
     server: z.string().trim().refine(address => {

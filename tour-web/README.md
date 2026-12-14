@@ -58,9 +58,9 @@ node <skill folder>/laneway-tour.mjs publish <tour folder> --to https://<instanc
 
 Publishing to an instance you haven't signed in to, or whose sign-in has lapsed, names the instance and gives a code to enter at GitHub. In a terminal, it waits for you to enter it. Where no one can answer, as when an agent publishes, it ends there: the agent passes the code on, and publishes again once you've entered it. `sign-in https://<instance>` signs in without publishing. The tool keeps the token and the one that renews it in your user settings (`%LOCALAPPDATA%\laneway-tour` or `~/.config/laneway-tour`), so you don't sign in again for up to six months. An instance that signs in somewhere other than GitHub, such as a GitHub Enterprise Server, needs `--github <its address>`.
 
-In a terminal, signing in asks whether to make the instance your default, suggesting yes for your first. `--make-default` does without asking, and is the only way where no one can answer.
+`laneway-tour publish <tour folder>` publishes to your default instance, which is Laneway's own, https://tour.laneway.dev, until you choose another; `--to <instance>` names another. In a terminal, signing in asks whether to make the instance your default, suggesting yes until you've chosen one. `--make-default` does without asking, and is the only way where no one can answer.
 
-From then on, `laneway-tour publish <tour folder>` publishes to your default instance; `--to <instance>` names another. It prints the tour's address, which goes in its pull request, and adds the address to `published.json` in the tour's folder. A tour whose patches don't match its commits on GitHub is refused. One whose commits GitHub doesn't have yet is published as not checked, and checked again as it's read.
+Publishing prints the tour's address, which goes in its pull request, and adds the address to `published.json` in the tour's folder. A tour whose patches don't match its commits on GitHub is refused. One whose commits GitHub doesn't have yet is published as not checked, and checked again as it's read.
 
 ## Running it locally
 

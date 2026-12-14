@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test"
+import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test"
 import { spawn } from "node:child_process"
 import { readFileSync, renameSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
@@ -71,7 +71,7 @@ test(
         expect([published.code, published.stdout.split("/t/")[0], published.stderr]).toEqual([
             0,
             instance.url,
-            `Signed in to ${instance.url}. You have no default instance: name ${instance.url} with --to, adding --make-default to publish there from now on\n`,
+            `Signed in to ${instance.url}. Tours still publish to https://tour.laneway.dev: name ${instance.url} with --to, adding --make-default to publish there from now on\n`,
         ])
         expect(instance.requests).toEqual(["GET /api/config", "GET /api/config", "GET /api/config", "POST /api/tours"])
         expect(instance.github.requests.filter(request => request == "POST /login/device/code")).toHaveLength(1)
@@ -122,7 +122,7 @@ test("publish to an instance signed in to by hand renews its token, records each
 
     expect([signedIn.code, signedIn.stdout, signedIn.stderr]).toEqual([
         0,
-        `Signed in to ${instance.url}. You have no default instance: name ${instance.url} with --to, adding --make-default to publish there from now on\n`,
+        `Signed in to ${instance.url}. Tours still publish to https://tour.laneway.dev: name ${instance.url} with --to, adding --make-default to publish there from now on\n`,
         `To publish tours to ${instance.url}, sign in to GitHub: open ${instance.github.url}/login/device and enter WDJB-MJHT\n`,
     ])
     expect([first.code, first.stderr, renewed.code, renewed.stderr]).toEqual([0, "", 0, ""])
@@ -156,15 +156,15 @@ test("sign-in where no one can answer leaves the default be, which --make-defaul
     expect([toFirst, made, toOther].map(result => [result.code, result.stdout.split("/t/")[0]])).toEqual([[0, first.url], [0, other.url], [0, other.url]])
 }, 60000)
 
-test("sign-in to the first instance in a terminal asks whether to make it the default, suggesting yes", async () => {
+test("sign-in in a terminal, before choosing a default, asks whether to publish there instead of Laneway's own instance, suggesting yes", async () => {
     let instance = await startInstance()
     let sut = terminal(false)
 
     let result = await signIn(instance.url, { githubUrl: instance.github.url }, sut.publishing)
 
-    expect(sut.asked).toEqual([[`Publish tours to ${instance.url} from now on?`, true]])
+    expect(sut.asked).toEqual([[`Publish tours to ${instance.url} from now on, instead of https://tour.laneway.dev?`, true]])
     expect(result).toBe(
-        `Signed in to ${instance.url}. You have no default instance: name ${instance.url} with --to, adding --make-default to publish there from now on`,
+        `Signed in to ${instance.url}. Tours still publish to https://tour.laneway.dev: name ${instance.url} with --to, adding --make-default to publish there from now on`,
     )
 }, 60000)
 
@@ -268,14 +268,18 @@ test("publish names missing or resized screenshots before signing in", async () 
     expect(resized.stderr).toContain("Rebuild")
 }, 30000)
 
-test("publish without --to and no default instance says how to sign in and choose one", async () => {
-    let result = await run("publish", folder)
+test("publish without --to, before choosing a default, signs in to Laneway's own instance before sending it anything", async () => {
+    // Laneway's own instance is real, so it's never reached from here.
+    let fetching = spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 503 }))
+    try {
+        let publishing = publishTour(folder, undefined, terminal().publishing)
 
-    expect([result.code, result.stderr]).toEqual([
-        1,
-        "You have no default instance to publish to: name one with --to, adding --make-default to publish there from now on.\n",
-    ])
-}, 60000)
+        await expect(publishing).rejects.toThrow("https://tour.laneway.dev/api/config answered 503")
+        expect(fetching.mock.calls.map(([input]) => String(input))).toEqual(["https://tour.laneway.dev/api/config"])
+    } finally {
+        fetching.mockRestore()
+    }
+})
 
 test("verifies a built tour against the repository it's of", async () => {
     let edited = structuredClone(tour)
