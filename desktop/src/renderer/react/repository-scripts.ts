@@ -17,6 +17,8 @@ export interface ScriptEditorSnapshot extends IconChoice {
     name: string
     command: string
     terminal: boolean
+    /** Runs by itself in each worktree the desktop creates; never a File Script. */
+    runOnCreate: boolean
     /** Saved for every repository, rather than only the one that opened the editor. */
     global: boolean
     /** A File Script, which a file's menu opened the editor for. */
@@ -47,6 +49,11 @@ export interface RepositoryScriptsController extends Store<ScriptEditorSnapshot>
      * path, and makes it the one the repository's file buttons repeat.
      */
     runOnFile(repositoryId: string, path: string, scriptId: string, file: ScriptFile): Promise<void>
+    /**
+     * Runs the repository's scripts that run in each new worktree in the one just created at `path`, one after another
+     * in the order its script menu lists them, leaving what its script buttons repeat as it was.
+     */
+    runInNewWorktree(repositoryId: string, path: string): Promise<void>
     /** A repository's File Scripts, the same object until one of them or the one repeated changes. */
     fileScripts(repositoryId: string): FileScripts | undefined
     /** Opens the editor for a new script, a File Script from a file's menu. */
@@ -55,6 +62,7 @@ export interface RepositoryScriptsController extends Store<ScriptEditorSnapshot>
     setName(name: string): void
     setCommand(command: string): void
     setTerminal(terminal: boolean): void
+    setRunOnCreate(runOnCreate: boolean): void
     setGlobal(global: boolean): void
     /** Saves the script being edited, a new one last; nothing saves while its name or command is empty. */
     save(): void
@@ -146,7 +154,14 @@ function withScripts(workspace: Workspace, repositoryId: string, global: Reposit
  * deleting applies at once with Undo. Untouched initials follow the name as it is typed.
  */
 export function createRepositoryScripts({ api, notify, workspace, platform, change, copy }: ScriptsOptions): RepositoryScriptsController {
-    let store = createStore<ScriptEditorSnapshot>({ name: "", command: "", terminal: false, global: false, ...iconChoice(undefined, "monogram", "") })
+    let store = createStore<ScriptEditorSnapshot>({
+        name: "",
+        command: "",
+        terminal: false,
+        runOnCreate: false,
+        global: false,
+        ...iconChoice(undefined, "monogram", ""),
+    })
     let state = store.snapshot
     let update = (change: Partial<ScriptEditorSnapshot>) => store.publish({ ...state(), ...change })
     let images = imageScanner(api, update)
@@ -171,6 +186,7 @@ export function createRepositoryScripts({ api, notify, workspace, platform, chan
             name: script?.name ?? "",
             command: script?.command ?? "",
             terminal: script?.terminal == true,
+            runOnCreate: script?.runOnCreate == true,
             global,
             target,
             ...choice,
@@ -227,6 +243,13 @@ export function createRepositoryScripts({ api, notify, workspace, platform, chan
                 await report(name, () => scriptId == copyPathScriptId ? copy(file.path).then(() => {}) : api.runScript(repositoryId, path, scriptId, file))
         },
 
+        // One script may set up what the next needs, such as installing packages before a build.
+        async runInNewWorktree(repositoryId, path) {
+            let scripts = worktreeScripts(availableScripts(workspace()?.scripts, repository(repositoryId))).filter(script => script.runOnCreate)
+            for (let script of scripts)
+                await report(script.name, () => api.runScript(repositoryId, path, script.id))
+        },
+
         fileScripts(repositoryId) {
             let current = workspace()
             let shown = repository(repositoryId)
@@ -265,12 +288,16 @@ export function createRepositoryScripts({ api, notify, workspace, platform, chan
             update({ terminal })
         },
 
+        setRunOnCreate(runOnCreate) {
+            update({ runOnCreate })
+        },
+
         setGlobal(global) {
             update({ global })
         },
 
         save() {
-            let { repositoryId, scriptId, name, command, terminal, global: toGlobal, target } = state()
+            let { repositoryId, scriptId, name, command, terminal, runOnCreate, global: toGlobal, target } = state()
             let current = workspace()
             let opened = repository()
             let global = current?.scripts ?? []
@@ -286,7 +313,7 @@ export function createRepositoryScripts({ api, notify, workspace, platform, chan
                 command: command.trim(),
                 ...icon ? { icon } : {},
                 ...terminal ? { terminal } : {},
-                ...target ? { target } : {},
+                ...target ? { target } : { ...runOnCreate ? { runOnCreate } : {} },
             })
             if (!repositoryId || !current || !opened || !parsed.success)
                 return

@@ -1,5 +1,5 @@
 import { parseWorkspacePresentation } from "@laneway/settings"
-import type { RepositoryScript, Workspace } from "@laneway/shared"
+import type { RepositoryScript, ScriptRunResult, Workspace } from "@laneway/shared"
 import { describe, expect, test } from "bun:test"
 import type { Notice } from "../src/renderer/react/notice"
 import { createRepositoryScripts } from "../src/renderer/react/repository-scripts"
@@ -191,10 +191,68 @@ describe("File Scripts", () => {
     })
 })
 
-/** A scripts controller over a workspace of repositories, each with the scripts given, which keeps what it changes. */
+describe("Scripts that run in each new worktree", () => {
+    let created = "D:\\Source\\first.worktrees\\topic"
+
+    test("running them runs only those, those for every repository first, and leaves what the script buttons repeat", async () => {
+        let scenario = scriptsScenario(
+            { scripts: [{ ...editor, runOnCreate: true }, terminal, { ...code, runOnCreate: true }] },
+            [{ scripts: [{ ...build, runOnCreate: true }], lastScriptId: "terminal" }],
+        )
+
+        await scenario.scripts.runInNewWorktree(scenario.ids[0], created)
+
+        expect(scenario.runs).toEqual([[scenario.ids[0], created, "editor"], [scenario.ids[0], created, "build"]])
+        expect(scenario.lastScripts()).toEqual(["terminal"])
+    })
+
+    test("running them starts each once the one before has finished, even when it failed, and reports the failure", async () => {
+        let finishEditor: (result: ScriptRunResult) => void = () => {}
+        let scenario = scriptsScenario(
+            { scripts: [{ ...editor, runOnCreate: true }] },
+            [{ scripts: [{ ...build, runOnCreate: true }] }],
+            scriptId => scriptId == "editor" ? new Promise(resolve => finishEditor = resolve) : Promise.resolve({ ok: true }),
+        )
+
+        let running = scenario.scripts.runInNewWorktree(scenario.ids[0], created)
+        await Promise.resolve()
+        let startedFirst = scenario.runs.map(run => run[2])
+        finishEditor({ ok: false, message: "It exited with code 1." })
+        await running
+
+        expect(startedFirst).toEqual(["editor"])
+        expect(scenario.runs.map(run => run[2])).toEqual(["editor", "build"])
+        expect(scenario.notices.map(notice => notice.message)).toEqual(["Editor failed. It exited with code 1."])
+    })
+
+    test("saving one keeps that it runs in each new worktree, and unticking it saves it without", () => {
+        let scenario = scriptsScenario({}, [{}])
+
+        scenario.scripts.create(scenario.ids[0])
+        scenario.scripts.setName("Install")
+        scenario.scripts.setCommand("bun install")
+        scenario.scripts.setRunOnCreate(true)
+        scenario.scripts.save()
+        let [saved] = scenario.workspace().repositories[0].scripts!
+        scenario.scripts.edit(scenario.ids[0], saved.id)
+        let reopened = scenario.scripts.snapshot().runOnCreate
+        scenario.scripts.setRunOnCreate(false)
+        scenario.scripts.save()
+
+        expect(saved).toEqual({ id: saved.id, name: "Install", command: "bun install", runOnCreate: true })
+        expect(reopened).toBe(true)
+        expect(scenario.workspace().repositories[0].scripts).toEqual([{ id: saved.id, name: "Install", command: "bun install" }])
+    })
+})
+
+/**
+ * A scripts controller over a workspace of repositories, each with the scripts given, which keeps what it changes.
+ * Every script it runs succeeds at once, unless `result` answers otherwise.
+ */
 function scriptsScenario(
     saved: Pick<Workspace, "scripts">,
     repositories: Pick<Workspace["repositories"][number], "scripts" | "lastScriptId" | "lastFileScriptId">[],
+    result: (scriptId: string) => Promise<ScriptRunResult> = async () => ({ ok: true }),
 ) {
     let names = ["first", "second", "third"]
     let workspace: Workspace = {
@@ -206,9 +264,9 @@ function scriptsScenario(
     let copied: string[] = []
     let scripts = createRepositoryScripts({
         api: fakeLaneway({
-            runScript: async (...run) => {
+            runScript: (...run) => {
                 runs.push(run)
-                return { ok: true }
+                return result(run[2])
             },
         }),
         notify(notice) {

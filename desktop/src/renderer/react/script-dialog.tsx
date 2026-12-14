@@ -81,6 +81,15 @@ function ScriptFields({ scripts, state, repository, global }: {
             >
                 Open in a terminal
             </Checkbox>
+            {!onFile && (
+                <Checkbox
+                    isSelected={state.runOnCreate}
+                    onChange={scripts.setRunOnCreate}
+                    description="Laneway runs it by itself in each worktree it creates, once the worktree is checked out. Several run one at a time, in the script menu's order."
+                >
+                    Run in each new worktree
+                </Checkbox>
+            )}
             <Checkbox
                 isSelected={state.global}
                 onChange={scripts.setGlobal}

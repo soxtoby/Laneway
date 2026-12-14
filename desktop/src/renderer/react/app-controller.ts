@@ -356,6 +356,9 @@ export function createAppController(api: Api): AppController {
                 let target = checkoutLabel ? `“${checkoutLabel}”` : "the commit"
                 offerUndo(repositoryId, "worktree.checked-out", `Checked out ${target} in ${into} (detached).`)
             }
+            // A script such as an install can run for minutes, so the checkout finishes, freeing other operations, without waiting.
+            if (request.action == "create" && createdPath)
+                void scripts.runInNewWorktree(repositoryId, createdPath)
         },
         transitioned: (repositoryId, path, paths) => {
             if (!path)

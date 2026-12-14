@@ -165,6 +165,34 @@ describe("React repository scripts", () => {
         expect(scenario.saved().scripts).toMatchObject([{ name: "Editor", command: "code ." }])
         expect(button(header(), "Run Editor") != null).toBe(true)
     })
+
+    test("a script ticked in its dialog to run in each new worktree runs in the one a branch column checks its branch out in", async () => {
+        let scenario = await withScripts([{ id: "install", name: "Install", command: "bun install" }], "open-folder")
+        let main = scenario.graph.branches[0]!
+        let saved = scenario.saved()
+        saved.repositories[0]!.columns.push({ kind: "branch", id: main.id, ref: main.preferredRef, lastSeenObjectId: main.tip, width: 380 })
+        await scenario.api.updateWorkspace(saved)
+        let createdPath = "D:\\Source\\inspection.worktrees\\main"
+        let runs: unknown[][] = []
+        let app = await startReactApp({
+            ...scenario.api,
+            executeWorktree: async () => ({ ok: true, createdPath }),
+            runScript: async (...run) => {
+                runs.push(run)
+                return { ok: true }
+            },
+        })
+
+        await app.act(() => press(button(header(), "Scripts")))
+        await app.act(() => press(menuItem("Configure Install")))
+        await app.act(() => press(checkbox("Run in each new worktree")))
+        await app.act(() => submit(dialog().querySelector("form")!))
+        await app.act(() => press(button(columnElement(main.id), "Check out branch")))
+        await app.act(() => press(menuItem("New worktree")))
+
+        expect(scenario.saved().repositories[0]!.scripts).toEqual([{ id: "install", name: "Install", command: "bun install", runOnCreate: true }])
+        expect(runs).toEqual([[scenario.graph.repositoryId, createdPath, "install"]])
+    })
 })
 
 async function withScripts(scripts: RepositoryScript[], lastScriptId: string, everyRepository?: RepositoryScript[]) {
@@ -176,7 +204,11 @@ async function withScripts(scripts: RepositoryScript[], lastScriptId: string, ev
 }
 
 function header() {
-    return document.querySelector<HTMLElement>("[data-column-id='branch:refs/heads/feature/laneway'] header")!
+    return columnElement("branch:refs/heads/feature/laneway").querySelector<HTMLElement>("header")!
+}
+
+function columnElement(id: string) {
+    return document.querySelector<HTMLElement>(`[data-column-id='${id}']`)!
 }
 
 function runIcon() {

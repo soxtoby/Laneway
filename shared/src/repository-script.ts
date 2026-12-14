@@ -19,6 +19,8 @@ export interface RepositoryScript {
     terminal?: boolean
     /** A File Script runs on a file, from the file's own button; any other runs on the worktree, from its column's. */
     target?: "file"
+    /** Also runs by itself in each worktree the desktop creates, once it's created; a File Script never does. */
+    runOnCreate?: boolean
 }
 
 /** The script every repository has, which can't be changed or removed: opening the worktree in the file manager. */
@@ -58,4 +60,5 @@ export let RepositoryScriptSchema: z.ZodType<RepositoryScript> = z.object({
     icon: RepositoryIconSchema.optional(),
     terminal: z.boolean().optional(),
     target: z.literal("file").optional(),
+    runOnCreate: z.boolean().optional(),
 })
