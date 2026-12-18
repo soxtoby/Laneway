@@ -63,6 +63,7 @@
 
 ### Fixed
 
+- If a commit or amend fails, the AI-generated title and message stay in the form so you can edit them or retry without generating them again.
 - Generating a tour uses local Git LFS files and leaves missing ones as pointers, so a failed download no longer blocks checkout.
 - Generate tours when the repository and the system temporary folder are on different drives.
 - Large file lists respond faster when you hover, move with the arrow keys, or select files.

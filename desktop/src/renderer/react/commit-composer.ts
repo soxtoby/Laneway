@@ -168,6 +168,11 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
             throw new Error("Working Changes changed. Review the files and try again.")
         if (!immediate && !token)
             throw new Error(state().error ?? "Refresh Working Changes and try again.")
+        if (request.action == "commit" && expectedToken) {
+            // Once the preview matches, keep the generated message for retries and hook review.
+            let { title, message } = request
+            set(request.amend ? { amend: { title, message } } : { draft: { ...state().draft, title, message } })
+        }
         let response = await api.localOperation(repositoryId, request, token)
         if (!response.ok) {
             // A rejected token means Working Changes moved on; show the current files for another attempt.
@@ -269,10 +274,8 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
             }
         }
         let result = await run({ action: "commit", path, title, message, ...(amend ? { amend: true } : {}), acceptHooks: hook?.hookToken }, expectedToken)
-        if (result.status == "hook-review") {
-            // Continue must use the message the hooks saw, without generating again.
-            return set(amend ? { hook: result, amend: { title, message } } : { hook: result, draft: { ...draft, title, message } })
-        }
+        if (result.status == "hook-review")
+            return set({ hook: result })
         if (amend) {
             set({ hook: undefined, composing: false, amend: undefined })
             return notify({ code: "commit.amended", message: result.message ?? "Commit amended.", transient: !result.message })

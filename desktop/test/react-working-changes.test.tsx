@@ -539,6 +539,44 @@ describe("React Working Changes", () => {
         expect(attempts).toBe(1)
     })
 
+    test.each(["commit", "amend"])("a failed %s keeps the generated message for retry", async action => {
+        let { api } = inspectionScenario()
+        let commits: LocalRequest[] = []
+        let generations = 0
+        let app = await startReactApp({
+            ...api,
+            getState: async () => ({ ...await api.getState(), settings: { ...appState().settings, ai: { provider: "codex" } } }),
+            generateCommitMessage: async () => {
+                generations++
+                return { title: "Update the file", message: "Explain the change", tree: "tree" }
+            },
+            localOperation: async (_id, request) => {
+                if (request.action == "commit-info")
+                    return previewResult({ lastCommit: { objectId: "4".repeat(40), title: "Old title", message: "" } })
+                commits.push(request)
+                return commits.length == 1
+                    ? { ok: true, result: { type: "result", command: "local", status: "failed", message: "Hook failed" } }
+                    : performed()
+            },
+        })
+        if (action == "amend") {
+            await app.act(() => press(button(workingChanges(), "More commit actions")))
+            await app.act(() => press(menuItem("Amend last commit…")))
+            await app.act(() => type(input("Commit title"), ""))
+        } else {
+            await app.act(() => press(button(workingChanges(), "Commit…")))
+        }
+        let submit = () => press(button(workingChanges(), action == "amend" ? "Amend with staged (2)" : "Commit staged (2)"))
+        await app.act(submit)
+        expect(workingChanges().textContent).toContain("Hook failed")
+        expect(input("Commit title").value).toBe("Update the file")
+        expect(input("Commit message").value).toBe("Explain the change")
+
+        await app.act(submit)
+        expect(commits[1]).toEqual(commits[0])
+        expect(generations).toBe(1)
+    })
+
     test("a commit whose hooks change files waits for Continue, which accepts them", async () => {
         let scenario = inspectionScenario()
         let commits: LocalRequest[] = []
