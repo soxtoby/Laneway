@@ -25,7 +25,7 @@ A Walk holds screenshots of the running app, which can capture personal or custo
 
 - The skill has the agent capture screens signed in as a test user, on test data: personal or customer data in a screenshot anyone reading the pull request sees.
 - Open: Laneway's shared instance and its GitHub App still run, holding the tours published to them, until they are taken down.
-- Open: that GitHub keeps a screenshot's areas when it's attached, and serves a private repository's attachments only to its readers, hasn't been checked.
+- Open: that GitHub serves a private repository's attachments only to its readers hasn't been checked. A public repository's are readable by anyone with the address, and an attached screenshot keeps its areas.
 
 ## Accepted risks
 
