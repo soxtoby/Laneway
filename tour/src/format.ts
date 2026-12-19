@@ -158,12 +158,6 @@ export let TourSource = legacySource.extend({
 
 export type TourSource = z.infer<typeof TourSource>
 
-/** What a walk is written from: a tour's screens. A file holding only these fields is a walk's whole source. */
-export let WalkSource = z.looseObject({
-    overview: z.looseObject({ walkIntro: overview.shape.walkIntro }).optional(),
-    screens: z.array(screen.extend({ image: screenshot })).min(1),
-}).meta({ title: "Laneway walk source", description: "A tour.json, or a file with only its screens and its overview's walkIntro" })
-export type WalkSource = z.infer<typeof WalkSource>
 export type LegacySource = z.infer<typeof legacySource>
 export type FocusEntry = z.infer<typeof focusEntry>
 
@@ -290,11 +284,6 @@ export function parseSource(input: unknown): Parsed<TourSource | LegacySource> {
     return parse(input, TourSource, tourFormat, tourVersion, "tour")
 }
 
-export function parseWalkSource(input: unknown): Parsed<WalkSource> {
-    let result = WalkSource.safeParse(input)
-    return result.success ? { ok: true, value: result.data } : { ok: false, problems: problems(result.error) }
-}
-
 /** Detect accidental edits between builds before pairing authored and generated arrays by position. */
 export function sourceHash(source: TourSource) {
     let json = JSON.stringify(source)
@@ -314,12 +303,12 @@ export function parseTour(input: unknown, purpose: "read" | "build" = "read"): P
     let parsed = parse(input, tourDocument, tourFormat, tourVersion, "tour")
     if (!parsed.ok) {
         if (purpose == "read" && header.format == tourFormat && parseSource(input).ok)
-            return { ok: false, problems: ["This tour needs to be built. Run laneway-tour build tour.json."] }
+            return { ok: false, problems: ["This tour needs to be built. Run tour-tool build tour.json."] }
         return parsed
     }
     let { resolved, ...source } = parsed.value
     if (sourceHash(source) != resolved.sourceHash || !matchesSource(source, resolved))
-        return { ok: false, problems: ["This tour has changed since it was built. Run laneway-tour build tour.json again."] }
+        return { ok: false, problems: ["This tour has changed since it was built. Run tour-tool build tour.json again."] }
 
     return { ok: true, value: snapshot(source, resolved) }
 }
@@ -432,7 +421,7 @@ function issuePath(path: PropertyKey[]) {
     return path.reduce<string>((text, part) => typeof part == "number" ? `${text}[${part}]` : text ? `${text}.${String(part)}` : String(part), "") || "(top)"
 }
 
-/** The JSON Schema of the authored fields, the complete built tour.json, or the fields a walk is written from. */
-export function jsonSchema(kind: "source" | "tour" | "walk") {
-    return z.toJSONSchema({ source: TourSource, tour: tourDocument, walk: WalkSource }[kind], { target: "draft-2020-12" })
+/** The JSON Schema of the authored fields, or the complete built tour.json. */
+export function jsonSchema(kind: "source" | "tour") {
+    return z.toJSONSchema({ source: TourSource, tour: tourDocument }[kind], { target: "draft-2020-12" })
 }

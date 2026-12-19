@@ -1,7 +1,7 @@
 import type { BuildOutput } from "bun"
 import { dirname, resolve } from "node:path"
 
-// Bun builds the desktop app and its ACP adapters into `out/`.
+// Bun builds the desktop app, its ACP adapters and its tour tool into `out/`.
 
 export let desktop = resolve(import.meta.dir, "..")
 export let out = resolve(desktop, "out")
@@ -21,6 +21,18 @@ export async function buildAdapters() {
         return reported(provider + " ACP", result)
     }))
     return builds.every(Boolean)
+}
+
+/** The tool an agent builds and checks a generated tour with, as one file that runs on Node with Git alone. */
+export async function buildTourTool(outdir = resolve(out, "main")) {
+    let result = await Bun.build({
+        entrypoints: [resolve(desktop, "../tour/src/main.ts")],
+        outdir,
+        naming: "tour-tool.mjs",
+        target: "node",
+        format: "esm",
+    })
+    return reported("tour tool", result)
 }
 
 /** The main process: an ES module bundling Laneway's own packages, with Electron and Node's modules external. */

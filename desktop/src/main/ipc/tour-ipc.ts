@@ -63,7 +63,8 @@ export function registerTourHandlers(
                     })
                     return response == 1
                 }
-                return generateTour(repository, range, ai, join(root, "skills/laneway-tour"), { approve, signal, onTrace })
+                let tools = { skill: join(root, "skills/laneway-tour"), tool: fileURLToPath(new URL("./tour-tool.mjs", import.meta.url)) }
+                return generateTour(repository, range, ai, tools, { approve, signal, onTrace })
             })
             return result ? tours.show(result.tour, result.images, range) : { ok: false, needsProvider: true }
         } catch (error) {

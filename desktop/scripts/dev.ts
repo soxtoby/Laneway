@@ -7,7 +7,7 @@ import type { Subprocess } from "bun"
 import electron from "electron"
 import { mkdirSync, watch } from "node:fs"
 import { relative, resolve } from "node:path"
-import { buildAdapters, buildMain, buildPreload, desktop, reported } from "./bundles"
+import { buildAdapters, buildMain, buildPreload, buildTourTool, desktop, reported } from "./bundles"
 
 let root = resolve(desktop, "..")
 let ownFlags = ["--inspect", "--renderer-only"]
@@ -62,8 +62,8 @@ async function serveRenderer() {
 }
 
 async function buildProcesses() {
-    let [main, preload] = await Promise.all([buildMain(), buildPreload()])
-    return [reported("main", main), reported("preload", preload)].every(Boolean)
+    let [main, preload, tourTool] = await Promise.all([buildMain(), buildPreload(), buildTourTool()])
+    return [reported("main", main), reported("preload", preload), tourTool].every(Boolean)
 }
 
 function launch() {

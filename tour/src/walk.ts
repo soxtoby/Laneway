@@ -1,5 +1,4 @@
 import { z } from "zod"
-import type { Parsed, WalkSource } from "./format"
 import { drawMarks } from "./marks"
 import { decodePng, encodePng, pngText } from "./png"
 
@@ -10,6 +9,64 @@ import { decodePng, encodePng, pngText } from "./png"
 
 export let walkKeyword = "laneway-walk"
 export let walkVersion = 1
+
+let id = z.string().regex(/^[A-Za-z0-9][\w.-]*$/, "Use letters, digits, '_', '-' and '.', starting with a letter or digit")
+let text = z.string().trim().min(1)
+
+let hotspot = z.strictObject({
+    x: z.number().nonnegative(),
+    y: z.number().nonnegative(),
+    w: z.number().positive(),
+    h: z.number().positive(),
+    label: text.meta({ description: "What it does, as its note says" }),
+    to: id.nullish().meta({ description: "The screen it leads to; without one, its note only says what it does" }),
+}).meta({ description: "A clickable area, in the screenshot's pixels" })
+
+let screen = z.strictObject({
+    id,
+    title: text,
+    image: z.string().regex(/^screens\/[\w.-]+\.png$/).meta({ description: "A PNG in screens/ beside the file, such as screens/menu.png" }),
+    col: z.number().nonnegative().meta({ description: "Its step down the flow of screens, from 0" }),
+    row: z.number().nonnegative().meta({ description: "Its place across that step, from 0" }),
+    entry: text.optional().meta({ description: "How a user arrives at it" }),
+    hotspots: z.array(hotspot).optional(),
+})
+
+/** What a walk is written from. */
+export let WalkSource = z.looseObject({
+    overview: z.looseObject({ walkIntro: text.optional().meta({ description: "How to walk through the app, such as who to sign in as" }) }).optional(),
+    screens: z.array(screen).min(1),
+}).meta({ title: "Laneway walk source" })
+export type WalkSource = z.infer<typeof WalkSource>
+
+export type Parsed<T> = { ok: true; value: T } | { ok: false; problems: string[] }
+
+// A tour holds its screens with more than a walk shows of them. Laneway writes a generated tour's walk from the tour.
+let tourOnly = ["short", "requests", "path"]
+
+export function parseWalkSource(input: unknown): Parsed<WalkSource> {
+    let screens = input && typeof input == "object" && "screens" in input ? input.screens : undefined
+    if (Array.isArray(screens)) {
+        let walked = screens.map((entry: unknown) =>
+            entry && typeof entry == "object" ? Object.fromEntries(Object.entries(entry).filter(([key]) => !tourOnly.includes(key))) : entry
+        )
+        input = { ...input as object, screens: walked }
+    }
+    let result = WalkSource.safeParse(input)
+    return result.success ? { ok: true, value: result.data } : {
+        ok: false,
+        problems: result.error.issues.map(issue => `${issuePath(issue.path)}: ${issue.message}`),
+    }
+}
+
+/** The JSON Schema of the fields a walk is written from. */
+export function walkSchema() {
+    return z.toJSONSchema(WalkSource, { target: "draft-2020-12" })
+}
+
+function issuePath(path: PropertyKey[]) {
+    return path.reduce<string>((text, part) => typeof part == "number" ? `${text}[${part}]` : text ? `${text}.${String(part)}` : String(part), "") || "(top)"
+}
 
 export interface Area {
     x: number

@@ -3,9 +3,9 @@ import { matchesScreenshot } from "@laneway/tour/images"
 import { createHash, randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import type { TourRange } from "./generate-tour"
+import type { TourRange, TourWalk } from "./generate-tour"
 
-type Snapshot = { tour: Tour; images: Map<string, Uint8Array> }
+type Snapshot = { tour: Tour; images: Map<string, Uint8Array>; walk?: TourWalk }
 
 /** One local copy per exact diff. A change of model takes effect when the reader chooses Regenerate. */
 export class TourCache {
@@ -30,9 +30,11 @@ export class TourCache {
                 // Replace the tour and all its images together, only after successful generation.
                 let temporary = path + "." + randomUUID()
                 try {
-                    let screens = Object.fromEntries([...result.images].map(([name, bytes]) => [name, Buffer.from(bytes).toString("base64")]))
+                    let { tour, images, walk } = result
+                    let screens = encoded(images)
                     await mkdir(this.directory, { recursive: true })
-                    await writeFile(temporary, JSON.stringify({ tour: result.tour, screens }), { mode: 0o600 })
+                    let saved = { tour, screens, walk: walk && { markdown: walk.markdown, screenshots: encoded(walk.screenshots) } }
+                    await writeFile(temporary, JSON.stringify(saved), { mode: 0o600 })
                     await rename(temporary, path)
                 } catch (error) {
                     // A full disk needn't stop the reader seeing the finished tour.
@@ -45,6 +47,10 @@ export class TourCache {
         this.pending.set(key, task)
         return task
     }
+}
+
+function encoded(files: Map<string, Uint8Array>) {
+    return Object.fromEntries([...files].map(([name, bytes]) => [name, Buffer.from(bytes).toString("base64")]))
 }
 
 async function readSnapshot(path: string, range: TourRange): Promise<Snapshot | undefined> {
@@ -68,7 +74,12 @@ async function readSnapshot(path: string, range: TourRange): Promise<Snapshot | 
                 return
             images.set(screen.image, bytes)
         }
-        return { tour, images }
+        // A tour saved before tours had walks opens without one.
+        let walk: TourWalk | undefined = saved.walk && {
+            markdown: String(saved.walk.markdown),
+            screenshots: new Map(Object.entries(saved.walk.screenshots).map(([name, bytes]) => [name, Buffer.from(String(bytes), "base64")])),
+        }
+        return { tour, images, walk }
     } catch {
         // Missing or damaged copies can be generated again.
         return

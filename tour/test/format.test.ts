@@ -47,8 +47,8 @@ describe("parseTour", () => {
     })
 
     test("on an unbuilt tour, tells the author how to build it", () => {
-        expect(parseTour(recipeSource())).toMatchObject({ ok: false, problems: [expect.stringContaining("laneway-tour build tour.json")] })
-        expect(parseTour({ ...recipeSource(), resolved: {} })).toMatchObject({ ok: false, problems: [expect.stringContaining("laneway-tour build tour.json")] })
+        expect(parseTour(recipeSource())).toMatchObject({ ok: false, problems: [expect.stringContaining("tour-tool build tour.json")] })
+        expect(parseTour({ ...recipeSource(), resolved: {} })).toMatchObject({ ok: false, problems: [expect.stringContaining("tour-tool build tour.json")] })
     })
 
     test("on a missing version, gives the same error when building and opening", () => {

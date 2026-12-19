@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import type { WalkSource } from "../src/format"
 import { decodePng } from "../src/png"
-import { readWalk, screenshotAreas, writeWalk } from "../src/walk"
+import { readWalk, screenshotAreas, type WalkSource, writeWalk } from "../src/walk"
 import { paintedPng, png } from "./fixtures"
 
 describe("writeWalk", () => {
@@ -124,10 +123,9 @@ let paint = [246, 247, 249, 255]
 function shoppingWalk(): WalkSource {
     return {
         overview: { walkIntro: "Open the menu." },
-        screens: [{ id: "sorted", title: "Sorted by aisle", short: "Sorted", image: "screens/list.png", col: 2, row: 3 }, {
+        screens: [{ id: "sorted", title: "Sorted by aisle", image: "screens/list.png", col: 2, row: 3 }, {
             id: "list",
             title: "Shopping list",
-            short: "List",
             image: "screens/list.png",
             col: 0,
             row: 0,
@@ -136,7 +134,6 @@ function shoppingWalk(): WalkSource {
         }, {
             id: "add",
             title: "Add an item",
-            short: "Add",
             image: "screens/add.png",
             col: 2,
             row: 0,

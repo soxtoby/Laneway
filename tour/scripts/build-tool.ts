@@ -1,6 +1,6 @@
-// Bundles the tour command line tool into one file that runs on Node with Git alone, beside the authoring skill that
-// ships it: bun run build:tour. The bundle is committed, so installing the skill installs the tool; a test fails when
-// the committed bundle isn't what this source builds.
+// Bundles the walk tool into one file that runs on Node alone, beside the skill that ships it: bun run build:tour. The
+// bundle is committed, so installing the skill installs the tool; a test fails when the committed bundle isn't what
+// this source builds.
 import { readFileSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 
@@ -17,7 +17,7 @@ export async function buildTool() {
     let built: Awaited<ReturnType<typeof Bun.build>>
     try {
         built = await Bun.build({
-            entrypoints: [resolve(tour, "src/main.ts")],
+            entrypoints: [resolve(tour, "src/walk-main.ts")],
             target: "node",
             format: "esm",
             banner: `#!/usr/bin/env node\n// laneway-tour, from Laneway's tour workspace. It carries zod, under this licence:\n/*\n${zod}\n*/`,
@@ -26,7 +26,7 @@ export async function buildTool() {
         process.chdir(working)
     }
     if (!built.success)
-        throw new AggregateError(built.logs, "The tour tool didn't build")
+        throw new AggregateError(built.logs, "The walk tool didn't build")
     return (await built.outputs[0]!.text()).replace(/\r\n/g, "\n")
 }
 

@@ -3,10 +3,10 @@ import { spawnSync } from "node:child_process"
 import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 import { parseTour } from "../src/format"
-import { readWalk, screenshotAreas } from "../src/walk"
-import { paintedPng, png, recipeDirectory, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "./fixtures"
+import { png, recipeDirectory, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "./fixtures"
 
-// The command line tool ships as one file that runs on Node with Git alone, so it's tested as that file, under Node.
+// The tour tool ships in the desktop app as one file that runs on Node with Git alone, so it's tested as that file,
+// under Node.
 let bundle: string
 let repository: StackRepository
 let sourceDirectory: string
@@ -18,11 +18,11 @@ beforeAll(async () => {
         target: "node",
         format: "esm",
         outdir: directory,
-        naming: "laneway-tour.mjs",
+        naming: "tour-tool.mjs",
     })
     if (!built.success)
         throw new AggregateError(built.logs, "The tour tool didn't build")
-    bundle = join(directory, "laneway-tour.mjs")
+    bundle = join(directory, "tour-tool.mjs")
     repository = stackRepository()
 })
 
@@ -43,7 +43,7 @@ function writeSource(name: string, source: unknown) {
     return path
 }
 
-describe("laneway-tour", () => {
+describe("tour-tool", () => {
     test("build updates one editable tour in place and shares its screenshots", () => {
         let source = recipeSource()
         source.screens![0]!.id = "shopping"
@@ -212,41 +212,12 @@ describe("laneway-tour", () => {
         }
     }, 60000)
 
-    test("walk writes a tour's screens as a description's Markdown beside their marked screenshots", () => {
-        let source = recipeSource()
-        writeFileSync(join(sourceDirectory, "screens", "list.png"), paintedPng(800, 465))
-        let path = writeSource("tour.json", source)
-
-        let result = run("walk", path)
-
-        expect(result.stderr).toBe("")
-        expect(result.code).toBe(0)
-        let walk = join(sourceDirectory, "walk")
-        expect(readdirSync(walk).sort()).toEqual(["list.png", "walk.md"])
-        let [screen] = readWalk(readFileSync(join(walk, "walk.md"), "utf8"))
-        let hotspot = source.screens![0]!.hotspots![0]!
-        expect(screen).toMatchObject({ number: "1", title: source.screens![0]!.title, image: "./list.png", hotspots: [{ letter: "A", label: hotspot.label }] })
-        expect(screenshotAreas(readFileSync(join(walk, "list.png")))).toEqual({ A: { x: hotspot.x, y: hotspot.y, w: hotspot.w, h: hotspot.h } })
-        expect(readFileSync(join(sourceDirectory, "screens", "list.png"))).toEqual(Buffer.from(paintedPng(800, 465)))
-    }, 60000)
-
-    test("walk on a file with a problem reports it and writes nothing", () => {
-        let path = writeSource("walk.json", { screens: [{ ...recipeSource().screens![0]!, image: "screens/missing.png" }] })
-
-        let result = run("walk", path)
-
-        expect(result.code).toBe(1)
-        expect(result.stderr).toContain("screen list: its image couldn't be marked")
-        expect(readdirSync(sourceDirectory).sort()).toEqual(["screens", "walk.json"])
-    }, 60000)
-
     test("schema prints the source's JSON Schema", () => {
         let result = run("schema")
 
         expect(result.code).toBe(0)
         expect(JSON.parse(result.stdout).properties).toMatchObject({ format: { const: "laneway-tour" }, version: { const: 2 } })
         expect(JSON.parse(run("schema", "tour").stdout).required).toContain("resolved")
-        expect(JSON.parse(run("schema", "walk").stdout).required).toEqual(["screens"])
     }, 60000)
 
     test("imports nothing but Node's own modules", () => {
