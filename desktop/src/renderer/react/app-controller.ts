@@ -679,8 +679,6 @@ export function createAppController(api: Api): AppController {
             lens.close()
             if (result.kind == "compare")
                 return comparisonPicker.open()
-            if (result.kind == "tour")
-                return tours.open(result.repositoryId)
             if (result.kind == "command")
                 return columns.move(result.nodeId, result.delta)
             if (result.repositoryId != ready()?.workspace.activeRepositoryId)

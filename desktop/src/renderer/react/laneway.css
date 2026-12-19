@@ -2597,14 +2597,6 @@
     width: 500px;
 }
 
-.publish-tour {
-    overflow-wrap: anywhere;
-
-    p {
-        margin: 0;
-    }
-}
-
 .react-aria-Modal.settings-modal {
     max-width: 90vw;
 }
@@ -3274,19 +3266,6 @@ body:has(.tour-generations) .react-aria-ToastRegion {
         margin: 0;
         white-space: pre-wrap;
         overflow-wrap: anywhere;
-    }
-}
-
-/* Where a pull request's branch stands since the tour, after its chip in the tour's stack. */
-.tour-stack-status {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--spacing-1);
-    font-size: var(--font-size-sm);
-    color: var(--warning-color);
-
-    &[data-state="missing"] {
-        color: var(--text-color-disabled);
     }
 }
 

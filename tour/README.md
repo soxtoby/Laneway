@@ -1,31 +1,42 @@
 # Laneway Tours
 
-A Tour is a guided, explained review of a pull request, a branch without one, or a stack of them ([GLOSSARY.md](../GLOSSARY.md), [ADR 0042](../docs/adr/0042-edit-and-read-one-tour-file.md)). Edit and open the same `tour.json`. Keep screenshots in `screens/` beside it and reference them by relative path, such as `screens/menu.png`. After edits, rebuild to replace `resolved` with the commits, patches, excerpts and screenshot dimensions.
+A Tour is a guided, explained review of a diff, and a Walk shows a change's screens in its pull request's description ([GLOSSARY.md](../GLOSSARY.md), [ADR 0043](../docs/adr/0043-share-a-changes-screens-in-its-pull-request-and-keep-tours-local.md)). This workspace holds both formats, the two tools that write them, and the viewer that reads a Tour.
 
-`bun run build:tour` bundles the tool into `skills/laneway-tour/laneway-tour.mjs`, one file that runs on Node 20 or later with Git and nothing else, beside the authoring skill that ships it ([ADR 0036](../docs/adr/0036-ship-the-tour-authoring-skill-from-this-repository.md)). The bundle is committed, and a test fails when it isn't what the source builds, so run it and commit the bundle with any change to `src/`.
+## The walk tool
 
-An author's agent writes tours with the skill. Install it pinned to the release of the Laneway you read tours in, `npx skills add soxtoby/Laneway@v<version> --skill laneway-tour`: a skill installed from master can write a format version that a released Laneway refuses.
+`bun run build:tour` bundles the walk tool into `skills/laneway-tour/laneway-tour.mjs`, one file that runs on Node 20 or later and nothing else, beside the skill that ships it ([ADR 0036](../docs/adr/0036-ship-the-tour-authoring-skill-from-this-repository.md)). The bundle is committed, and a test fails when it isn't what the source builds, so run it and commit the bundle with any change to what it's built from.
+
+An author's agent writes a walk with the skill, installed pinned to a release: `npx skills add soxtoby/Laneway@v<version> --skill laneway-tour`.
 
 ```sh
-node laneway-tour.mjs schema                                    # the fields to write in tour.json
-node laneway-tour.mjs check <folder>/tour.json --repo <repo>    # reports problems, writes nothing
-node laneway-tour.mjs build <folder>/tour.json --repo <repo>    # updates tour.json in place
-node laneway-tour.mjs verify <folder> --repo <repo>             # checks the tour against its commits
-node laneway-tour.mjs walk <folder>/tour.json                   # writes its screens as a walk for a pull request's description
-node laneway-tour.mjs sign-in <instance>                        # signs in to a tour-web instance, as publish does
-node laneway-tour.mjs publish <folder>                          # publishes it to your default, or --to another
-node laneway-tour.mjs unpublish <tour address>                  # deletes a tour you published
+node laneway-tour.mjs schema                      # the fields to write in walk.json
+node laneway-tour.mjs walk <folder>/walk.json     # writes walk/: walk.md and each screen's marked screenshot
 ```
 
-The tool reads local commits and leaves the repository alone. A problem names where it is, such as `stop pantry: key file menu isn't one of its files`, and then no tour is written. A tour shows every file its pull requests change, so a source lists each in its code map or `otherFiles`. A tour without screens says why in its overview's `noScreens`, which the overview shows. Any reader with the tour's commits can check that what it shows from the code is what they give ([ADR 0035](../docs/adr/0035-check-a-tour-against-its-commits-wherever-its-read.md)). Publishing is described in [tour-web](../tour-web/README.md).
+The pull request's description holds each screen's number, title and notes, and each screenshot holds its hotspots' areas in a PNG text chunk, under the letters the notes go by, so a walk reads as its description stands after edits.
 
-Version 1 tours still open. Old `laneway-tour-source` files still build to a separate `.tour` folder. For an older viewer, use `build --out <separate folder>` to export a version 1 snapshot with its screenshots. Re-exporting replaces matching filenames in the destination's `screens/` folder. In-place builds leave screenshots untouched. Publishing also sends a version 1 snapshot.
+## The tour tool
 
-`bun tour/scripts/view.ts <tour folder>` builds the viewer ([ADR 0032](../docs/adr/0032-read-tours-in-one-viewer-on-diff-view.md)) and serves it with the tour beside it, at `http://localhost:47300/`. In the desktop app, **Open tour…** in the Command Lens opens a tour's `tour.json` beside its branch ([ADR 0033](../docs/adr/0033-open-tours-in-a-tour-column-beside-their-branch.md)).
+The desktop app has an agent write a Tour of a diff in a temporary copy of it. It gives the agent the guide in `desktop/src/main/tour-guide.md`, the walk skill for the app's screens, and the tour tool, which the desktop build bundles from `src/main.ts`:
 
-- `src/format.ts` defines both documents and their versions; a reader refuses a version it doesn't know.
+```sh
+node tour-tool.mjs schema                                    # the fields to write in tour.json
+node tour-tool.mjs check <folder>/tour.json --repo <repo>    # reports problems, writes nothing
+node tour-tool.mjs build <folder>/tour.json --repo <repo>    # updates tour.json in place
+node tour-tool.mjs verify <folder> --repo <repo>             # checks the tour against its commits
+```
+
+The agent edits one `tour.json`, with screenshots in `screens/` beside it, and building replaces its `resolved` section with the commits, patches, excerpts and screenshot dimensions ([ADR 0042](../docs/adr/0042-edit-and-read-one-tour-file.md)). The tool reads local commits and leaves the repository alone. A problem names where it is, such as `stop pantry: key file menu isn't one of its files`, and then no tour is written. A tour shows every file its change touches, so a source lists each in its code map or `otherFiles`. A tour without screens says why in its overview's `noScreens`, which the overview shows. The desktop app checks that what a tour shows from the code is what its commits give ([ADR 0035](../docs/adr/0035-check-a-tour-against-its-commits-wherever-its-read.md)).
+
+Version 1 tours still open. Old `laneway-tour-source` files still build to a separate `.tour` folder, and `build --out <separate folder>` exports a version 1 snapshot with its screenshots.
+
+`bun tour/scripts/view.ts <tour folder>` builds the viewer ([ADR 0032](../docs/adr/0032-read-tours-in-one-viewer-on-diff-view.md)) and serves it with a built tour beside it, at `http://localhost:47300/`.
+
+## Source
+
+- `src/walk.ts` writes screens as a walk and reads one back; `src/marks.ts` draws each letter beside its hotspot, clear of it, and `src/png.ts` reads and writes the pictures.
+- `src/format.ts` defines a tour's documents and their versions; a reader refuses a version it doesn't know.
 - `src/resolve.ts` resolves a source: patches, focused excerpts, and the names a tour can show.
 - `src/check.ts` checks a tour against its commits, wherever they're read from: `src/local-commits.ts` reads them from a repository on disk.
 - `src/patch.ts` turns a tour's patches into the lines Laneway's diff views draw.
-- `src/walk.ts` writes a tour's screens as a walk for a pull request's description, and reads one back: the description holds each screen's number, title and notes, and each screenshot holds its hotspots' areas in a PNG text chunk, under the letters the notes go by, which `src/marks.ts` draws beside each hotspot, clear of it.
 - `src/viewer/` is the viewer: React on `@laneway/diff-view` and `@laneway/ui`, which a page hosts with a tour.

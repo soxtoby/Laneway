@@ -114,7 +114,6 @@ function registerHandlers() {
             let { mainWorktree, git } = repositories.worktreeRepository(repositoryId).descriptor
             return { root: mainWorktree, git: git.path }
         }),
-        workspace,
         repositories,
     )
     ipcMain.handle("app:state", async () => ({

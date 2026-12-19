@@ -5,7 +5,6 @@
     "exports": {
         "./format": "./src/format.ts",
         "./remote": "./src/remote.ts",
-        "./publish": "./src/publish.ts",
         "./check": "./src/check.ts",
         "./local-commits": "./src/local-commits.ts",
         "./resolve": "./src/resolve.ts",
@@ -14,8 +13,7 @@
         "./walk": "./src/walk.ts",
         "./viewer": "./src/viewer/tour-viewer.tsx",
         "./viewer-controller": "./src/viewer/tour-controller.ts",
-        "./viewer.css": "./src/viewer/viewer.css",
-        "./page.css": "./src/viewer/page.css"
+        "./viewer.css": "./src/viewer/viewer.css"
     },
     "dependencies": {
         "@laneway/diff-view": "workspace:*",

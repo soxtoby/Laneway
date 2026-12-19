@@ -1,23 +1,17 @@
 import { GenerateTourSchema, providerNames, type TourOpenResult, type TourProgress, TourSettingsSchema } from "@laneway/shared"
-import { tourHost } from "@laneway/tour/publish"
 import { app, BrowserWindow, dialog, ipcMain } from "electron"
-import { dirname, join } from "node:path"
+import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { generateTour, resolveTourRange, UnfinishedTour } from "../generate-tour"
 import type { OpenRepositories } from "../repositories"
 import { TourCache } from "../tour-cache"
 import type { OpenedTours } from "../tours"
-import type { WorkspaceManager } from "../workspace-manager"
 
 /**
- * Opening a tour: the reader chooses its `tour.json`, starting where they last chose one, and the renderer reads that
- * tour's screenshots, and checks it against its commits in a repository, by its ID.
+ * Opening a diff's tour: main opens the one it saved or has an agent generate it, and the renderer reads that tour's
+ * screenshots, and checks it against its commits in a repository, by its ID.
  */
-export function registerTourHandlers(
-    tours: OpenedTours,
-    workspace: Pick<WorkspaceManager, "tourOpenDefaultPath" | "rememberTourFolder">,
-    repositories: OpenRepositories,
-) {
+export function registerTourHandlers(tours: OpenedTours, repositories: OpenRepositories) {
     let cache = new TourCache(join(app.getPath("userData"), "tours"))
     // Generations under way, by the ID the renderer follows and cancels each by.
     let generations = new Map<string, AbortController>()
@@ -84,30 +78,6 @@ export function registerTourHandlers(
     ipcMain.handle("tour:cancel-generation", (_event, generationId: unknown) => {
         if (typeof generationId == "string")
             generations.get(generationId)?.abort()
-    })
-
-    ipcMain.handle("tour:publish", async (_event, tourId: unknown, expectedServer: unknown) => {
-        let settings = await repositories.applicationSettings()
-        let server = settings.tours?.server
-        if (settings.error || server !== expectedServer)
-            throw new Error("Check the server in Settings → Tours before publishing.")
-        return tours.publish(tourId, server ?? tourHost)
-    })
-
-    ipcMain.handle("tour:open", async (event): Promise<TourOpenResult> => {
-        let selection = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender)!, {
-            title: "Open tour",
-            defaultPath: await workspace.tourOpenDefaultPath(),
-            buttonLabel: "Open tour",
-            filters: [{ name: "Laneway tour", extensions: ["json"] }],
-            properties: ["openFile", "dontAddToRecent"],
-        })
-        let chosen = selection.filePaths[0]
-        if (selection.canceled || !chosen)
-            return { ok: false, cancelled: true }
-        // A failed save only forgets the folder.
-        await workspace.rememberTourFolder(dirname(chosen)).catch(() => {})
-        return tours.open(chosen)
     })
 
     ipcMain.handle("tour:image", (_event, tourId: unknown, image: unknown) => tours.image(tourId, image))

@@ -1,5 +1,7 @@
 # Ship the tour authoring skill from this repository
 
+The skill now writes only a walk through a change's screens, and the desktop app ships the guide and tool for the rest of a tour ([ADR 0043](0043-share-a-changes-screens-in-its-pull-request-and-keep-tours-local.md)). Shipping the skill and its tool from this repository stands.
+
 The skill an author's agent follows to write a [Tour](../../GLOSSARY.md) lives at `skills/laneway-tour/`, with the tool's bundle beside it. A tour source's format, the tool that resolves it, the viewers that read tours, and the skill that writes them are one contract, so they change in one commit and are released under one tag.
 
 - The bundle is committed, because the skills installer copies a skill's files and builds nothing. A test fails when it isn't what the source builds.

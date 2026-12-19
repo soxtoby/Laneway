@@ -2,8 +2,8 @@ import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { buildTool, skillTool } from "../scripts/build-tool"
 
-// The authoring skill ships the tool beside it, committed, so installing the skill from a release installs the tool
-// that release's source builds.
+// The walk skill ships its tool beside it, committed, so installing the skill from a release installs the tool that
+// release's source builds.
 test("the skill carries the tool this source builds", async () => {
     let committed = readFileSync(skillTool, "utf8")
 

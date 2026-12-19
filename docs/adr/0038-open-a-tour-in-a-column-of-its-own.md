@@ -1,5 +1,7 @@
 # Open a tour in a column of its own
 
+Opening a tour from a folder with **Open tour…**, and placing it by its branches, are superseded by [ADR 0043](0043-share-a-changes-screens-in-its-pull-request-and-keep-tours-local.md): a Tour Column opens only from a diff, beside that diff's column. The rest stands.
+
 The desktop app opens a [Tour](../../GLOSSARY.md) in a [Tour Column](../../GLOSSARY.md) of its own, tied to no Workspace Column. It opens after the column of the highest of its branches that has one open, else after every column, and has a tab among the columns'. This supersedes where [ADR 0033](0033-open-tours-in-a-tour-column-beside-their-branch.md) put it. The branch's column added little and cost the tour its room:
 
 - Collapsing that column hid the tour, and maximizing kept the column at full width beside it.

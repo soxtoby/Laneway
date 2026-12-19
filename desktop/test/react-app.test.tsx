@@ -227,7 +227,7 @@ describe("React repository entry", () => {
         expect(saved).toHaveLength(3)
     })
 
-    test("Tours has independent provider settings and only shows an address for a custom server", async () => {
+    test("Tours has provider settings of its own", async () => {
         let saved: unknown[] = []
         let app = await startApp(fakeLaneway({
             readAIOptions: async () => ({ models: [{ value: "sonnet", name: "Sonnet" }], efforts: [{ value: "low", name: "Low" }] }),
@@ -243,17 +243,12 @@ describe("React repository entry", () => {
             let option = [...document.querySelectorAll<HTMLElement>("[role=option]")].find(element => element.textContent == to)!
             await app.act(() => press(option))
         }
-        expect(panel.textContent).toContain("Tours will be hosted securely by laneway.dev. Only people with access to the GitHub repository can view them.")
-        expect(panel.textContent).not.toContain("tour.laneway.dev")
+        expect(panel.textContent).toContain("The tour stays on this computer.")
         await choose("Off", "Claude Code")
         await choose("Provider default", "Sonnet")
         await choose("Provider default", "Low")
-        await choose("laneway.dev", "Custom server")
-        expect(panel.textContent).not.toContain("hosted securely")
-        let address = panel.querySelector<HTMLInputElement>('input[placeholder="https://tours.example.com"]')!
-        await app.act(() => type(address, "https://tours.example.com/"))
         await app.act(() => press(button(panel, "Save tour settings")))
-        expect(saved).toEqual([{ ai: { provider: "claude", model: "sonnet", effort: "low" }, server: "https://tours.example.com" }])
+        expect(saved).toEqual([{ ai: { provider: "claude", model: "sonnet", effort: "low" } }])
         expect(app.controller.settingsController.snapshot().settings.ai).toBeUndefined()
     })
 

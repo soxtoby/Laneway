@@ -1,4 +1,4 @@
-import { type AIOptions, type AISettings, type SettingsState, TourSettingsSchema } from "@laneway/shared"
+import type { AIOptions, AISettings, SettingsState } from "@laneway/shared"
 import { errorMessage, type Notice } from "./notice"
 import { createStore, type Store } from "./store"
 
@@ -26,7 +26,6 @@ export interface SettingsSnapshot {
     initialTab: "git" | "tours"
     ai: ProviderDraft
     tours: ProviderDraft
-    server?: string
 }
 
 export interface SettingsController extends Store<SettingsSnapshot> {
@@ -34,7 +33,6 @@ export interface SettingsController extends Store<SettingsSnapshot> {
     load(settings: SettingsState): void
     open(): void
     openTours(): void
-    setServer(server?: string): void
     close(): void
     chooseExecutable(): Promise<void>
     useGitFromPath(): Promise<void>
@@ -76,7 +74,6 @@ export function createSettings({ api, notify }: { api: Api; notify(notice: Notic
             secondaryEmails: authorIdentities.secondary.join(", "),
             ai: { ai },
             tours: { ai: tours?.ai },
-            server: tours?.server,
         })
         if (initialTab == "tours")
             void loadOptions("tours")
@@ -106,7 +103,7 @@ export function createSettings({ api, notify }: { api: Api; notify(notice: Notic
         try {
             let settings = await change()
             if (settings)
-                update({ settings, ...(action == "resetting" ? { ai: {}, tours: {}, server: undefined } : {}) })
+                update({ settings, ...(action == "resetting" ? { ai: {}, tours: {} } : {}) })
         } catch (error) {
             if (purpose)
                 return edit(purpose, { error: errorMessage(error) })
@@ -126,9 +123,6 @@ export function createSettings({ api, notify }: { api: Api; notify(notice: Notic
 
         open: () => open("git"),
         openTours: () => open("tours"),
-        setServer(server) {
-            update({ server, tours: { ...state().tours, error: undefined } })
-        },
 
         close() {
             if (state().action == "idle") {
@@ -170,11 +164,7 @@ export function createSettings({ api, notify }: { api: Api; notify(notice: Notic
             run("saving-ai", async () => {
                 let { ai } = state()[purpose]
                 if (purpose == "tours") {
-                    let parsed = TourSettingsSchema.safeParse({ ai, server: state().server })
-                    if (!parsed.success)
-                        throw new Error(parsed.error.issues[0].message)
-                    let saved = await api.setTourSettings(parsed.data)
-                    update({ server: saved.tours?.server })
+                    let saved = await api.setTourSettings({ ai })
                     edit(purpose, { ai: saved.tours?.ai, error: undefined })
                     return saved
                 }

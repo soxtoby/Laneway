@@ -1,7 +1,7 @@
 import { z } from "zod"
 
-// Version 2 keeps the author's fields and the generated data in one file. Readers and publishing still use the
-// version 1 snapshot, so hosted tours need neither the author's instructions nor a matching server upgrade.
+// Version 2 keeps the author's fields and the generated data in one file. Readers still use the version 1 snapshot,
+// which needs none of the author's instructions.
 export let tourFormat = "laneway-tour"
 export let tourVersion = 2
 

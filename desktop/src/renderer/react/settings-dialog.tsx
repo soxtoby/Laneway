@@ -51,13 +51,13 @@ export function SettingsDialog({ controller }: { controller: SettingsController 
 
 function AIPanel({ controller, purpose }: { controller: SettingsController; purpose: Purpose }) {
     let state = useSnapshot(controller)
-    let { action, settings, server } = state
+    let { action, settings } = state
     let { ai, error: aiError, options, loadingOptions, optionsError } = state[purpose]
     let tours = purpose == "tours"
     let pending = action != "idle"
     let original = tours ? settings.tours?.ai : settings.ai
     let sameProvider = ai?.provider == original?.provider && ai?.model == original?.model && ai?.effort == original?.effort
-    let saved = sameProvider && (tours ? server == settings.tours?.server : ai?.prompt == settings.ai?.prompt)
+    let saved = sameProvider && (tours || ai?.prompt == settings.ai?.prompt)
     let invalidEffort = ai?.effort && options && !options.efforts.some(entry => entry.value == ai.effort)
     return (
         <>
@@ -78,7 +78,7 @@ function AIPanel({ controller, purpose }: { controller: SettingsController; purp
             </Select>
             <p className="ai-description">
                 {tours
-                    ? "The agent runs the app in a temporary copy of the selected revision to capture screenshots. Your provider receives the diff, project context and screenshots. Publishing is separate."
+                    ? "The agent runs the app in a temporary copy of the selected revision to capture screenshots. Your provider receives the diff, project context and screenshots. The tour stays on this computer."
                     : "Leave both commit fields blank to send the diff and recent commit subjects to the selected provider and commit its message automatically."}
                 {ai && ` Uses your current ${providerNames[ai.provider]} sign-in. Switch accounts in the CLI.`}
             </p>
@@ -118,34 +118,6 @@ function AIPanel({ controller, purpose }: { controller: SettingsController; purp
                             onChange={prompt => controller.editAI({ ...ai, prompt })}
                         />
                     )}
-                </>
-            )}
-            {tours && (
-                <>
-                    <Select
-                        label="Tour server"
-                        value={server == undefined ? "hosted" : "custom"}
-                        isDisabled={pending}
-                        onChange={value => controller.setServer(value == "custom" ? "" : undefined)}
-                    >
-                        <SelectItem id="hosted">laneway.dev</SelectItem>
-                        <SelectItem id="custom">Custom server</SelectItem>
-                    </Select>
-                    {server == undefined
-                        ? (
-                            <p className="ai-description">
-                                Tours will be hosted securely by laneway.dev. Only people with access to the GitHub repository can view them.
-                            </p>
-                        )
-                        : (
-                            <TextField
-                                label="Server URL"
-                                placeholder="https://tours.example.com"
-                                value={server}
-                                onChange={controller.setServer}
-                                isDisabled={pending}
-                            />
-                        )}
                 </>
             )}
             {aiError && <p role="alert" tabIndex={-1} ref={element => element?.focus()} className="settings-error">{aiError}</p>}

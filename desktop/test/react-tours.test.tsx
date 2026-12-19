@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import type { Window as HappyWindow } from "happy-dom"
 import { sampleTour } from "../../tour/test/sample-tour"
-import { button, installReactDom, press, startReactApp, stopReactApps, type } from "./react-dom"
-import { historyOf, inspectionScenario } from "./renderer-fixtures"
+import { button, installReactDom, press, startReactApp, stopReactApps } from "./react-dom"
+import { inspectionScenario } from "./renderer-fixtures"
 
 let browserWindow: HappyWindow
 
@@ -14,51 +14,44 @@ afterEach(stopReactApps)
 
 afterAll(() => browserWindow.close())
 
-// The sample tour's stack: #21 `totals` at b on main at a, then #22 `rounding` at c on it.
-let sha = (digit: string) => digit.repeat(40)
-let [a, b, c] = [sha("a"), sha("b"), sha("c")]
+let commit = "b".repeat(40)
+let request = { source: { kind: "commit" as const, objectId: commit }, version: "1", includeIgnored: false, view: "combined" as const }
 
-/**
- * The inspection scenario's branches over the tour's commits: `feature/laneway`, the open column, has one commit on
- * #21's head, and `other/team`, which has no column, one on #22's, unless it doesn't hold it. Each tour main opens has
- * an ID of its own.
- */
-function tourScenario(holding = true) {
+/** The inspection scenario with `feature/laneway`'s column open. Each tour main opens has an ID of its own. */
+function tourScenario() {
     let scenario = inspectionScenario()
-    let [main, feature, other] = scenario.graph.branches
-    let parents: Record<string, string[]> = { [a]: [], [b]: [a], [c]: [b], [main!.tip]: [], [feature!.tip]: [b], [other!.tip]: [holding ? c : main!.tip] }
-    let refs = Object.fromEntries(scenario.graph.branches.map(branch => [branch.preferredRef, branch.tip]))
+    let [, feature] = scenario.graph.branches
     let opened = 0
     let closed: string[] = []
     let api = {
         ...scenario.api,
-        readBranchHistory: historyOf(parents, refs),
-        openTour: async () => ({ ok: true as const, tourId: `tour-${++opened}`, tour: sampleTour() }),
+        generateTour: async () => ({ ok: true as const, tourId: `tour-${++opened}`, tour: sampleTour() }),
         closeTour: async (tourId: string) => void closed.push(tourId),
     }
-    return { ...scenario, api, feature: feature!, other: other!, closed }
+    return { ...scenario, api, feature: feature!, closed }
 }
 
-async function openTour(app: Awaited<ReturnType<typeof startReactApp>>) {
-    await app.act(() => press(button(document.body, "Command Lens")))
-    await app.act(() => type(document.querySelector<HTMLInputElement>('[aria-label="Command Lens"] input')!, "tour"))
-    await app.act(() => press(document.querySelector<HTMLElement>('[aria-label="Command Lens"] [role="menuitem"]')!))
+/** Opens the tour of a diff in the open column, as its diff column's button does. */
+function openTour(app: Awaited<ReturnType<typeof startReactApp>>, afterId?: string) {
+    return app.act(() => app.controller.tours.open(app.controller.columns.snapshot().repositoryId!, { afterId, request }))
+}
+
+/** A tour of another diff: tours of the same repository and commits are one tour. */
+function tourOf(name: string) {
+    return { ...sampleTour(), title: name, repository: { url: `https://github.com/example/${name}` } }
 }
 
 let tourColumn = () => document.querySelector<HTMLElement>(".tour-column")
-let statuses = () => [...tourColumn()!.querySelectorAll(".tour-stack-status")].map(status => status.textContent)
 
 describe("Tour Column", () => {
-    test("a diff opens its generated tour immediately and publishes only after confirmation and sign-in", async () => {
+    test("a diff opens its tour as a local snapshot, once one is generated", async () => {
         let scenario = inspectionScenario()
         let requests: unknown[] = []
-        let published: unknown[] = []
-        let server = "https://tours.example.com"
         let app = await startReactApp({
             ...scenario.api,
             getState: async () => {
                 let state = await scenario.api.getState()
-                return { ...state, settings: { ...state.settings, tours: { ai: { provider: "claude" }, server } } }
+                return { ...state, settings: { ...state.settings, tours: { ai: { provider: "claude" } } } }
             },
             generateTour: async (repositoryId, input) => {
                 requests.push({ repositoryId, input })
@@ -67,12 +60,6 @@ describe("Tour Column", () => {
                 return { ok: true, tourId: "generated", tour: sampleTour() }
             },
             checkTour: async () => ({ ok: true, check: { state: "unchecked", missing: ["a"] } }),
-            publishTour: async (id, host) => {
-                published.push([id, host])
-                if (published.length == 1)
-                    return { state: "sign-in", page: "https://github.com/login/device", code: "TEST-CODE" }
-                return { state: "published", url: server + "/t/example", standing: "checked" }
-            },
         })
         await app.act(() => press(button(document.querySelector(".commit-trail")!, "Inspect changes")))
         let row = document.querySelector(".commit-files .file-row")!
@@ -90,15 +77,6 @@ describe("Tour Column", () => {
         expect(tourColumn()?.querySelector(".tour-main")?.textContent).toContain("Local snapshot")
         await app.act(() => press(button(tourColumn()!, "Next →")))
         expect(tourColumn()?.textContent).not.toContain("Local snapshot")
-        await app.act(() => press(button(tourColumn()!, "Publish tour")))
-        let dialog = document.querySelector(".publish-tour")!
-        expect(dialog.textContent).toContain(server)
-        expect(published).toHaveLength(0)
-        await app.act(() => press(button(dialog, "Publish")))
-        expect(dialog.textContent).toContain("TEST-CODE")
-        await app.act(() => press(button(dialog, "Continue publishing")))
-        expect(published).toEqual([["generated", server], ["generated", server]])
-        expect(dialog.textContent).toContain(server + "/t/example")
     })
 
     test("reopening keeps the reader's place and regeneration replaces only the original column on success", async () => {
@@ -127,7 +105,7 @@ describe("Tour Column", () => {
             app.act(() =>
                 tours.open(scenario.graph.repositoryId, {
                     afterId: scenario.feature.id,
-                    request: { source: { kind: "commit", objectId: b }, version: "1", includeIgnored: false, view: "combined" },
+                    request,
                 })
             )
         let regenerate = () => app.act(() => press(button(tourColumn()!, "Regenerate tour")))
@@ -178,9 +156,7 @@ describe("Tour Column", () => {
             cancelTourGeneration: async generationId => void cancelled.push(generationId),
         })
         let card = () => document.querySelector<HTMLElement>(".tour-generation")
-        void app.controller.tours.open(scenario.graph.repositoryId, {
-            request: { source: { kind: "commit", objectId: b }, version: "1", includeIgnored: false, view: "combined" },
-        })
+        void app.controller.tours.open(scenario.graph.repositoryId, { request })
         // Main may yet open a saved tour, and another generation's progress isn't this one's.
         await app.act(() => progress!({ generationId: "another", trace: "Elsewhere" }))
         expect(card() == null).toBe(true)
@@ -222,18 +198,16 @@ describe("Tour Column", () => {
         expect(tourColumn()!.querySelector(".tour-standing")?.textContent).toBe(`This tour doesn't match its commits in this repository.${problems[0]}`)
     })
 
-    test("opens from the Command Lens in a column of its own beside its branch's, with a tab, saying where each branch has moved since", async () => {
+    test("opens in a column of its own beside its diff's column, with a tab", async () => {
         let scenario = tourScenario()
         let app = await startReactApp(scenario.api)
         let repositoryId = () => app.controller.columns.snapshot().repositoryId!
         let tours = () => app.controller.tours.snapshotFor(repositoryId())
 
-        await openTour(app)
+        await openTour(app, scenario.feature.id)
 
-        // It opens no Workspace Column, and changes nothing in the Branch Graph.
+        // It opens no Workspace Column, and its tab follows the column it opened beside.
         expect(app.controller.columns.snapshot().columns.map(column => column.id)).toEqual([scenario.feature.id])
-        expect(app.controller.columns.snapshot().graphView.showAll).toBe(false)
-        // #22's branch has no column, so it opens after #21's, and its tab follows that column's.
         let row = [...document.querySelector(".column-row")!.children]
         expect(row.findIndex(group => group.contains(tourColumn()))).toBe(
             row.findIndex(group => group.querySelector(`[data-column-id="${scenario.feature.id}"]`)) + 1,
@@ -252,7 +226,6 @@ describe("Tour Column", () => {
         expect(tourColumn()!.querySelector(".tour-column-header h2")?.textContent).toBe(sampleTour().title)
         expect(tourColumn()!.querySelector(".tour-column-header .tour-stack")?.textContent).toContain("#21")
         expect(tourColumn()!.querySelector(".tour-topbar") == null).toBe(true)
-        expect(statuses()).toEqual(["1 commit since this tour", "1 commit since this tour"])
 
         // J moves to the tour's next page only while focus is in the Tour Column.
         let page = () => tourColumn()!.querySelector(".tour-main h2")?.textContent
@@ -285,11 +258,6 @@ describe("Tour Column", () => {
         expect(app.controller.columns.snapshot().maximizedId).toBeUndefined()
         await app.act(() => app.controller.tours.toggleMaximized(id))
 
-        await app.act(() => press(button(tourColumn()!, `Compare this tour's #22 with ${scenario.other.name}`)))
-        expect(app.controller.columns.snapshot().columns.find(column => column.kind == "comparison")).toMatchObject({
-            comparison: { from: { ref: { kind: "commit", objectId: c } }, to: { ref: { kind: "branch", ref: scenario.other.preferredRef } } },
-        })
-
         await app.act(() => press(button(tourColumn()!, "Close tour")))
         expect(tourColumn()).toBeNull()
         expect(scenario.closed).toEqual(["tour-1"])
@@ -312,21 +280,18 @@ describe("Tour Column", () => {
         expect(scenario.closed).toEqual(["tour-2", "tour-1"])
     })
 
-    test("leaves no tab selected for a tour that closes, and opens none for a repository that closed while it was read", async () => {
+    test("leaves no tab selected for a tour that closes, and opens none for a repository that closed while it generated", async () => {
         let scenario = tourScenario()
         let opened = 0
-        let reading: (() => void) | undefined
+        let generating: (() => void) | undefined
         let app = await startReactApp({
             ...scenario.api,
-            // Each tour is another, and the third waits on its branches.
-            openTour: async () => {
+            // Each tour is another, and the third is still generating as its repository closes.
+            generateTour: async () => {
                 opened++
-                return { ok: true as const, tourId: `tour-${opened}`, tour: { ...sampleTour(), title: `Tour ${opened}` } }
-            },
-            readBranchGraph: async (id, refresh, allBranches) => {
-                if (allBranches && opened == 3)
-                    await new Promise<void>(resolve => reading = resolve)
-                return scenario.api.readBranchGraph(id, refresh, allBranches)
+                if (opened == 3)
+                    await new Promise<void>(resolve => generating = resolve)
+                return { ok: true as const, tourId: `tour-${opened}`, tour: tourOf(`tour-${opened}`) }
             },
         })
         let repositoryId = app.controller.columns.snapshot().repositoryId!
@@ -337,66 +302,13 @@ describe("Tour Column", () => {
         await app.act(() => app.controller.tours.close("tour:tour-2"))
         expect(tours()).toMatchObject({ columns: [{ id: "tour:tour-1" }], selectedId: undefined, focused: undefined })
 
-        let opening = app.controller.tours.open(repositoryId)
+        let opening = app.controller.tours.open(repositoryId, { request })
         await app.act(() => new Promise(resolve => setTimeout(resolve)))
         await app.act(() => app.controller.closeRepository(repositoryId))
-        reading?.()
+        generating!()
         await app.act(() => opening)
         expect(tours().columns).toEqual([])
         expect(scenario.closed).toEqual(["tour-2", "tour-1", "tour-3"])
-    })
-
-    test("runs File Scripts in the worktree of its highest checked-out branch, else the Main Worktree", async () => {
-        let scenario = tourScenario()
-        let app = await startReactApp(scenario.api)
-        let { tourRoot } = await import("../src/renderer/react/tours")
-        await openTour(app)
-        let { session } = app.controller.tours.snapshotFor(app.controller.columns.snapshot().repositoryId!).columns[0]!
-        let graph = app.controller.columns.snapshot().graph!
-        let checkedOut = (branchId: string, path: string) => ({
-            ...graph,
-            branches: graph.branches.map(branch =>
-                branch.id == branchId ? { ...branch, checkedOut: [{ path, name: "linked", head: branch.tip, main: false }] } : { ...branch, checkedOut: [] }
-            ),
-        })
-
-        expect(tourRoot(session, checkedOut(scenario.feature.id, "D:\\Source\\totals"), "D:\\Source\\main")).toBe("D:\\Source\\totals")
-        expect(tourRoot(session, checkedOut(scenario.other.id, "D:\\Source\\rounding"), "D:\\Source\\main")).toBe("D:\\Source\\rounding")
-        expect(tourRoot(session, { ...graph, branches: graph.branches.map(branch => ({ ...branch, checkedOut: [] })) }, "D:\\Source\\main")).toBe(
-            "D:\\Source\\main",
-        )
-    })
-
-    test("reads every branch, again when that read is cancelled, without showing them in the Branch Graph", async () => {
-        let scenario = tourScenario()
-        let shown = scenario.graph.branches.filter(branch => branch.id != scenario.other.id)
-        let cancel = true
-        let app = await startReactApp({
-            ...scenario.api,
-            readBranchGraph: async (_id, _refresh, allBranches) => {
-                if (allBranches && cancel) {
-                    cancel = false
-                    return { ok: false, error: { code: "git.cancelled", message: "Branch Graph read cancelled." } }
-                }
-                return { ok: true, graph: allBranches ? scenario.graph : { ...scenario.graph, branches: shown } }
-            },
-        })
-
-        await openTour(app)
-
-        expect(app.controller.columns.snapshot()).toMatchObject({ graphView: { showAll: false } })
-        expect(statuses()).toEqual(["1 commit since this tour", "1 commit since this tour"])
-        expect((app.controller.snapshot() as { notice?: unknown }).notice).toBeUndefined()
-    })
-
-    test("opens a tour no branch here holds the top of, saying so", async () => {
-        let scenario = tourScenario(false)
-        let app = await startReactApp(scenario.api)
-
-        await openTour(app)
-
-        expect(statuses()).toEqual(["1 commit since this tour", "Not in this repository"])
-        expect(scenario.closed).toEqual([])
     })
 
     test("orders a row with each Tour Column after the column it opened beside, else after every column", async () => {

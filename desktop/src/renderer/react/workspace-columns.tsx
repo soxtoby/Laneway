@@ -25,7 +25,7 @@ import { type AuxiliaryView, type CommitDiffView, type FileHistoryView, hostedVi
 import { type Publish, publishBranches } from "./publish"
 import { ScriptButton } from "./script-button"
 import { GenerateTourButton, TourColumn } from "./tour-column"
-import { minimumTourColumnWidth, rowOrder, type TourColumnView, tourColumnWidth, tourRoot, type Tours, type ToursSnapshot } from "./tours"
+import { minimumTourColumnWidth, rowOrder, type TourColumnView, tourColumnWidth, type Tours, type ToursSnapshot } from "./tours"
 import { useRepositorySnapshot, useSnapshot } from "./use-snapshot"
 import { FileListViewMenu } from "./working-changes"
 import { workspaceGraph } from "./worktree-columns"
@@ -129,15 +129,7 @@ export const WorkspaceColumns = memo(function WorkspaceColumns({ controller, rep
             {rowOrder(snapshot.columns, opened.columns).map(item => {
                 if (item.kind == "tour") {
                     let { view } = item
-                    return (
-                        <TourGroup
-                            key={view.id}
-                            view={view}
-                            root={tourRoot(view.session, snapshot.graph, mainWorktree)}
-                            controller={controller}
-                            maximized={opened.maximizedId == view.id}
-                        />
-                    )
+                    return <TourGroup key={view.id} view={view} root={mainWorktree} controller={controller} maximized={opened.maximizedId == view.id} />
                 }
                 let { column } = item
                 // A collapsed column hides its auxiliary columns, and a column without its files has none to show.

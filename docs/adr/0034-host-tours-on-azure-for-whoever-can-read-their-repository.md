@@ -1,10 +1,12 @@
 ---
-status: accepted
+status: superseded
 owner: Simon Oxtoby
 type: security risk assessment
 ---
 
 # Host tours on Azure for whoever can read their repository on GitHub
+
+Superseded by [ADR 0043](0043-share-a-changes-screens-in-its-pull-request-and-keep-tours-local.md), which stops hosting tours.
 
 `tour-web` hosts the [tour viewer](0032-read-tours-in-one-viewer-on-diff-view.md) on the web, so a reviewer can read a [Tour](../../GLOSSARY.md) from a link in its pull request. An organization deploys it into its own Azure subscription with a GitHub App of its own, and records that instance as its own; a shared instance for many organizations, Laneway's own, is assessed in [ADR 0040](0040-seal-each-tour-under-its-repositorys-commits.md). It's reachable from the internet, but readers sign in with GitHub and read a tour only while GitHub says they can read its repository: an organization that trusts GitHub's sign-in with its source code can trust it with excerpts of that code.
 

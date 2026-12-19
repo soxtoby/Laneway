@@ -1,10 +1,12 @@
 ---
-status: accepted
+status: superseded
 owner: Simon Oxtoby
 type: security risk assessment
 ---
 
 # Seal each tour under its repository's commits, so a shared instance can hold them
+
+Superseded by [ADR 0043](0043-share-a-changes-screens-in-its-pull-request-and-keep-tours-local.md), which stops hosting tours.
 
 A shared tour-web instance, run by Laneway on Azure as [ADR 0034](0034-host-tours-on-azure-for-whoever-can-read-their-repository.md) describes, holds tours for any organization that installs its public GitHub App. Readers and publishers sign in with GitHub, and only whoever GitHub says can read a tour's repository reads it, as on an organization's own instance.
 

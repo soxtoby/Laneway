@@ -1,5 +1,7 @@
 # Publish tours to the instance their author signed in to
 
+Superseded by [ADR 0043](0043-share-a-changes-screens-in-its-pull-request-and-keep-tours-local.md), which stops publishing tours.
+
 An agent publishes a [Tour](../../GLOSSARY.md) as it opens a pull request, so publishing needs no address. The tour tool publishes to its author's default `tour-web` instance ([ADR 0034](0034-host-tours-on-azure-for-whoever-can-read-their-repository.md)), unless told another. Until they choose one, that's Laneway's own, `https://tour.laneway.dev`, which Laneway publishes to as well.
 
 - The tool sends an instance a tour or a token only once its author has signed in to it, by entering a code at GitHub that the tool gives beside the instance's address: that's how they agree to send tours there. Laneway's own is no exception.

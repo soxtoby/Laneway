@@ -1,5 +1,7 @@
 # Check a tour against its commits wherever it's read
 
+The check at publish and on the web is superseded by [ADR 0043](0043-share-a-changes-screens-in-its-pull-request-and-keep-tours-local.md). The desktop app's check stands.
+
 A tour keeps its patches, so it opens fast and can be made and shared from local commits. Any reader with its commits, such as `tour-web` when one is published ([ADR 0034](0034-host-tours-on-azure-for-whoever-can-read-their-repository.md)) or the desktop app when one is opened, can check that everything it shows from the code is what those commits give.
 
 - Each patch must turn the file at its pull request's base into the file at its head, row for row, and each diff must start where its pull request forks from the one below it, or from the tour's base.

@@ -36,8 +36,6 @@ export interface StoredWorkspace {
     scripts?: RepositoryScript[]
     activeRepositoryId?: string
     lastRepositoryParentPath?: string
-    /** The folder the last tour was opened from, where choosing the next one starts. */
-    lastTourFolder?: string
 }
 
 export class WorkspaceStateError extends Error {
@@ -130,7 +128,6 @@ export async function readWorkspace(path = defaultWorkspacePath()): Promise<{ wo
 
     let activeRepositoryId = nonEmptyString(record.activeRepositoryId) ? record.activeRepositoryId : undefined
     let lastRepositoryParentPath = nonEmptyString(record.lastRepositoryParentPath) ? record.lastRepositoryParentPath : undefined
-    let lastTourFolder = nonEmptyString(record.lastTourFolder) ? record.lastTourFolder : undefined
 
     return {
         workspace: {
@@ -139,7 +136,6 @@ export async function readWorkspace(path = defaultWorkspacePath()): Promise<{ wo
             ...(scripts?.length ? { scripts } : {}),
             ...(activeRepositoryId ? { activeRepositoryId } : {}),
             ...(lastRepositoryParentPath ? { lastRepositoryParentPath } : {}),
-            ...(lastTourFolder ? { lastTourFolder } : {}),
         },
         skipped: record.repositories.length - repositories.length,
     }

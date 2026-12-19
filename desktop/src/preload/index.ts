@@ -56,7 +56,6 @@ contextBridge.exposeInMainWorld("laneway", {
     cancelInspection: (repositoryId: string, requestId: string) => ipcRenderer.invoke("changes:cancel", repositoryId, requestId),
     readRemoteImage: (url: string) => ipcRenderer.invoke("markdown:image", url),
     openLink: (url: string) => ipcRenderer.invoke("markdown:open-link", url),
-    openTour: () => ipcRenderer.invoke("tour:open"),
     generateTour: (repositoryId: string, request: GenerateTour, generationId: string) =>
         ipcRenderer.invoke("tour:generate", repositoryId, request, generationId),
     cancelTourGeneration: (generationId: string) => ipcRenderer.invoke("tour:cancel-generation", generationId),
@@ -65,7 +64,6 @@ contextBridge.exposeInMainWorld("laneway", {
         ipcRenderer.on("tour:progress", handler)
         return () => ipcRenderer.off("tour:progress", handler)
     },
-    publishTour: (tourId: string, server?: string) => ipcRenderer.invoke("tour:publish", tourId, server),
     setTourSettings: (settings: TourSettings) => ipcRenderer.invoke("settings:tours", settings),
     readTourImage: (tourId: string, image: string) => ipcRenderer.invoke("tour:image", tourId, image),
     checkTour: (tourId: string, repositoryId: string) => ipcRenderer.invoke("tour:check", tourId, repositoryId),
