@@ -1,10 +1,11 @@
 import type { DiffLayout, DiffLine, FileDiffPage } from "@laneway/shared"
 import { expandAllNode } from "@laneway/ui/icon-nodes"
-import { canUseWASM, DEFAULT_THEMES, DiffHunksRenderer, type FileDiffLoadedChangedFiles, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, type HighlighterTypes, type Hunk, preloadHighlighter, wrapCoreCSS, wrapThemeCSS } from "@pierre/diffs"
+import { canUseWASM, createGutterItem, DEFAULT_THEMES, DiffHunksRenderer, type FileDiffLoadedChangedFiles, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, type HighlighterTypes, type Hunk, preloadHighlighter, renderFileWithHighlighter, wrapCoreCSS, wrapThemeCSS } from "@pierre/diffs"
 import { contextDiff, currentLine, diffLinePosition, drawnRow, visibleDiffLines } from "./diff-context"
 import type { DiffLocation } from "./diff-navigation"
 import type { pierrePatch } from "./diff-patch"
-import { markSearch } from "./diff-search-marks"
+import { lineSide, markSearch } from "./diff-search-marks"
+import { createStickyHeaders, type HeaderTarget } from "./sticky-headers"
 
 export interface DiffLinesProps {
     page: FileDiffPage
@@ -150,6 +151,17 @@ let diffCSS = `:host { --diffs-font-family: var(--font-family-mono); --diffs-fon
     .expand-context:hover { background: var(--diff-selection); }
     .expand-context:disabled { opacity: .4; cursor: default; }
     .hidden-context { padding: 0 4px; color: var(--text-color-placeholder); }
+    .block-headers { position: sticky; height: 0; display: grid; z-index: 4; user-select: none; }
+    .block-headers > div { min-width: 0; align-self: start; }
+    .block-headers > div:not(:empty) { box-shadow: 0 1px var(--border-color); }
+    .block-headers button { all: unset; display: block; width: 100%; height: var(--diffs-line-height); cursor: pointer; overflow: clip; }
+    .block-headers button:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
+    .block-row { pointer-events: none; }
+    :host(.block-row) [data-diff] { display: block; padding: 0; }
+    :host(.block-row) [data-code] { display: flex; padding: 0; overflow: clip; }
+    :host(.block-row) [data-gutter] { flex: none; display: block; box-sizing: border-box; width: var(--block-gutter); }
+    :host(.block-row) [data-content] { flex: 1; display: block; overflow: clip; }
+    :host(.block-row) [data-line] { white-space: pre; min-width: max-content; left: var(--block-offset); }
     [data-marked] { box-shadow: inset -4px 0 0 var(--diff-mark); color: var(--diff-mark); font-weight: 700; }
     [data-link] { text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; }
     [data-link]:hover { text-decoration-style: solid; text-decoration-thickness: 1.5px; }
@@ -183,6 +195,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
     let index: LineIndex | undefined
     let contextFiles: FileDiffLoadedChangedFiles | undefined
     let contextRead: AbortController | undefined
+    let headers = createStickyHeaders(host, lineHeight, renderHeader, jumpToHeader)
     let rendered = ""
     // What the drawn lines show, other than where they start; empty while a spacer stands in for them.
     let drawn = ""
@@ -216,7 +229,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
     let side: "additions" | "deletions" | undefined
     let focusSide = (event: Event) => {
         let element = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-line], [data-column-number], [data-code]") : null
-        side = element ? isOldSide(element) ? "deletions" : "additions" : undefined
+        side = element ? lineSide(element) : undefined
     }
     shadow.addEventListener("pointerdown", focusSide)
     shadow.addEventListener("focusin", focusSide)
@@ -237,9 +250,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         event.preventDefault()
         event.stopPropagation()
         // A deleted line, and any line on the old side, has an old line's number, which is all a deleted file's lines have.
-        let kind = element.dataset.lineType ?? ""
-        let old = kind.includes("deletion") || (!kind.includes("addition") && element.closest("[data-deletions]") != null)
-        let moved = old && props.page.file.status != "deleted"
+        let moved = isOldSide(element) && props.page.file.status != "deleted"
         props.lineMenu(moved ? currentLine(props.page.lines, number) : number, { x: event.clientX, y: event.clientY })
     })
     // A click on a linked name follows it, unless the pointer was selecting text.
@@ -287,6 +298,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         resize.disconnect()
         cancelAnimationFrame(resizeFrame)
         contextRead?.abort()
+        headers.disconnect()
     }
 
     function render(force = false) {
@@ -321,11 +333,12 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
                 contextRead?.abort()
                 contextRead = undefined
                 contextFiles = undefined
+                headers.reset()
                 onContextError(undefined)
                 viewer.setExpandedHunksMap(new Map())
                 heights = []
             }
-            diff = contextDiff(page, contextFiles)
+            diff = contextDiff(page, diff?.isPartial ? undefined : contextFiles)
             index = indexLines(page)
             previous = page
             rendered = ""
@@ -344,9 +357,12 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         let annotations = props.annotations?.map(annotationSlot).join(",") ?? ""
         let content = `${layout}:${wrap}:${appearance}:${props.showWhitespace}:${props.separators}:${annotations}`
         let key = `${content}:${first}`
+        if (!shown)
+            headers.disconnect()
         if (!force && rendered == key) {
-            // Nothing drawn changed: at most the selection needs redrawing, which writes nothing when it is the same.
             decorate()
+            if (shown && scrollContainer)
+                headers.update(scrollContainer, diff, props.readContext && readContext)
             return
         }
         if (!shown) {
@@ -403,7 +419,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         before.style.height = `${rowsHeight(0, first)}px`
         let after = document.createElement("div")
         after.style.height = `${rowsHeight(first + renderedLines, total)}px`
-        shadow.replaceChildren(before, astNode(viewer.renderFullAST(result)), after)
+        shadow.replaceChildren(headers.element, before, astNode(viewer.renderFullAST(result)), after)
 
         for (let code of shadow.querySelectorAll<HTMLElement>("[data-code]")) {
             let type = code.hasAttribute("data-deletions") ? "deletions" : code.hasAttribute("data-additions") ? "additions" : "unified"
@@ -418,14 +434,84 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             }
         }
 
+        if (drawn != content)
+            headers.clear()
         rendered = key
         drawn = content
-        decorated = ""
-        decorate()
+        decorate(true)
         if (wrap)
             measureRows(first)
         measureScrollbar()
         syncHorizontal()
+        if (scrollContainer)
+            headers.update(scrollContainer, diff, props.readContext && readContext)
+    }
+
+    function headerLocation({ line, side }: HeaderTarget): DiffLocation {
+        // A deletion can sit in an unchanged block. Unified context appears only on the new side.
+        if (props.layout == "unified" && side == "deletions" && !index?.lines.has(`deletion:${line}`)) {
+            line = currentLine(props.page.lines, line)
+            side = "additions"
+        }
+        return { path: props.page.file.path, line, side }
+    }
+
+    function renderHeader(target: HeaderTarget, pane: HTMLElement) {
+        let { line, side } = headerLocation(target)
+        let startingLine = rowOf(line, side)
+        let result = startingLine == undefined ? undefined : viewer.renderDiff(diff, { startingLine, totalLines: 1, bufferBefore: 0, bufferAfter: 0 })
+        let column = props.layout == "unified" ? "unified" as const : side
+        let row = result?.[`${column}ContentAST`]?.find(node => node.type == "element" && node.properties["data-line"] != null)
+        let number = result?.[`${column}GutterAST`]?.find(node => node.type == "element" && node.properties["data-column-number"] != null)
+
+        let content = document.createElement("div")
+        content.dataset.content = ""
+        content.append(row ? astNode(row) : foldedHeader(line, target.text))
+        let gutter = document.createElement("div")
+        gutter.dataset.gutter = ""
+        gutter.append(astNode(number ?? createGutterItem("context", line, "")))
+
+        // Share Pierre's theme and pane geometry, but keep duplicate lines out of search, selection and row measurements.
+        let wrapper = document.createElement("span")
+        wrapper.className = "block-row"
+        let root = wrapper.attachShadow({ mode: "open" })
+        root.adoptedStyleSheets = [sheet]
+        let pre = pane.parentElement!.cloneNode(false)
+        let code = pane.cloneNode(false)
+        code.appendChild(gutter)
+        code.appendChild(content)
+        pre.appendChild(code)
+        root.append(pre)
+        if (index)
+            decorateRows(root, index.lines)
+        return wrapper
+    }
+
+    // A folded line has no row in Pierre's patch. Highlight just its text without opening the gap.
+    function foldedHeader(line: number, text: string) {
+        let fileName = props.page.file.path
+        let loaded = getHighlighterIfLoaded({ theme: DEFAULT_THEMES, lang: getFiletypeFromFileName(fileName) })
+        let highlighted = loaded && renderFileWithHighlighter({ name: fileName, contents: text }, loaded, {
+            theme: DEFAULT_THEMES,
+            tokenizeMaxLineLength: 1000,
+            useTokenTransformer: false,
+        }).code[0]
+        let context = highlighted ? astNode(highlighted) as HTMLElement : document.createElement("div")
+        if (!highlighted)
+            context.textContent = text
+        context.dataset.line = String(line)
+        context.dataset.lineType = "context"
+        return context
+    }
+
+    function jumpToHeader(target: HeaderTarget, topPx: number) {
+        if (!connection || connection.signal.aborted)
+            return
+        let signal = connection.signal
+        void navigate(headerLocation(target), signal, topPx).catch(error => {
+            if (!signal.aborted)
+                onContextError(error instanceof Error ? error.message : String(error))
+        })
     }
 
     // Follows the column that scrolls the diff: scrolling it moves the drawn lines, and its observer notices the diff
@@ -499,6 +585,20 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         }
     }
 
+    // Finding headers can read the versions without expanding any gaps. Hydrate Pierre's patch only when
+    // opening a gap, so reading headers alone never changes the lines or separators on screen.
+    async function readContext(signal: AbortSignal) {
+        if (contextFiles)
+            return contextFiles
+        let page = props.page
+        let files = await props.readContext!(page, signal)
+        signal.throwIfAborted()
+        if (props.page.version != page.version || props.page.lines != page.lines)
+            throw new Error("The diff changed. Try again.")
+        contextFiles = files
+        return files
+    }
+
     async function expandContext(position: number, count: number) {
         if (!diff || contextRead || !props.readContext)
             return
@@ -508,13 +608,9 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         onContextError(undefined)
         render(true)
         try {
-            if (!contextFiles) {
-                let files = await props.readContext(page, controller.signal)
+            if (diff.isPartial) {
+                let files = await readContext(controller.signal)
                 controller.signal.throwIfAborted()
-                if (props.page.version != page.version || props.page.lines != page.lines)
-                    controller.abort()
-                controller.signal.throwIfAborted()
-                contextFiles = files
                 diff = contextDiff(page, files)
             }
             // The last gap expands forward from the final hunk; earlier gaps expand from their start.
@@ -537,11 +633,13 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
                 return
             horizontalOffset = source.scrollLeft
         }
-        for (let pane of shadow.querySelectorAll<HTMLElement>("[data-code]")) {
+        let panes = [...shadow.querySelectorAll<HTMLElement>("[data-code]")]
+        for (let pane of panes) {
             pane.scrollLeft = horizontalOffset
             // Remember the clamped offset, so the resulting scroll event can't pull a wider pane back to the narrower one's limit.
             syncedOffsets.set(pane, pane.scrollLeft)
         }
+        headers.syncHorizontal(panes)
         if (source != scrollbar)
             scrollbar.scrollLeft = horizontalOffset
     }
@@ -563,7 +661,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             scrollbar.scrollLeft = horizontalOffset
     }
 
-    function decorate() {
+    function decorate(redrawn = false) {
         let { page, selected } = props
         if (!index)
             return
@@ -572,17 +670,12 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         let stamp = `${page.selectable}:${selected.join(",")}:${props.showWhitespace}:${!!contextRead}:${marked}:${!!props.links}:${
             JSON.stringify(props.search)
         }`
-        if (decorated == stamp)
+        if (!redrawn && decorated == stamp)
             return
+        if (decorated != stamp)
+            headers.clear()
         decorated = stamp
-        let { lines } = index
-        if (props.showWhitespace)
-            markWhitespace(lines)
-        if (props.marked)
-            markLines(props.marked)
-        if (props.links)
-            markLinks(props.links)
-        markSearch(shadow, props.search?.query ?? "", props.search?.active)
+        decorateRows(shadow, index.lines)
 
         for (let header of shadow.querySelectorAll<HTMLElement>("[data-separator-wrapper]")) {
             if (header.closest("[data-gutter]"))
@@ -611,7 +704,19 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
                 expand.setAttribute("aria-busy", String(!!contextRead))
             }
         }
-        for (let element of shadow.querySelectorAll<HTMLElement>("[data-line], [data-column-number]")) {
+    }
+
+    function decorateRows(root: ShadowRoot, lines: Map<string, DiffLine>) {
+        let { page, selected } = props
+        if (props.showWhitespace)
+            markWhitespace(root, lines)
+        if (props.marked)
+            markLines(root, props.marked)
+        if (props.links)
+            markLinks(root, props.links)
+        markSearch(root, props.search?.query ?? "", props.search?.active)
+
+        for (let element of root.querySelectorAll<HTMLElement>("[data-line], [data-column-number]")) {
             let kind = element.dataset.lineType?.includes("addition") ? "addition" : element.dataset.lineType?.includes("deletion") ? "deletion" : undefined
             if (!kind)
                 continue
@@ -623,7 +728,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             if (element.hasAttribute("data-line")) {
                 element.classList.add("diff-line", kind)
                 element.dataset.lineId = String(line.id)
-            } else if (page.selectable) {
+            } else if (root == shadow && page.selectable) {
                 let button = element.querySelector("button")
                 if (!button) {
                     button = document.createElement("button")
@@ -643,10 +748,10 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
     }
 
     // A line number is marked by its line in the new file, or, on the old side, by the deleted line it is.
-    function markLines(marked: { new: number[]; old: number[] }) {
+    function markLines(root: ShadowRoot, marked: { new: number[]; old: number[] }) {
         let added = new Set(marked.new)
         let deleted = new Set(marked.old)
-        for (let element of shadow.querySelectorAll<HTMLElement>("[data-column-number]")) {
+        for (let element of root.querySelectorAll<HTMLElement>("[data-column-number]")) {
             let number = Number(element.dataset.columnNumber)
             let old = isOldSide(element)
             let kind = element.dataset.lineType ?? ""
@@ -656,8 +761,8 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
 
     // Pierre gives each token its own span, so a name is a span holding nothing but text, and marked whitespace, that
     // reads as one. A token can carry the whitespace around it, such as a line's indentation, which the link leaves out.
-    function markLinks(links: NonNullable<DiffLinesProps["links"]>) {
-        for (let row of shadow.querySelectorAll<HTMLElement>("[data-line][data-line-type]")) {
+    function markLinks(root: ShadowRoot, links: NonNullable<DiffLinesProps["links"]>) {
+        for (let row of root.querySelectorAll<HTMLElement>("[data-line][data-line-type]")) {
             let line = newLineOf(row)
             for (let span of row.querySelectorAll<HTMLElement>("span:not([data-link])")) {
                 let name = span.textContent.trim()
@@ -682,8 +787,8 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
     }
 
     // Spaces and tabs become marked spans, and each line ends with a mark for its line ending.
-    function markWhitespace(lines: Map<string, DiffLine>) {
-        for (let line of shadow.querySelectorAll("[data-line]")) {
+    function markWhitespace(root: ShadowRoot, lines: Map<string, DiffLine>) {
+        for (let line of root.querySelectorAll("[data-line]")) {
             let walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
             let whitespace: Text[] = []
             while (walker.nextNode()) {
@@ -834,9 +939,9 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         return next ? start(next) : last ? start(last) + count(last) - 1 : undefined
     }
 
-    // Draws a line and scrolls its column to put it in the middle of the view, returning the row it's drawn in. A line
+    // Draws a line at the clicked header's position or in the middle of the view, returning the row it's drawn in. A line
     // that isn't drawn is scrolled toward by its row, counted from the page, then found where it's drawn.
-    function reveal(line: number, side: "additions" | "deletions") {
+    function reveal(line: number, side: "additions" | "deletions", topPx?: number) {
         near = true
         let find = () =>
             [...shadow.querySelectorAll<HTMLElement>(`[data-line="${line}"][data-line-type]`)].find(element => isOldSide(element) == (side == "deletions"))
@@ -844,6 +949,14 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             render()
             let element = find()
             if (element) {
+                if (topPx != undefined && scrollContainer) {
+                    let distancePx = Math.floor(element.getBoundingClientRect().top - topPx)
+                    let previousTopPx = scrollContainer.scrollTop
+                    scrollContainer.scrollTop += distancePx
+                    if (scrollContainer.scrollTop == previousTopPx)
+                        return element
+                    continue
+                }
                 element.scrollIntoView({ block: "center" })
                 // Drawn again, the row restarts the animation that draws the eye to it.
                 element.removeAttribute("data-revealed")
@@ -855,9 +968,9 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             if (!scrollContainer || row == undefined)
                 return undefined
             let view = scrollContainer.getBoundingClientRect()
-            scrollContainer.scrollTop += host.getBoundingClientRect().top + rowsHeight(0, row) - (view.top + view.height / 2)
+            scrollContainer.scrollTop += host.getBoundingClientRect().top + rowsHeight(0, row) - (topPx ?? view.top + view.height / 2)
         }
-        return undefined
+        return find()
     }
 
     // Pierre's row mapping accounts for split replacements, expanded context, and different old/new line numbers.
@@ -872,15 +985,12 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         return position && !hidden ? drawnRow(diff, props.layout, expanded, position.index) : undefined
     }
 
-    async function navigate(location: DiffLocation, signal: AbortSignal) {
+    async function navigate(location: DiffLocation, signal: AbortSignal, topPx?: number) {
         let page = props.page
         render()
-        if (rowOf(location.line, location.side) == undefined && props.readContext && !contextFiles) {
-            let files = await props.readContext(page, signal)
+        if (rowOf(location.line, location.side) == undefined && props.readContext && diff?.isPartial) {
+            let files = await readContext(signal)
             signal.throwIfAborted()
-            if (props.page.version != page.version || props.page.lines != page.lines)
-                throw new Error("The diff changed. Try again.")
-            contextFiles = files
             diff = contextDiff(page, files)
         }
         signal.throwIfAborted()
@@ -898,11 +1008,12 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         render()
         await waiting?.loaded
         signal.throwIfAborted()
-        let element = reveal(location.line, location.side)
+        let element = reveal(location.line, location.side, topPx)
         if (!element)
             throw new Error(`Line ${location.line} is not available on this file's ${location.side == "additions" ? "new" : "old"} side.`)
         let match = element.querySelector<HTMLElement>("mark[data-current]")
-        match?.scrollIntoView({ block: "nearest", inline: "nearest" })
+        if (topPx == undefined)
+            match?.scrollIntoView({ block: "nearest", inline: "nearest" })
         side = location.side
         return element
     }
@@ -957,8 +1068,7 @@ function expandContextIcon() {
 
 /** Whether a drawn line or its number is the old file's: a deleted line, or any line in a split diff's old pane. */
 function isOldSide(element: HTMLElement) {
-    let kind = element.dataset.lineType ?? ""
-    return kind.includes("deletion") || (!kind.includes("addition") && element.closest("[data-deletions]") != null)
+    return lineSide(element) == "deletions"
 }
 
 /** A drawn row's line in the new file, or none for a row on the old side. */

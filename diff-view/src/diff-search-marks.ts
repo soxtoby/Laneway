@@ -1,4 +1,4 @@
-import { type DiffLocation, matchOffsets } from "./diff-navigation"
+import { type DiffLocation, type DiffSide, matchOffsets } from "./diff-navigation"
 
 /** Highlights literal matches without disturbing Pierre's token spans or whitespace markers. */
 export function markSearch(shadow: ShadowRoot, query: string, active?: DiffLocation) {
@@ -38,7 +38,7 @@ export function markSearch(shadow: ShadowRoot, query: string, active?: DiffLocat
     }
 }
 
-export function lineSide(element: Element) {
+export function lineSide(element: Element): DiffSide {
     let kind = element.getAttribute("data-line-type") ?? ""
     return kind.includes("deletion") || !kind.includes("addition") && element.closest("[data-deletions]") ? "deletions" : "additions"
 }

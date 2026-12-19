@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
 
 test(
-    "diff column layout switches and floating navigation keep content in place, and rendered search reveals folded text",
+    "diff column keeps lines in place across layout switches, reveals folded matches and pins enclosing blocks on each side",
     async () => {
         let directory = await mkdtemp(join(tmpdir(), "laneway-react-diff-layout-"))
         let root = resolve(import.meta.dir, "../..")
@@ -19,6 +19,20 @@ test(
             let original = Array.from({ length: 280 }, (_, line) => `export const value_${line} = ${line}\n`)
             await writeFile(join(directory, "repository", "above.ts"), original.join(""))
             await writeFile(join(directory, "repository", "below.ts"), original.join(""))
+            let blocks = (value: string) =>
+                [
+                    "class Counter {",
+                    "    count(enabled: boolean) {",
+                    "        if (enabled) {",
+                    ...Array.from({ length: 12 }, (_, index) => `            // Unchanged ${index}`),
+                    `            if (${value}) {`,
+                    ...Array.from({ length: 180 }, (_, index) => `                record(${index}, ${value})`),
+                    "            }",
+                    "        }",
+                    "    }",
+                    "}",
+                ].join("\n")
+            await writeFile(join(directory, "repository", "blocks.ts"), blocks("before"))
             let guide = Array.from({ length: 30 }, (_, index) => index == 15 ? "A **formatted** phrase." : `Paragraph ${index}.`).join("\n\n")
             await writeFile(join(directory, "repository", "guide.md"), guide + "\n\nOld ending.")
             git("add", ".")
@@ -28,6 +42,7 @@ test(
             // shares its side by side row with a deletion.
             await writeFile(join(directory, "repository", "above.ts"), original.map((line, index) => index % 2 ? line : line.replace("=", "= -")).join(""))
             await writeFile(join(directory, "repository", "guide.md"), guide + "\n\nNew ending.")
+            await writeFile(join(directory, "repository", "blocks.ts"), blocks("after"))
             await writeFile(
                 join(directory, "repository", "below.ts"),
                 original.flatMap((line, index) => index % 6 == 0 ? [line.replace("=", "= -")] : index % 6 < 3 ? [] : [line]).join(""),
@@ -83,6 +98,18 @@ test(
                 pinned: { under: 0, split: 0, unified: 0 },
                 partway: { split: 0, unified: 0 },
                 stableInput: true,
+                blocks: {
+                    unified: ["class Counter {", "    count(enabled: boolean) {", "        if (enabled) {", "            if (before) {"],
+                    split: ["if (before) {", "if (after) {"],
+                    changed: true,
+                    changedStyle: true,
+                    selectedStyle: true,
+                    singlePixel: true,
+                    pinned: true,
+                    folded: true,
+                    jumped: true,
+                    methodStyle: true,
+                },
                 markdown: { text: "formatted phrase", visible: true, rendered: true, sourceLine: true },
                 navigation: [{ stable: true, inside: true, above: true, pinned: true, closed: true }, {
                     stable: true,

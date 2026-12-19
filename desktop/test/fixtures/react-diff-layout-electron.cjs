@@ -158,7 +158,73 @@ app.on("browser-window-created", (_event, window) => {
                 lineInput.closest('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
                 await wait(() => file('guide.md').querySelector('.pierre-diff')?.shadowRoot?.querySelector('[data-line="1"][data-revealed]'), 'source line');
                 markdown.sourceLine = true;
-                return { pinned, partway, navigation, markdown, stableInput };
+                // The outer three headers are outside Git's hunk. Scroll well past the first window of drawn lines,
+                // then jump from a deleted line to the unchanged method in unified context.
+                const section = file('blocks.ts');
+                const code = section.querySelector('.pierre-diff');
+                const buttons = () => [...code.shadowRoot.querySelectorAll('.block-headers button')];
+                const blockTop = () => section.querySelector('.diff-toolbar').getBoundingClientRect().bottom;
+                const pinnedLine = button => button.firstElementChild.shadowRoot.querySelector('[data-line]');
+                const appearance = line => {
+                    const pane = line.closest('[data-code]');
+                    const number = pane.querySelector('[data-column-number="' + line.dataset.line + '"][data-line-type="' + line.dataset.lineType + '"]');
+                    const style = element => {
+                        const css = getComputedStyle(element);
+                        const rect = element.getBoundingClientRect();
+                        return [rect.left, rect.top, css.font, css.color, css.backgroundColor, css.paddingLeft];
+                    };
+                    return JSON.stringify([style(number), style(line), ...[...line.querySelectorAll('span')].map(style)]);
+                };
+                const scrollInside = async () => {
+                    body.scrollTop += code.getBoundingClientRect().top - body.getBoundingClientRect().top + 110 * 24;
+                    await frames(8);
+                };
+                await scrollInside();
+                await wait(() => buttons().length == 4, 'sticky class, method and conditions');
+                const blocks = {
+                    unified: buttons().map(button => pinnedLine(button).textContent.trimEnd()),
+                    pinned: buttons().every((button, index) => {
+                        const rect = button.getBoundingClientRect();
+                        return rect.top == blockTop() + index * 24 && code.shadowRoot.elementFromPoint(rect.left + 40, rect.top + 12) == button;
+                    }),
+                    folded: !lines('blocks.ts').some(line => line.dataset.line == '2'),
+                };
+                const toggle = () => section.querySelector('[aria-label="Side by side"]').click();
+                toggle();
+                await frames(30);
+                await scrollInside();
+                await wait(() => buttons().length == 8, 'headers on both sides');
+                blocks.split = [buttons()[3], buttons()[7]].map(button => pinnedLine(button).textContent.trim());
+                const changedTop = buttons()[7].getBoundingClientRect().top;
+                const changedStyle = appearance(pinnedLine(buttons()[7]));
+                buttons()[7].click();
+                await frames(8);
+                const added = await wait(() => lines('blocks.ts').find(line => line.textContent.trim() == 'if (after) {'), 'new condition');
+                blocks.changed = added.getBoundingClientRect().top == changedTop && !buttons().some(button => button.dataset.blockLine == '16');
+                blocks.changedStyle = appearance(added) == changedStyle;
+                code.shadowRoot.querySelector('[aria-label="Select addition line 16"]').click();
+                await frames(4);
+                const selected = appearance(lines('blocks.ts').find(line => line.textContent.trim() == 'if (after) {'));
+                const before = body.scrollTop;
+                body.scrollTop++;
+                await frames(4);
+                const selectedHeader = buttons().find(button => button.ariaLabel.includes('new line 16:'));
+                blocks.selectedStyle = selected != changedStyle && appearance(pinnedLine(selectedHeader)) == selected;
+                selectedHeader.click();
+                await frames(4);
+                blocks.singlePixel = body.scrollTop == before;
+                toggle();
+                await frames(30);
+                await scrollInside();
+                await wait(() => buttons()[1]?.ariaLabel.includes('old line 2'), 'method over deletions');
+                const methodTop = buttons()[1].getBoundingClientRect().top;
+                const methodStyle = appearance(pinnedLine(buttons()[1]));
+                buttons()[1].click();
+                await frames(8);
+                const method = await wait(() => lines('blocks.ts').find(line => line.dataset.line == '2'), 'expanded method');
+                blocks.jumped = method.getBoundingClientRect().top == methodTop && !buttons().some(button => button.dataset.blockLine == '2');
+                blocks.methodStyle = appearance(method) == methodStyle;
+                return { pinned, partway, navigation, markdown, stableInput, blocks };
             })()`)
             writeFileSync(join(directory, "result.json"), JSON.stringify(result))
             app.quit()
