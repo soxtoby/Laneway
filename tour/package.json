@@ -11,6 +11,7 @@
         "./resolve": "./src/resolve.ts",
         "./patch": "./src/patch.ts",
         "./images": "./src/images.ts",
+        "./walk": "./src/walk.ts",
         "./viewer": "./src/viewer/tour-viewer.tsx",
         "./viewer-controller": "./src/viewer/tour-controller.ts",
         "./viewer.css": "./src/viewer/viewer.css",

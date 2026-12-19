@@ -11,6 +11,7 @@ node laneway-tour.mjs schema                                    # the fields to 
 node laneway-tour.mjs check <folder>/tour.json --repo <repo>    # reports problems, writes nothing
 node laneway-tour.mjs build <folder>/tour.json --repo <repo>    # updates tour.json in place
 node laneway-tour.mjs verify <folder> --repo <repo>             # checks the tour against its commits
+node laneway-tour.mjs walk <folder>/tour.json                   # writes its screens as a walk for a pull request's description
 node laneway-tour.mjs sign-in <instance>                        # signs in to a tour-web instance, as publish does
 node laneway-tour.mjs publish <folder>                          # publishes it to your default, or --to another
 node laneway-tour.mjs unpublish <tour address>                  # deletes a tour you published
@@ -26,4 +27,5 @@ Version 1 tours still open. Old `laneway-tour-source` files still build to a sep
 - `src/resolve.ts` resolves a source: patches, focused excerpts, and the names a tour can show.
 - `src/check.ts` checks a tour against its commits, wherever they're read from: `src/local-commits.ts` reads them from a repository on disk.
 - `src/patch.ts` turns a tour's patches into the lines Laneway's diff views draw.
+- `src/walk.ts` writes a tour's screens as a walk for a pull request's description, and reads one back: the description holds each screen's number, title and notes, and each screenshot holds its hotspots' areas in a PNG text chunk, under the letters the notes go by, which `src/marks.ts` draws beside each hotspot, clear of it.
 - `src/viewer/` is the viewer: React on `@laneway/diff-view` and `@laneway/ui`, which a page hosts with a tour.

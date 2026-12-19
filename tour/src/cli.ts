@@ -4,10 +4,11 @@ import { basename, dirname, extname, join, resolve } from "node:path"
 import { createInterface } from "node:readline"
 import { parseArgs } from "node:util"
 import { checkTour } from "./check"
-import { jsonSchema, parseSource, parseTour, type Tour, tourVersion } from "./format"
+import { jsonSchema, parseSource, parseTour, parseWalkSource, type Tour, tourVersion } from "./format"
 import { localCommits } from "./local-commits"
 import { PublishError, type Publishing, publishTour, signIn, unpublishTour } from "./publish"
 import { type Resolved, resolveTour } from "./resolve"
+import { writeWalk } from "./walk"
 
 // laneway-tour builds tour.json against the repository it describes. It runs on Node with Git alone.
 
@@ -15,15 +16,20 @@ let usage = `Usage:
   laneway-tour build <tour.json> [--repo <dir>] [--out <dir>] [--web <url> | --no-web]
   laneway-tour check <tour.json> [--repo <dir>] [--web <url> | --no-web]
   laneway-tour verify <tour dir> [--repo <dir>]
+  laneway-tour walk <tour.json> [--out <dir>]
   laneway-tour sign-in <url> [--github <url>] [--make-default]
   laneway-tour publish <tour dir> [--to <url>] [--github <url>] [--make-default]
   laneway-tour unpublish <tour url>
-  laneway-tour schema [source | tour]
+  laneway-tour schema [source | tour | walk]
 
 build      Updates the resolved section of tour.json in place. Screenshots stay in screens/.
            Legacy sources still build into <source>.tour beside the source.
 check      Reports what's wrong with the source, writing nothing.
 verify     Checks a built tour against its commits in the repository.
+walk       Writes a walk through the tour's screens for a pull request's description, into
+           walk/ beside the file, or --out: walk.md, and each screen's PNG screenshot with a
+           letter drawn beside every hotspot, which walk.md's notes go by. Laneway reads the
+           walk back from the description. The file needs only the fields schema walk prints.
 sign-in    Signs in to GitHub for a tour-web instance, such as https://tours.example.com, so
            you can publish to it: entering the code it gives at GitHub is how you agree to
            send tours there. In a terminal, it asks whether to make the instance your default.
@@ -34,10 +40,12 @@ publish    Publishes a built tour to your default tour-web instance, which is
            as sign-in does; elsewhere, as when an agent runs it, it gives GitHub's code and
            ends, and publishes when run again once the code is entered.
 unpublish  Deletes a tour you published, by its address.
-schema     Prints the fields to write in tour.json, or with "tour", the schema including resolved.
+schema     Prints the fields to write in tour.json, with "tour", the schema including resolved,
+           or with "walk", the fields a walk is written from.
 
 --repo          The repository the tour describes; the current directory by default.
---out           Export a version 1 snapshot and its screenshots to a separate folder.
+--out           For build, exports a version 1 snapshot and its screenshots to a separate folder.
+                For walk, the folder the walk is written to.
 --web           The repository's page, such as https://github.com/owner/name, in place of its remote's.
 --no-web        Links to no web pages, and reads no remote.
 --to            The tour-web instance to publish to.
@@ -61,7 +69,7 @@ export async function main(args: string[]) {
         return command || values.help ? 0 : 2
     }
     if (command == "schema") {
-        if (target != undefined && target != "source" && target != "tour") {
+        if (target != undefined && target != "source" && target != "tour" && target != "walk") {
             console.error(usage)
             return 2
         }
@@ -70,6 +78,8 @@ export async function main(args: string[]) {
     }
     if (command == "verify" && target && positionals.length == 2)
         return verify(target, values.repo)
+    if (command == "walk" && target && positionals.length == 2)
+        return walk(target, values.out)
     let signing = { githubUrl: values.github, makeDefault: values["make-default"] }
     if (command == "sign-in" && target && positionals.length == 2)
         return reported(() => signIn(target, signing, publishing))
@@ -237,6 +247,28 @@ async function verify(target: string, repository = ".") {
         return 3
     }
     console.log(`${target}: matches its commits`)
+    return 0
+}
+
+function walk(target: string, out = join(dirname(resolve(target)), "walk")) {
+    let source: ReturnType<typeof parseWalkSource>
+    try {
+        source = parseWalkSource(JSON.parse(readFileSync(resolve(target), "utf8")))
+    } catch (error) {
+        console.error(`${target}: ${error instanceof Error ? error.message : String(error)}`)
+        return 1
+    }
+    if (!source.ok)
+        return failed(target, source.problems)
+    let written = writeWalk(source.value, image => readFileSync(resolve(dirname(resolve(target)), image)))
+    if (!written.ok)
+        return failed(target, written.problems)
+
+    let { markdown, screenshots } = written.value
+    mkdirSync(out, { recursive: true })
+    screenshots.forEach(({ fileName, bytes }) => writeFileSync(join(out, fileName), bytes))
+    writeFileSync(join(out, "walk.md"), markdown)
+    console.log(`Wrote ${join(out, "walk.md")} and ${screenshots.length} marked ${screenshots.length == 1 ? "screenshot" : "screenshots"}`)
     return 0
 }
 

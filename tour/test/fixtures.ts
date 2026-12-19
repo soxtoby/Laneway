@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import type { TourSource } from "../src/format"
+import { encodePng } from "../src/png"
 
 // A made-up recipe box with a stack of three pull requests on main:
 //   #11 recipes: plans menus, edits pantry.ts, adds shopping.ts (no final newline) and crème.ts.
@@ -118,6 +119,14 @@ export function png(width: number, height: number) {
     view.setUint32(16, width)
     view.setUint32(20, height)
     return bytes
+}
+
+/** A whole PNG of one flat color, for what reads a picture's pixels and not only its size. */
+export function paintedPng(width: number, height: number) {
+    let pixels = new Uint8Array(width * height * 4)
+    for (let at = 0; at < pixels.length; at += 4)
+        pixels.set([246, 247, 249, 255], at)
+    return encodePng({ width, height, pixels, kept: [] })
 }
 
 /** A source whose stack entries with these numbers are branches without pull requests, named by their heads. */

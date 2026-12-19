@@ -1,11 +1,13 @@
 ---
 name: laneway-tour
-description: Use when writing a Laneway tour of a pull request, a branch, or a stack of them, before or after its pull request exists.
+description: Use when writing a Laneway tour of a pull request, a branch, or a stack of them, before or after its pull request exists, or a walk through an app's screens for a pull request's description.
 ---
 
 # Laneway tour
 
 A tour walks a reviewer through a pull request, a branch without one yet, or a stack of them. It has an overview, stops grouped in tiers (each with focused diffs and decisions), screenshots of the app, and a map of the code. Write the explanations in `tour.json`. The tool beside this file adds patches, focused excerpts and names from Git and checks the tour against its commits.
+
+For a walk alone, which shows the app's screens in a pull request's description without a tour, follow [walk.md](walk.md) in place of the steps below.
 
 Below, `laneway-tour` means `node <this skill's folder>/laneway-tour.mjs`, which needs Node 20 or later and Git. `laneway-tour --help` lists its commands.
 
@@ -51,6 +53,8 @@ Write `tour.json` in `laneway-tours/<repository folder's name>/<top branch>/` un
 9. **Hand it over.** Tell the user where the tour is, and that **Open tour…** in Laneway's Command Lens opens its `tour.json` in a column of its own.
 
 10. **Publish when the user asks**, and only then, as [publish.md](publish.md) says: publishing sends the tour's code and screenshots to a server.
+
+11. **Put the walk in the pull request's description when the user asks**, as [walk.md](walk.md) says, from its third step: it shows the tour's screens there without publishing.
 
 ## Writing a tour
 
