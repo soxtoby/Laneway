@@ -1,5 +1,6 @@
-import type { BranchGraph, BranchGraphBranchNode, BranchHistoryPage, ChangedFile, ChangesInventory, ComparisonRef, DiffLayout, DiffSource, DiffView, FileDiffPage, FileHistoryEntry, FileHistoryPage, FileHistorySource, FileImagePage, FileVersion, RemoteImageResult } from "@laneway/shared"
+import type { BranchGraph, BranchGraphBranchNode, BranchHistoryPage, ChangedFile, ChangesInventory, DiffLayout, DiffSource, DiffView, FileDiffPage, FileHistoryEntry, FileHistoryPage, FileHistorySource, FileImagePage, FileVersion, RemoteImageResult } from "@laneway/shared"
 import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
+import type { TransferSelection } from "../changes/composition"
 import { createDiscards } from "../changes/discard"
 import { type ImageDiffMode, rememberImageMode } from "../diffs/image-files"
 import { type MarkdownVersions, type MarkdownView, rememberMarkdownView } from "../diffs/markdown-files"
@@ -9,7 +10,7 @@ import { errorMessage, type Notice } from "../state/notice"
 import { sharedSnapshot } from "../state/shared-snapshot"
 import { createStore, type RepositoryStore } from "../state/store"
 import { type AuxiliaryColumn, AuxiliaryColumns } from "../workspace/auxiliary-columns"
-import { defaultColumnWidth } from "../workspace/branch-workspace"
+import { defaultColumnWidth, type InspectedColumn } from "../workspace/branch-workspace"
 import { comparisonTips } from "../workspace/comparison-columns"
 import type { IndexPreview } from "../workspace/history-feedback"
 import { readDiffContext, readDiffImage, readFileVersion, readMarkdownVersions } from "./diff-readers"
@@ -180,21 +181,6 @@ export interface InspectionSnapshot {
     wrapLines: boolean
     /** Whether every diff compares lines without their whitespace, so changes to it alone don't show. */
     ignoreWhitespace: boolean
-}
-
-/** A column the inspection keeps lists for, as the Workspace Columns describe it. */
-export interface InspectedColumn {
-    id: string
-    hidden?: boolean
-    /** The worktree whose Working Changes the column shows; absent or missing means none are read. */
-    worktreePath?: string
-    worktreeMissing?: boolean
-    /** A branch column's branch, whose history the column shows. */
-    branch?: BranchGraphBranchNode
-    /** A Branch Comparison Column's ends, whose differences it lists, and the worktree whose files `to` ends at, if any. */
-    comparison?: { from: ComparisonRef; to: ComparisonRef; fromWorktreePath?: string; worktreePath?: string }
-    /** A Stash Column's stash, whose changes it lists, untracked files among them. */
-    stash?: string
 }
 
 export interface Inspection extends RepositoryStore<InspectionSnapshot> {
@@ -1829,4 +1815,34 @@ function historyKey(graph: BranchGraph, branch: BranchGraphBranchNode) {
 function sameFields<T extends object>(a: T, b: T) {
     let keys = Object.keys(a) as (keyof T)[]
     return keys.length == Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && a[key] === b[key])
+}
+
+/**
+ * What Apply changes moves into the edited commit, by ordinary composition's selection rules: the lines chosen
+ * in one diff, otherwise the chosen files, otherwise every Historical Working Change.
+ */
+export function applySelection(repositoryId: string, path: string, inspected: ColumnInspection | undefined, selectedRemote?: string): TransferSelection {
+    let common = { repositoryId, selectedRemote, source: { kind: "working" as const, worktreePath: path } }
+    let lines = Object.values(inspected?.diffs ?? {}).find(diff => diff.group.startsWith("working-") && diff.page && diff.selection?.lineIds.length)
+    let chosen = inspected?.selected.filter(id => id.startsWith("working-")) ?? []
+    let group = chosen[0]?.slice(0, chosen[0].indexOf(":"))
+    if (lines) {
+        let { page, selection } = lines as Required<typeof lines>
+        return {
+            ...common,
+            files: [{ path: lines.path, version: page.version, entireFile: page.entireFile, lineIds: selection.lineIds }],
+            view: lines.view == "staged" || lines.view == "unstaged" ? lines.view : "combined",
+            label: `${selection.lineIds.length} lines in ${lines.path}`,
+        }
+    } else if (group) {
+        return {
+            ...common,
+            files: chosen.map(id => ({ path: id.slice(group.length + 1) })),
+            inventoryVersion: inspected?.files[group]?.inventory?.version,
+            view: group == "working-staged" ? "staged" : "unstaged",
+            label: chosen.length == 1 ? chosen[0]!.slice(group.length + 1) : `${chosen.length} files`,
+        }
+    } else {
+        return { ...common, inventoryVersion: inspected?.files.working?.inventory?.version, label: "Historical Working Changes" }
+    }
 }

@@ -5,7 +5,7 @@ import { Dialog } from "../ui/kit/Dialog"
 import { Header, Menu, MenuItem, MenuSection } from "../ui/kit/Menu"
 import { Modal } from "../ui/kit/Modal"
 import { SearchField } from "../ui/kit/SearchField"
-import { refName } from "./comparison-columns"
+import { refName } from "../workspace/comparison-columns"
 import { type ComparisonPicker, pickerChoices } from "./comparison-picker"
 
 export function ComparisonPickerDialog({ picker }: { picker: ComparisonPicker }) {

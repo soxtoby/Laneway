@@ -1,13 +1,12 @@
 import type { BranchGraph, BranchGraphBranchNode, BranchGraphMarker, BranchGraphWorktree, CommitDetails, ComparisonRef, DiffLayout, RecoveryRequest, RepositoryGraphSettings, Workspace, WorkspaceColumn, WorktreeRecovery } from "@laneway/shared"
-import type { ColumnInspection, Inspection } from "../inspection/inspection"
 import { baseName } from "../repositories/repositories"
-import { graphStashes, stashColumnId, stashMessage, stashObjectId } from "../stashes/stashes"
 import { errorMessage, type Notice } from "../state/notice"
 import { sharedSnapshot } from "../state/shared-snapshot"
 import { createStore, type RepositoryStore } from "../state/store"
 import { type Comparison, type ComparisonColumnNode, comparisonNode, findComparisonId, includedWorktreePath, renameComparisonRef } from "./comparison-columns"
 import { type Feedback, type IndexPreview, projectFeedback } from "./history-feedback"
 import { advanceGraph, type GraphChange } from "./local-graph"
+import { graphStashes, stashColumnId, stashMessage, stashObjectId } from "./stash-columns"
 import { branchNodeFor, columnWorktree, reconcileWorktreeColumns, recoveryColumnId, recoveryWorkspaceColumn, shortBranchRef, workspaceGraph } from "./worktree-columns"
 
 type Api = Window["laneway"]
@@ -190,11 +189,30 @@ interface RepositoryColumns {
     pendingReveal?: string
 }
 
+/** An open column as whatever keeps its files needs it described. */
+export interface InspectedColumn {
+    id: string
+    hidden?: boolean
+    /** The worktree whose Working Changes the column shows; absent or missing means none are read. */
+    worktreePath?: string
+    worktreeMissing?: boolean
+    /** A branch column's branch, whose history the column shows. */
+    branch?: BranchGraphBranchNode
+    /** A Branch Comparison Column's ends, whose differences it lists, and the worktree whose files `to` ends at, if any. */
+    comparison?: { from: ComparisonRef; to: ComparisonRef; fromWorktreePath?: string; worktreePath?: string }
+    /** A Stash Column's stash, whose changes it lists, untracked files among them. */
+    stash?: string
+}
+
 interface BranchWorkspaceOptions {
     api: Api
     notify(notice: Notice): void
     /** Keeps the files of the open columns, and refreshes their Working Changes with the Branch Graph. */
-    inspection: Pick<Inspection, "retain" | "refreshWorking">
+    inspection: {
+        /** Keeps what these columns show, and lets go of the rest. */
+        retain(repositoryId: string, columns: InspectedColumn[], graph: BranchGraph): void
+        refreshWorking(): void
+    }
     workspace(): Workspace | undefined
     /** Saves the repository's Workspace Columns. */
     saveColumns(repositoryId: string, layout: { columns: WorkspaceColumn[]; focusedColumnId?: string; layoutInitialized: boolean }): Promise<void>
@@ -1018,25 +1036,4 @@ function identity(node: ColumnNode, worktree?: BranchGraphWorktree): { name: str
     }
     let description = node.kind == "branch" ? node.branch.remoteOnly ? "Remote branch" : "Branch" : "Virtual branch"
     return { name: node.branch.name, description, identity: "branch" }
-}
-
-/** What a collapsed column says about its Working Changes. */
-export function workingSummary(column: ColumnView, inspected?: ColumnInspection) {
-    if (column.kind == "recovery")
-        return "Recovery required"
-    if (column.kind == "comparison")
-        return "Comparison"
-    if (column.kind == "stash")
-        return "Stash"
-    if (!column.worktree)
-        return "Branch"
-    if (column.worktree.missing)
-        return "Missing"
-    let working = inspected?.files.working
-    if (working?.error)
-        return "Working Changes unavailable"
-    if (!working?.inventory)
-        return "Reading Working Changes…"
-    let count = working.inventory.files.filter(file => !file.ignored).length
-    return count ? `${count} changed ${count == 1 ? "file" : "files"}` : "Clean"
 }

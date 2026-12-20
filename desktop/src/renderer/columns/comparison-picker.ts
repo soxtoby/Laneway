@@ -3,9 +3,9 @@ import type { Inspection, InspectionSnapshot } from "../inspection/inspection"
 import { errorMessage } from "../state/notice"
 import { createStore } from "../state/store"
 import { textScore } from "../ui/text-score"
-import type { BranchWorkspace, ColumnsSnapshot } from "./branch-workspace"
-import { commitCredit, comparisonCommit, refName } from "./comparison-columns"
-import { workspaceGraph } from "./worktree-columns"
+import type { BranchWorkspace, ColumnsSnapshot } from "../workspace/branch-workspace"
+import { commitCredit, comparisonCommit, refName } from "../workspace/comparison-columns"
+import { workspaceGraph } from "../workspace/worktree-columns"
 
 export interface RefChoice {
     id: string

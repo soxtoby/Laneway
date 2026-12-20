@@ -8,7 +8,7 @@ import { MissingWorktree, WorktreeMenu, WorktreeTitle } from "../branch-graph/wo
 import { FileListViewMenu } from "../commits/working-changes"
 import { DiffColumn, minimumDiffColumnWidth } from "../inspection/diff-column"
 import { CommitDiffColumn, FileHistoryColumn, HostedDiffScope } from "../inspection/file-history"
-import { type AuxiliaryView, type CommitDiffView, type FileHistoryView, hostedView, type Inspection, type InspectionSnapshot } from "../inspection/inspection"
+import { type AuxiliaryView, type ColumnInspection, type CommitDiffView, type FileHistoryView, hostedView, type Inspection, type InspectionSnapshot } from "../inspection/inspection"
 import { ScriptButton } from "../scripts/script-button"
 import { useRepositorySnapshot, useSnapshot } from "../state/use-snapshot"
 import { type Publish, publishBranches } from "../sync/publish"
@@ -23,7 +23,7 @@ import { Menu, MenuItem, MenuTrigger, Text } from "../ui/kit/Menu"
 import { Tab, TabList, Tabs } from "../ui/kit/Tabs"
 import { Tooltip, TooltipTrigger } from "../ui/kit/Tooltip"
 import { defaultAuxiliaryColumnWidth } from "../workspace/auxiliary-columns"
-import { type BranchWorkspace, type ColumnsSnapshot, type ColumnView, defaultColumnWidth, minimumColumnWidth, workingSummary } from "../workspace/branch-workspace"
+import { type BranchWorkspace, type ColumnsSnapshot, type ColumnView, defaultColumnWidth, minimumColumnWidth } from "../workspace/branch-workspace"
 import { workspaceGraph } from "../workspace/worktree-columns"
 import { ColumnBody, columnRoot, ColumnScopes } from "./column-body"
 import { columnDropTarget, columnSpans } from "./column-drag"
@@ -943,4 +943,25 @@ function auxiliaryElement(repositoryId: string, id: string) {
 
 function repositoryRow(repositoryId: string) {
     return [...document.querySelectorAll<HTMLElement>(".column-row")].find(row => row.dataset.repositoryId == repositoryId)
+}
+
+/** What a collapsed column says about its Working Changes. */
+function workingSummary(column: ColumnView, inspected?: ColumnInspection) {
+    if (column.kind == "recovery")
+        return "Recovery required"
+    if (column.kind == "comparison")
+        return "Comparison"
+    if (column.kind == "stash")
+        return "Stash"
+    if (!column.worktree)
+        return "Branch"
+    if (column.worktree.missing)
+        return "Missing"
+    let working = inspected?.files.working
+    if (working?.error)
+        return "Working Changes unavailable"
+    if (!working?.inventory)
+        return "Reading Working Changes…"
+    let count = working.inventory.files.filter(file => !file.ignored).length
+    return count ? `${count} changed ${count == 1 ? "file" : "files"}` : "Clean"
 }
