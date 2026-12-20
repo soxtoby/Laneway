@@ -17,7 +17,6 @@
         "@agentclientprotocol/codex-acp": "2.14.1",
         "@agentclientprotocol/sdk": "2.14.0",
         "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",
-        "@laneway/diff-view": "workspace:*",
         "@laneway/git": "workspace:*",
         "@laneway/markdown-diff": "workspace:*",
         "@laneway/settings": "workspace:*",

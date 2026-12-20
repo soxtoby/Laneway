@@ -1,7 +1,7 @@
-import { pierrePatch } from "@laneway/diff-view/diff-patch"
-import { type MarkdownVersions, oldDocumentPath } from "@laneway/diff-view/markdown-files"
 import type { FileDiffPage, FileDiffRequest, FileImagePage, FileVersion, FileVersionRequest } from "@laneway/shared"
 import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
+import { pierrePatch } from "../diffs/diff-patch"
+import { type MarkdownVersions, oldDocumentPath } from "../diffs/markdown-files"
 
 // What diffs show, read from the repository through main: the whole file around a page, a changed picture's versions,
 // and a Markdown document's versions and the pictures it shows.

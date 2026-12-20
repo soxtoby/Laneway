@@ -35,7 +35,7 @@ import { CommitProvider } from "./working-changes"
 import { ColumnTabs, WorkspaceColumns } from "./workspace-columns"
 import { WorktreeDialog } from "./worktree-dialog"
 import "./laneway.css"
-import "@laneway/diff-view/diff-view.css"
+import "../diffs/diff-view.css"
 import "../tours/viewer/viewer.css"
 
 export function App({ api, controller }: { api: IconImageApi; controller: AppController }) {

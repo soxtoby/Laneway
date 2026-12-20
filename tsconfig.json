@@ -24,8 +24,6 @@
         "markdown-diff/**/*.ts",
         "ui/**/*.ts",
         "ui/**/*.tsx",
-        "diff-view/**/*.ts",
-        "diff-view/**/*.tsx",
         "cli/**/*.ts",
         "desktop/**/*.ts",
         "desktop/**/*.tsx"

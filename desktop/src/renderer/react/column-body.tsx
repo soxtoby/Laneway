@@ -1,6 +1,6 @@
-import { DiffScopeContext } from "@laneway/diff-view/diff-panel"
 import type { BranchGraph, BranchGraphMarker, DiffLayout, FileListView } from "@laneway/shared"
 import { type ReactNode, useMemo } from "react"
+import { DiffScopeContext } from "../diffs/diff-panel"
 import type { AppController } from "./app-controller"
 import type { ColumnView } from "./branch-workspace"
 import { CommitTrail } from "./commit-trail"

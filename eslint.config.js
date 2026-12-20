@@ -27,19 +27,13 @@ export default defineConfig(
         },
     },
     {
-        files: [
-            "desktop/src/renderer/**/*.{ts,tsx}",
-            "desktop/test/**/*.{ts,tsx}",
-            "ui/src/**/*.{ts,tsx}",
-            "diff-view/src/**/*.{ts,tsx}",
-            "diff-view/test/**/*.{ts,tsx}",
-        ],
+        files: ["desktop/src/renderer/**/*.{ts,tsx}", "desktop/test/**/*.{ts,tsx}", "ui/src/**/*.{ts,tsx}"],
         extends: [reactHooks.configs.flat.recommended],
     },
     {
         // Pages other than the desktop app's share these, so they reach nothing of Electron's or the app's: no main
         // process, no IPC, no app controller.
-        files: ["ui/src/**/*.{ts,tsx}", "diff-view/src/**/*.{ts,tsx}", "desktop/src/renderer/tours/viewer/**/*.{ts,tsx}"],
+        files: ["ui/src/**/*.{ts,tsx}", "desktop/src/renderer/diffs/**/*.{ts,tsx}", "desktop/src/renderer/tours/viewer/**/*.{ts,tsx}"],
         rules: {
             "no-restricted-imports": ["error", {
                 patterns: [{

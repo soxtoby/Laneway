@@ -1,9 +1,9 @@
-import type { DiffDisplay } from "@laneway/diff-view/diff-panel"
-import { rememberImageMode } from "@laneway/diff-view/image-files"
-import type { MarkdownReader } from "@laneway/diff-view/markdown-diff"
-import { type MarkdownVersions, rememberMarkdownView } from "@laneway/diff-view/markdown-files"
 import type { TourFile, TourView } from "../../../tour/format"
 import { parseRows, type Row } from "../../../tour/patch"
+import type { DiffDisplay } from "../../diffs/diff-panel"
+import { rememberImageMode } from "../../diffs/image-files"
+import type { MarkdownReader } from "../../diffs/markdown-diff"
+import { type MarkdownVersions, rememberMarkdownView } from "../../diffs/markdown-files"
 import type { TourHost } from "./tour-context"
 import type { TourController } from "./tour-controller"
 

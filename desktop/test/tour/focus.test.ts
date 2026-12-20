@@ -1,6 +1,6 @@
-import { pierrePatch } from "@laneway/diff-view/diff-patch"
 import type { FileDiffPage } from "@laneway/shared"
 import { describe, expect, test } from "bun:test"
+import { pierrePatch } from "../../src/renderer/diffs/diff-patch"
 import { focusExcerpt, type FocusFile, focusLines } from "../../src/tour/focus"
 import type { FocusEntry } from "../../src/tour/format"
 import { parseRows, patchLines } from "../../src/tour/patch"

@@ -1,7 +1,7 @@
 import type { DiffLine } from "@laneway/shared"
 import { hydratePartialDiff, processFile } from "@pierre/diffs"
 import { expect, test } from "bun:test"
-import { currentLine, diffLinePosition } from "../src/diff-context"
+import { currentLine, diffLinePosition } from "../../src/renderer/diffs/diff-context"
 
 test("diffLinePosition around a pure insertion or deletion, maps unchanged lines on an empty hunk side", () => {
     let inserted = hydratePartialDiff("clone", processFile("--- a/file\n+++ b/file\n@@ -3,0 +4,1 @@\n+inserted\n")!, {

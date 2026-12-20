@@ -1,10 +1,10 @@
-import { contextDiff } from "@laneway/diff-view/diff-context"
 import { openRepository } from "@laneway/git"
 import type { FileDiffPage, FileVersionRequest } from "@laneway/shared"
 import { afterEach, expect, test } from "bun:test"
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { contextDiff } from "../src/renderer/diffs/diff-context"
 import { readDiffContext, readMarkdownVersions } from "../src/renderer/react/diff-readers"
 
 let directories: string[] = []

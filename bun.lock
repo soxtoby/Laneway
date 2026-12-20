@@ -34,7 +34,6 @@
         "@agentclientprotocol/codex-acp": "2.14.1",
         "@agentclientprotocol/sdk": "2.14.0",
         "@atlaskit/pragmatic-drag-and-drop": "^4.0.0",
-        "@laneway/diff-view": "workspace:*",
         "@laneway/git": "workspace:*",
         "@laneway/markdown-diff": "workspace:*",
         "@laneway/settings": "workspace:*",
@@ -61,22 +60,6 @@
         "electron-builder": "^26.18.0",
         "happy-dom": "^21.0.4",
         "typescript": "^6.0.0",
-      },
-    },
-    "diff-view": {
-      "name": "@laneway/diff-view",
-      "dependencies": {
-        "@laneway/markdown-diff": "workspace:*",
-        "@laneway/shared": "workspace:*",
-        "@laneway/ui": "workspace:*",
-        "@pierre/diffs": "^1.6.2",
-        "hast-util-to-jsx-runtime": "^2.3.7",
-        "react": "^19.3.1",
-        "react-aria-components": "1.22.1",
-      },
-      "devDependencies": {
-        "@types/hast": "^3.0.5",
-        "@types/react": "^19.3.0",
       },
     },
     "git": {
@@ -328,8 +311,6 @@
     "@laneway/cli": ["@laneway/cli@workspace:cli"],
 
     "@laneway/desktop": ["@laneway/desktop@workspace:desktop"],
-
-    "@laneway/diff-view": ["@laneway/diff-view@workspace:diff-view"],
 
     "@laneway/git": ["@laneway/git@workspace:git"],
 

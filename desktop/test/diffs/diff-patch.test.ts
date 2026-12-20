@@ -1,6 +1,6 @@
 import type { FileDiffPage } from "@laneway/shared"
 import { expect, test } from "bun:test"
-import { pierrePatch } from "../src/diff-patch"
+import { pierrePatch } from "../../src/renderer/diffs/diff-patch"
 
 // A one-line change to a file's Working Changes.
 function changed(): { page: FileDiffPage } {

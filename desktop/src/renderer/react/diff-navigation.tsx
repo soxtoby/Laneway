@@ -1,13 +1,13 @@
-import { createDiffNavigation } from "@laneway/diff-view/diff-navigation"
-import { DiffScopeContext } from "@laneway/diff-view/diff-panel"
-import { focusedDiffSide } from "@laneway/diff-view/diff-renderer"
-import { isImagePath } from "@laneway/diff-view/image-files"
-import { isMarkdownPath, preferredMarkdownView } from "@laneway/diff-view/markdown-files"
 import { IconButton } from "@laneway/ui/controls"
 import { ChevronDownIcon, CloseIcon } from "@laneway/ui/icons"
 import { Button } from "@laneway/ui/kit/Button"
 import { TextField } from "@laneway/ui/kit/TextField"
 import { type KeyboardEvent, type RefObject, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react"
+import { createDiffNavigation } from "../diffs/diff-navigation"
+import { DiffScopeContext } from "../diffs/diff-panel"
+import { focusedDiffSide } from "../diffs/diff-renderer"
+import { isImagePath } from "../diffs/image-files"
+import { isMarkdownPath, preferredMarkdownView } from "../diffs/markdown-files"
 import { type ColumnInspection, type DiffColumnView, diffKey, type Inspection } from "./inspection"
 
 /** The column owns keyboard focus; the shared diff navigation owns its query, matches, and pending reads. */

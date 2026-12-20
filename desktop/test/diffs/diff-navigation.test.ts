@@ -1,7 +1,7 @@
 import type { FileDiffPage } from "@laneway/shared"
 import { describe, expect, test } from "bun:test"
-import { createDiffNavigation, type DiffLocation, matchOffsets, searchDiff } from "../src/diff-navigation"
-import type { MarkdownVersions } from "../src/markdown-files"
+import { createDiffNavigation, type DiffLocation, matchOffsets, searchDiff } from "../../src/renderer/diffs/diff-navigation"
+import type { MarkdownVersions } from "../../src/renderer/diffs/markdown-files"
 
 describe("DiffNavigation", () => {
     test("searching rendered documents, finds formatted text outside the patch and keeps both changed sides", async () => {

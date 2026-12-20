@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
-import { isTestPath, testLanguage } from "../src/test-files"
-import { findTests } from "../src/test-outline"
+import { isTestPath, testLanguage } from "../../src/renderer/diffs/test-files"
+import { findTests } from "../../src/renderer/diffs/test-outline"
 
 test("testLanguage names test files by their names and folders, and nothing else", () => {
     let result = [

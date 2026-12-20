@@ -1,8 +1,8 @@
-import type { DiffDisplay } from "@laneway/diff-view/diff-panel"
 import type { FileImagePage, FileVersion, RemoteImageResult } from "@laneway/shared"
 import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
 import { createContext, type ReactNode, type RefObject, useContext, useSyncExternalStore } from "react"
 import type { StackKey, TourFile } from "../../../tour/format"
+import type { DiffDisplay } from "../../diffs/diff-panel"
 import type { TourController, TourSnapshot } from "./tour-controller"
 
 /**

@@ -1,12 +1,12 @@
 import type { FileDiffPage } from "@laneway/shared"
 import { afterEach, describe, expect, test } from "bun:test"
-import { installReactDom, renderReact } from "../../desktop/test/react-dom"
-import type { DiffLinesProps } from "../src/diff-renderer"
+import type { DiffLinesProps } from "../../src/renderer/diffs/diff-renderer"
+import { installReactDom, renderReact } from "../react-dom"
 
 installReactDom()
-let { DiffLines } = await import("../src/diff-lines")
-let { DiffNavigationContext } = await import("../src/diff-navigation-context")
-let { createDiffNavigation } = await import("../src/diff-navigation")
+let { DiffLines } = await import("../../src/renderer/diffs/diff-lines")
+let { DiffNavigationContext } = await import("../../src/renderer/diffs/diff-navigation-context")
+let { createDiffNavigation } = await import("../../src/renderer/diffs/diff-navigation")
 
 // Line 2 of a total changed, then line 10 added after line 9; lines 4 to 8 lie between the hunks.
 let page: FileDiffPage = {

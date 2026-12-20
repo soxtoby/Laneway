@@ -1,7 +1,7 @@
-import type { ImageDiffMode } from "@laneway/diff-view/image-files"
-import type { MarkdownView } from "@laneway/diff-view/markdown-files"
 import type { DiffLayout } from "@laneway/shared"
 import type { Tour } from "../../../tour/format"
+import type { ImageDiffMode } from "../../diffs/image-files"
+import type { MarkdownView } from "../../diffs/markdown-files"
 import { allFileCards, type Card, type Definition, definitions, documentCards, type Page, pageShowing, shows, stopCards, tourPages } from "./tour-data"
 
 // Where a reader is in a tour: the page, the way back to where they came from, the screens they've clicked through,

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { blockHeaders, blockLanguage } from "../src/block-headers"
+import { blockHeaders, blockLanguage } from "../../src/renderer/diffs/block-headers"
 
 describe("blockHeaders", () => {
     test("on multiline signatures with separate braces, keeps only each first line at its file number", () => {

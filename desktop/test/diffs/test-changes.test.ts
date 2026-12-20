@@ -1,6 +1,6 @@
 import type { DiffLine, FileDiffPage } from "@laneway/shared"
 import { expect, test } from "bun:test"
-import { compareTests, editScript, type TestEntry } from "../src/test-changes"
+import { compareTests, editScript, type TestEntry } from "../../src/renderer/diffs/test-changes"
 
 test("compareTests lists added, removed, modified, and unchanged tests in the file's order", () => {
     let old = file([
