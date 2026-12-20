@@ -1,5 +1,5 @@
 import type { BranchGraph, BranchGraphMarker, FileListView } from "@laneway/shared"
-import { FileList } from "../commits/working-changes"
+import { FileList } from "../inspection/file-list"
 import type { ColumnInspection, Inspection } from "../inspection/inspection"
 import { useSnapshot } from "../state/use-snapshot"
 import { ArchiveIcon, BranchIcon, ChevronDownIcon } from "../ui/icons"

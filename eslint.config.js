@@ -26,7 +26,7 @@ let rendererModules = {
         "markdown-files",
         "test-files",
     ],
-    inspection: ["diff-column", "diff-panel", "diff-readers", "file-history", "file-list-view", "file-tree", "inspection"],
+    inspection: ["diff-column", "diff-readers", "file-history", "file-list", "file-list-view", "file-tree", "inspection"],
     repositories: [
         "icon-choice",
         "icon-pickers",
@@ -61,6 +61,7 @@ let rendererModules = {
     ui: [
         "column-divider",
         "commit-age",
+        "commit-menu",
         "context-menu",
         "controls",
         "dense-row",

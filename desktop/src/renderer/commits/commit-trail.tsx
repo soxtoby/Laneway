@@ -5,6 +5,7 @@ import { Button as AriaButton } from "react-aria-components"
 import { movableBase, moveIntoBaseLabel } from "../branch-graph/local-branches"
 import { RemovedCommits } from "../changes/removed-commits"
 import { commitActionLabels, TransferGrip, TransferReview, TransferSeam, useTransferScope, useTransferTarget } from "../changes/transfer"
+import { FileList, FileListViewMenu } from "../inspection/file-list"
 import { branchStack, type ColumnInspection, type Inspection } from "../inspection/inspection"
 import { useSnapshot } from "../state/use-snapshot"
 import { plural } from "../sync/branch-rebase"
@@ -15,6 +16,7 @@ import { PublishButton } from "../sync/publish-control"
 import { PullButton } from "../sync/pull-control"
 import { incoming, type PullLatest } from "../sync/pull-latest"
 import { CommitAge } from "../ui/commit-age"
+import { CommitCopyItems, commitMessage, parentLabel } from "../ui/commit-menu"
 import { Hint, IconButton, MoreMenu } from "../ui/controls"
 import { useRowMenu } from "../ui/dense-row"
 import { EditableName } from "../ui/editable-name"
@@ -30,7 +32,6 @@ import type { ColumnView } from "../workspace/branch-workspace"
 import { comparisonCommit } from "../workspace/comparison-columns"
 import { authoredBy, authorInitials } from "./commit-authors"
 import type { Reword } from "./reword"
-import { FileList, FileListViewMenu } from "./working-changes"
 
 export interface CommitTrailProps {
     column: Extract<ColumnView, { kind: "branch" }>
@@ -517,26 +518,6 @@ function TrailCommit(props: StackBranchProps & { commit: BranchHistoryCommit; pr
             )}
         </div>
     )
-}
-
-export function parentLabel(commit: BranchHistoryCommit, parent: string, index: number) {
-    let subject = commit.parentSubjects?.[parent]
-    return subject ? `Parent ${index + 1} · ${subject}` : `Parent ${index + 1}`
-}
-
-/** Copy the exact identity or the full message from a commit menu. */
-export function CommitCopyItems({ commit }: { commit: Pick<BranchHistoryCommit, "objectId" | "subject" | "body"> }) {
-    return (
-        <>
-            <MenuItem onAction={() => void copyText(commit.objectId)}>Copy commit hash</MenuItem>
-            <MenuItem onAction={() => void copyText(commitMessage(commit))}>Copy commit message</MenuItem>
-        </>
-    )
-}
-
-/** The commit's whole message: its subject, then its body after a blank line. */
-function commitMessage(commit: Pick<BranchHistoryCommit, "subject" | "body">) {
-    return commit.body ? `${commit.subject}\n\n${commit.body}` : commit.subject
 }
 
 /** A commit's description, which folds to one line. */
