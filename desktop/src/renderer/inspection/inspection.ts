@@ -296,11 +296,9 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             files: { ...state.files },
             selected: state.selected,
             showIgnored: state.showIgnored,
-            history: { ...state.history },
-            bases: { ...state.bases },
+            ...trails.view(state),
             ...diffs.view(state),
             filter: state.filter,
-            conflictsOnly: state.conflictsOnly,
         }
     }
 

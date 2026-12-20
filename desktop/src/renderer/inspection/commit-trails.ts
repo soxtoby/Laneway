@@ -223,6 +223,11 @@ export function createCommitTrails<Column extends TrailColumn>(
             return { history: {}, bases: {} }
         },
 
+        /** A column's Commit Trail as its snapshot shows it. */
+        view(state: Column) {
+            return { history: { ...state.history }, bases: { ...state.bases }, conflictsOnly: state.conflictsOnly }
+        },
+
         /** Reads a branch's history in a column, or its next page. */
         read: readHistory,
 
