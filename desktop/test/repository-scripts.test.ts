@@ -274,6 +274,7 @@ function scriptsScenario(
             return () => {}
         },
         workspace: () => workspace,
+        subscribe: () => () => {},
         platform: () => "win32",
         change: next => workspace = next,
         copy: async text => void copied.push(text),

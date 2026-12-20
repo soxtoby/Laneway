@@ -370,7 +370,7 @@ function ColumnFrame({ column, snapshot, inspected, graph, controller, fileListV
                                     )}
                                 <div className="column-actions" data-controls>
                                     {column.worktree && !column.worktree.missing && column.kind != "recovery" && (
-                                        <ScriptButton controller={controller} repositoryId={snapshot.repositoryId!} path={column.worktree.path} />
+                                        <ScriptButton scripts={controller.scripts} repositoryId={snapshot.repositoryId!} path={column.worktree.path} />
                                     )}
                                     {column.kind == "branch" && (column.branch.unresolved || files?.conflictsOnly) && (
                                         <TooltipTrigger>

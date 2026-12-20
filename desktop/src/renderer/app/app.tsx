@@ -45,7 +45,7 @@ export function App({ api, controller }: { api: IconImageApi; controller: AppCon
     if (snapshot.status == "failed")
         return <StartupFailed error={snapshot.error} onRetry={() => void controller.start()} />
     return (
-        <FileScriptsScope value={controller}>
+        <FileScriptsScope value={controller.scripts}>
             <GitLockfileRemoval value={controller.removeGitLockfiles}>
                 <ContextMenuHost>
                     <Shell api={api} controller={controller} snapshot={snapshot} />

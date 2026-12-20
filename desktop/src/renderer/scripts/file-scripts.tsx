@@ -2,18 +2,17 @@ import type { ChangedFile, RepositoryScript } from "@laneway/shared"
 import { copyPathScriptId } from "@laneway/shared"
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { Button as AriaButton } from "react-aria-components"
-import type { AppController } from "../app/app-controller"
 import type { IconImageApi } from "../repositories/repository-icon-images"
 import { RepositoryScope } from "../state/use-snapshot"
 import { copyText } from "../ui/file-paths"
 import { AddIcon, CheckIcon, ChevronDownIcon, CopyIcon } from "../ui/icons"
 import { Menu, MenuItem, MenuTrigger, Separator, Text } from "../ui/kit/Menu"
 import { Tooltip, TooltipTrigger } from "../ui/kit/Tooltip"
-import type { FileScripts } from "./repository-scripts"
+import type { FileScripts, RepositoryScriptsController } from "./repository-scripts"
 import { scriptMenuItems, ScriptTile } from "./script-button"
 
-/** The app whose File Scripts files run. Outside one, as in a list drawn alone, files only copy their paths. */
-export let FileScriptsScope = createContext<AppController | undefined>(undefined)
+/** The scripts whose File Scripts files run. Outside one, as in a list drawn alone, files only copy their paths. */
+export let FileScriptsScope = createContext<RepositoryScriptsController | undefined>(undefined)
 
 /** A repository's File Scripts, run on the files of one worktree. */
 export interface FileScriptRunner extends FileScripts {
@@ -41,13 +40,12 @@ let idle = () => () => {}
  * rows aren't drawn again each time the workspace saves.
  */
 export function useFileScripts(root?: string): FileScriptRunner | undefined {
-    let controller = useContext(FileScriptsScope)
+    let scripts = useContext(FileScriptsScope)
     let repositoryId = useContext(RepositoryScope)
-    let listed = useSyncExternalStore(controller?.subscribe ?? idle, () => repositoryId ? controller?.scripts.fileScripts(repositoryId) : undefined)
+    let listed = useSyncExternalStore(scripts?.subscribeLists ?? idle, () => repositoryId ? scripts?.fileScripts(repositoryId) : undefined)
     return useMemo(() => {
-        if (!controller || !repositoryId || !root || !listed)
+        if (!scripts || !repositoryId || !root || !listed)
             return undefined
-        let { scripts } = controller
         return {
             ...listed,
             images: scripts.images,
@@ -55,7 +53,7 @@ export function useFileScripts(root?: string): FileScriptRunner | undefined {
             edit: scriptId => scripts.edit(repositoryId, scriptId),
             create: () => scripts.create(repositoryId, "file"),
         }
-    }, [controller, repositoryId, root, listed])
+    }, [scripts, repositoryId, root, listed])
 }
 
 /** Whether a copy was just made, which its button shows for a moment, and what says one was. */

@@ -228,6 +228,7 @@ export function createAppController(api: Api): AppController {
         api,
         notify,
         workspace: () => ready()?.workspace,
+        subscribe: listener => store.subscribe(listener),
         platform: () => ready()?.platform ?? "",
         change: workspace => void changeWorkspace(workspace),
         copy: copyText,

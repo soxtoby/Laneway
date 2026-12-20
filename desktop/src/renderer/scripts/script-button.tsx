@@ -1,15 +1,13 @@
 import type { RepositoryIcon, RepositoryScript } from "@laneway/shared"
 import { openFolderScriptId } from "@laneway/shared"
-import { Fragment } from "react"
+import { Fragment, useSyncExternalStore } from "react"
 import { Button as AriaButton } from "react-aria-components"
-import type { AppController } from "../app/app-controller"
 import type { IconImageApi } from "../repositories/repository-icon-images"
 import { RepositoryTile } from "../repositories/repository-tile"
-import { useSnapshotValue } from "../state/use-snapshot"
 import { AddIcon, ChevronDownIcon, ConfigureIcon, OpenFolderIcon } from "../ui/icons"
 import { Menu, MenuItem, MenuTrigger, Separator, Text } from "../ui/kit/Menu"
 import { Tooltip, TooltipTrigger } from "../ui/kit/Tooltip"
-import { lastScript, openFolderLabel, worktreeScripts } from "./repository-scripts"
+import type { RepositoryScriptsController } from "./repository-scripts"
 
 /**
  * A worktree column's script button, a split button: its icon runs the repository's last script in the worktree, or
@@ -17,24 +15,15 @@ import { lastScript, openFolderLabel, worktreeScripts } from "./repository-scrip
  * every repository, then the repository's own, each with a gear beside it that configures or deletes it, then
  * creating one.
  */
-export function ScriptButton({ controller, repositoryId, path }: { controller: AppController; repositoryId: string; path: string }) {
-    let repository = useSnapshotValue(
-        controller,
-        snapshot => snapshot.status == "ready" ? snapshot.workspace.repositories.find(item => item.id == repositoryId) : undefined,
-    )
-    let global = useSnapshotValue(controller, snapshot => snapshot.status == "ready" ? snapshot.workspace.scripts : undefined)
-    let platform = useSnapshotValue(controller, snapshot => snapshot.status == "ready" ? snapshot.platform : "")
-    let { scripts } = controller
-    if (!repository)
+export function ScriptButton({ scripts, repositoryId, path }: { scripts: RepositoryScriptsController; repositoryId: string; path: string }) {
+    let listed = useSyncExternalStore(scripts.subscribeLists, () => scripts.worktreeScripts(repositoryId))
+    if (!listed)
         return null
-    let folder = openFolderLabel(platform)
-    let last = lastScript(global, repository)
+    // File Scripts share the lists, and show on files instead.
+    let { global: shared, own, last, folder } = listed
     let label = last ? `Run ${last.name}` : folder
     let run = (scriptId: string) => void scripts.run(repositoryId, path, scriptId)
     let actions = { run, edit: (scriptId: string) => scripts.edit(repositoryId, scriptId), images: scripts.images }
-    // File Scripts share the lists, and show on files instead.
-    let shared = worktreeScripts(global)
-    let own = worktreeScripts(repository.scripts)
     return (
         <div className="script-split">
             <TooltipTrigger>

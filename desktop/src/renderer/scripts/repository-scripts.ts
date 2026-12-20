@@ -35,6 +35,18 @@ export interface FileScripts {
     last?: RepositoryScript
 }
 
+/** The scripts a worktree column's script button lists, and the one it repeats. */
+export interface WorktreeScripts {
+    /** Those saved for every repository. */
+    global: RepositoryScript[]
+    /** The repository's own. */
+    own: RepositoryScript[]
+    /** The last one run in the repository; nothing while the button opens the folder. */
+    last?: RepositoryScript
+    /** What opening the folder is called where it opens. */
+    folder: string
+}
+
 /**
  * Running a repository's scripts from its worktree columns, and its File Scripts from its files, and the dialog that
  * creates, changes, and deletes them.
@@ -54,6 +66,10 @@ export interface RepositoryScriptsController extends Store<ScriptEditorSnapshot>
      * in the order its script menu lists them, leaving what its script buttons repeat as it was.
      */
     runInNewWorktree(repositoryId: string, path: string): Promise<void>
+    /** Tells when a repository's scripts, or the ones its buttons repeat, may have changed. */
+    subscribeLists(listener: () => void): () => void
+    /** A repository's scripts that run in a worktree, the same object until one of them or the one repeated changes. */
+    worktreeScripts(repositoryId: string): WorktreeScripts | undefined
     /** A repository's File Scripts, the same object until one of them or the one repeated changes. */
     fileScripts(repositoryId: string): FileScripts | undefined
     /** Opens the editor for a new script, a File Script from a file's menu. */
@@ -75,6 +91,8 @@ interface ScriptsOptions {
     api: Api
     notify(notice: Notice): () => void
     workspace(): Workspace | undefined
+    /** Tells when the workspace or the platform may have changed. */
+    subscribe(listener: () => void): () => void
     /** Node's name for the operating system, which names its file manager. */
     platform(): string
     /** Shows the workspace with its scripts changed at once and saves it. */
@@ -84,7 +102,7 @@ interface ScriptsOptions {
 }
 
 /** What opening the folder is called where it opens. */
-export function openFolderLabel(platform: string) {
+function openFolderLabel(platform: string) {
     return platform == "win32" ? "Open in File Explorer" : platform == "darwin" ? "Open in Finder" : "Open in file manager"
 }
 
@@ -93,18 +111,13 @@ export function availableScripts(global: RepositoryScript[] | undefined, reposit
     return [...global ?? [], ...repository?.scripts ?? []]
 }
 
-/** The scripts of a list that run in a worktree, which its column's script menu shows. */
-export function worktreeScripts(scripts: RepositoryScript[] | undefined) {
-    return scriptsFor(scripts, undefined)
-}
-
 /** The scripts of a list with one target: a worktree's, which name none, or a file's. */
 function scriptsFor(scripts: RepositoryScript[] | undefined, target: "file" | undefined) {
     return scripts?.filter(script => script.target == target) ?? []
 }
 
 /** The script a repository's script buttons repeat, or nothing while they open the folder. */
-export function lastScript(global: RepositoryScript[] | undefined, repository: RepositoryScripts) {
+function lastScript(global: RepositoryScript[] | undefined, repository: RepositoryScripts) {
     return availableScripts(global, repository).find(script => script.id == repository.lastScriptId && !script.target)
 }
 
@@ -153,7 +166,7 @@ function withScripts(workspace: Workspace, repositoryId: string, global: Reposit
  * column ran it, and the dialog saves what it holds only on Save, moving a script whose repositories changed, while
  * deleting applies at once with Undo. Untouched initials follow the name as it is typed.
  */
-export function createRepositoryScripts({ api, notify, workspace, platform, change, copy }: ScriptsOptions): RepositoryScriptsController {
+export function createRepositoryScripts({ api, notify, workspace, subscribe, platform, change, copy }: ScriptsOptions): RepositoryScriptsController {
     let store = createStore<ScriptEditorSnapshot>({
         name: "",
         command: "",
@@ -166,6 +179,7 @@ export function createRepositoryScripts({ api, notify, workspace, platform, chan
     let update = (change: Partial<ScriptEditorSnapshot>) => store.publish({ ...state(), ...change })
     let images = imageScanner(api, update)
     let listed = new Map<string, FileScripts>()
+    let buttons = new Map<string, WorktreeScripts>()
 
     function repository(id = state().repositoryId) {
         return workspace()?.repositories.find(candidate => candidate.id == id)
@@ -245,9 +259,27 @@ export function createRepositoryScripts({ api, notify, workspace, platform, chan
 
         // One script may set up what the next needs, such as installing packages before a build.
         async runInNewWorktree(repositoryId, path) {
-            let scripts = worktreeScripts(availableScripts(workspace()?.scripts, repository(repositoryId))).filter(script => script.runOnCreate)
+            let scripts = scriptsFor(availableScripts(workspace()?.scripts, repository(repositoryId)), undefined).filter(script => script.runOnCreate)
             for (let script of scripts)
                 await report(script.name, () => api.runScript(repositoryId, path, script.id))
+        },
+
+        subscribeLists: subscribe,
+
+        worktreeScripts(repositoryId) {
+            let current = workspace()
+            let shown = repository(repositoryId)
+            if (!current || !shown)
+                return undefined
+            let last = lastScript(current.scripts, shown)
+            let next = sharedSnapshot(buttons.get(repositoryId), {
+                global: scriptsFor(current.scripts, undefined),
+                own: scriptsFor(shown.scripts, undefined),
+                ...last ? { last } : {},
+                folder: openFolderLabel(platform()),
+            })
+            buttons.set(repositoryId, next)
+            return next
         },
 
         fileScripts(repositoryId) {
