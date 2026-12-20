@@ -2,6 +2,8 @@
 
 A Tour is a guided, explained review of a diff, and a Walkthrough shows a change's screens in its pull request's description ([GLOSSARY.md](../GLOSSARY.md), [ADR 0043](adr/0043-share-a-changes-screens-in-its-pull-request-and-keep-tours-local.md)). This workspace holds both formats, the two tools that write them, and the viewer that reads a Tour.
 
+The format and both tools are in `desktop/src/tour/`, which imports nothing of Electron's, React's or the renderer's, so each tool bundles to one file that runs on Node. The viewer is in `desktop/src/renderer/tours/viewer/`.
+
 ## The walkthrough tool
 
 `bun run build:skill` bundles the walkthrough tool into `skills/screenshot-walkthrough/screenshot-walkthrough.mjs`, one file that runs on Node 20 or later and nothing else, beside the skill that ships it ([ADR 0036](adr/0036-ship-the-tour-authoring-skill-from-this-repository.md)). The bundle is committed, and a test fails when it isn't what the source builds, so run it and commit the bundle with any change to what it's built from.
@@ -17,7 +19,7 @@ The pull request's description holds each screen's number, title and notes, and 
 
 ## The tour tool
 
-The desktop app has an agent write a Tour of a diff in a temporary copy of it. It gives the agent the guide in `desktop/src/main/tour-guide.md`, the walkthrough skill for the app's screens, and the tour tool, which the desktop build bundles from `src/main.ts`:
+The desktop app has an agent write a Tour of a diff in a temporary copy of it. It gives the agent the guide in `desktop/src/main/tour-guide.md`, the walkthrough skill for the app's screens, and the tour tool, which the desktop build bundles from `main.ts`:
 
 ```sh
 node tour-tool.mjs schema                                    # the fields to write in tour.json
@@ -32,9 +34,9 @@ Version 1 tours still open. Old `laneway-tour-source` files still build to a sep
 
 ## Source
 
-- `src/walkthrough.ts` writes screens as a walkthrough and reads one back; `src/marks.ts` draws each letter beside its hotspot, clear of it, and `src/png.ts` reads and writes the pictures.
-- `src/format.ts` defines a tour's documents and their versions; a reader refuses a version it doesn't know.
-- `src/resolve.ts` resolves a source: patches, focused excerpts, and the names a tour can show.
-- `src/check.ts` checks a tour against its commits, wherever they're read from: `src/local-commits.ts` reads them from a repository on disk.
-- `src/patch.ts` turns a tour's patches into the lines Laneway's diff views draw.
-- `src/viewer/` is the viewer: React on `@laneway/diff-view` and `@laneway/ui`, which the desktop app's Tour Column hosts.
+- `walkthrough.ts` writes screens as a walkthrough and reads one back; `marks.ts` draws each letter beside its hotspot, clear of it, and `png.ts` reads and writes the pictures.
+- `format.ts` defines a tour's documents and their versions; a reader refuses a version it doesn't know.
+- `resolve.ts` resolves a source: patches, focused excerpts, and the names a tour can show.
+- `check.ts` checks a tour against its commits, wherever they're read from: `local-commits.ts` reads them from a repository on disk.
+- `patch.ts` turns a tour's patches into the lines Laneway's diff views draw.
+- The viewer is React on the renderer's `diffs` and `ui` modules, which the Tour Column hosts ([ADR 0032](adr/0032-read-tours-in-one-viewer-on-diff-view.md)).

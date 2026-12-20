@@ -1,5 +1,7 @@
 # Read tours in one viewer on diff-view
 
+The viewer is now a part of the renderer's `tours` module, hosted only by the Tour Column ([ADR 0044](0044-keep-the-renderer-in-modules-by-feature.md)). How it's built and what it reads through still stand.
+
 A tour is read in one React viewer, in the `tour` workspace, that any page can host: a page of its own beside a tour's folder now, the desktop app next, and a hosted page later. It draws diffs with `diff-view` and its controls with `ui`, so a tour's diffs look and behave as Laneway's own.
 
 - It follows [the renderer conventions](../renderer.md): a framework-free controller holds where the reader is, views read its snapshot, colours come from the theme, and the page keeps the desktop app's strict CSP.

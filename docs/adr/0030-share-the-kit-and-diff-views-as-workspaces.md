@@ -1,5 +1,7 @@
 # Share the kit and diff views as workspaces
 
+Superseded by [ADR 0044](0044-keep-the-renderer-in-modules-by-feature.md): no other page shows Laneway's views, so both workspaces are modules of the renderer.
+
 Laneway Tours show diffs outside the desktop app's window: in a viewer the desktop app opens and a web page hosts. So what the renderer shares moves into two workspaces that import nothing of Electron's or the desktop app's.
 
 - `ui` holds React Aria's kit, Laneway's theme, its icons, and its generic controls. Every page built to [the renderer conventions](../renderer.md) needs them.
