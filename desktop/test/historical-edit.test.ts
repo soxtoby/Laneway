@@ -1,7 +1,7 @@
 import type { ChangesResult, HistoricalEditActionResult, HistoricalEditRequest } from "@laneway/shared"
 import { describe, expect, test } from "bun:test"
 import { createHistoricalEdits } from "../src/renderer/changes/historical-edit"
-import { applySelection } from "../src/renderer/inspection/inspection"
+import { applySelection } from "../src/renderer/commits/apply-selection"
 import type { ColumnInspection } from "../src/renderer/inspection/inspection"
 import type { Notice } from "../src/renderer/state/notice"
 
