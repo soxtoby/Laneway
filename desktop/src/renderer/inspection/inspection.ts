@@ -1,4 +1,4 @@
-import type { BranchGraph, BranchGraphBranchNode, BranchHistoryPage, ChangedFile, ChangesInventory, DiffLayout, DiffSource, DiffView, FileDiffPage, FileHistoryEntry, FileHistoryPage, FileHistorySource, FileImagePage, FileVersion, RemoteImageResult } from "@laneway/shared"
+import type { BranchGraph, ChangedFile, ChangesInventory, DiffLayout, DiffSource, DiffView, FileDiffPage, FileHistoryEntry, FileHistoryPage, FileHistorySource, FileImagePage, FileVersion, RemoteImageResult } from "@laneway/shared"
 import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
 import type { TransferSelection } from "../changes/composition"
 import { createDiscards } from "../changes/discard"
@@ -13,6 +13,7 @@ import { type AuxiliaryColumn, AuxiliaryColumns } from "../workspace/auxiliary-c
 import { defaultColumnWidth, type InspectedColumn } from "../workspace/branch-workspace"
 import { comparisonTips } from "../workspace/comparison-columns"
 import type { IndexPreview } from "../workspace/history-feedback"
+import { type CommitTrails, createCommitTrails, type HistoryState, type TrailState } from "./commit-trails"
 import { readDiffContext, readDiffImage, readFileVersion, readMarkdownVersions } from "./diff-readers"
 import { type BlameState, type CommitDiffState, createFileHistories, type FileHistoryState } from "./file-histories"
 import { fileKind } from "./file-list-view"
@@ -31,21 +32,11 @@ export interface FilesState {
 }
 
 export type { FileDiffState }
+export { branchStack } from "./commit-trails"
 
 /** A file's diff in one of a column's lists, by its list and path. */
 export function diffKey(group: string, path: string) {
     return JSON.stringify([group, path])
-}
-
-/** A branch's commits in a column's Commit Trail, read a page at a time. */
-export interface HistoryState {
-    /** The branch tip, bases, and remote tips it was read for; when they move, it is read again. */
-    key: string
-    loading: boolean
-    /** Whether its commits show; the column's own branch always shows them. */
-    open: boolean
-    page?: BranchHistoryPage
-    error?: string
 }
 
 export interface ColumnInspection {
@@ -183,7 +174,7 @@ export interface InspectionSnapshot {
     ignoreWhitespace: boolean
 }
 
-export interface Inspection extends RepositoryStore<InspectionSnapshot> {
+export interface Inspection extends RepositoryStore<InspectionSnapshot>, CommitTrails {
     /**
      * Keeps lists for these columns of the active repository, reading Working Changes for any new worktree and
      * the history of any new branch; histories whose branch moved in `graph` are read again.
@@ -199,16 +190,10 @@ export interface Inspection extends RepositoryStore<InspectionSnapshot> {
     retry(columnId: string, group: string): void
     /** Shows or hides a stash's files, reading them, and its untracked files, the first time. */
     toggleStash(columnId: string, objectId: string): void
-    /** Reads a branch's history in the column again, or its next page. */
-    readHistory(columnId: string, branchId: string, more?: boolean): void
-    /** Shows or hides a base branch's history below the column's branch. */
-    toggleHistory(columnId: string, branchId: string): void
     /** Shows or hides a commit's files, reading them the first time. */
     toggleCommit(columnId: string, objectId: string): void
     /** Compares a merge commit with another of its parents. */
     chooseParent(columnId: string, objectId: string, parentId: string): void
-    /** Continues an ambiguous branch's history into one of its candidate bases, or none. */
-    chooseBase(columnId: string, branchId: string, baseId?: string): void
     /** Drops choices that rewritten history made stale. */
     rewritten(): void
     /** Shows or hides a file's diff under its row, in a File History column. */
@@ -268,10 +253,6 @@ export interface Inspection extends RepositoryStore<InspectionSnapshot> {
     setFilter(columnId: string, filter: FileFilter): void
     /** Closes the column's file filter, showing every file again. */
     closeFilter(columnId: string): void
-    /** Shows only the commits with conflicts in a column's Commit Trail, reading its unresolved branches' whole histories. */
-    setConflictsOnly(columnId: string, conflictsOnly: boolean): void
-    /** Opens the conflicted commit `conflictId` in the column whose stack holds it, showing only conflicted commits. */
-    resolveConflict(conflictId: string): void
     /** Follows a renamed branch in the histories read from it. */
     renamed(oldRef: string, newRef: string): void
     /** Reads a diff again after it failed, or its next page. */
@@ -327,15 +308,10 @@ export interface Inspection extends RepositoryStore<InspectionSnapshot> {
     undoDiscard(): boolean
 }
 
-interface History extends HistoryState {
-    generation: number
-}
-
-interface ColumnState extends ColumnInspection {
+interface ColumnState extends Omit<ColumnInspection, keyof TrailState>, TrailState {
     id: string
     repositoryId: string
     generations: Record<string, number>
-    history: Record<string, History>
     session: ReturnType<typeof createDiffSession>
     diffColumn?: DiffColumnState
     /** A branch column's branch. */
@@ -346,8 +322,6 @@ interface ColumnState extends ColumnInspection {
     comparisonKey?: string
     /** A comparison ending at a worktree's files, read again with its Working Changes. */
     comparisonSource?: DiffSource
-    /** A conflicted commit to open once its history shows it. */
-    openConflict?: string
     /** For an auxiliary column's state, the Workspace Column it descends from, and its own auxiliary column. */
     root?: ColumnState
     auxiliaryId?: string
@@ -445,6 +419,17 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             for (let diff of Object.values(host.diffs))
                 diff.selection = undefined
         },
+    })
+    let trails = createCommitTrails<ColumnState>({
+        api,
+        activeId: () => activeId,
+        graph: repositoryId => graphs.get(repositoryId),
+        column: columnState,
+        columns: () => activeId ? repositories.get(activeId)?.values() ?? [] : [],
+        alive,
+        publish,
+        publishFor,
+        openCommit,
     })
 
     function publish() {
@@ -628,8 +613,7 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             files: {},
             selected: [],
             showIgnored: false,
-            history: {},
-            bases: {},
+            ...trails.initial(),
             diffs: {},
             generations: {},
             session: createDiffSession({
@@ -861,12 +845,7 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
         let hosted = state.auxiliaryId ? auxiliaryNode(state.auxiliaryId)?.node.value : undefined
         if (hosted?.kind == "commit" && hosted.commit.entry.objectId == objectId)
             return hosted.commit.entry.subject
-        for (let history of Object.values(state.history)) {
-            let commit = history.page?.commits.find(candidate => candidate.objectId == objectId)
-            if (commit)
-                return commit.subject
-        }
-        return undefined
+        return trails.subject(state, objectId)
     }
 
     function diffFor(columnId: string, key: string) {
@@ -978,82 +957,13 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
         publishFor(repositoryId, state)
     }
 
-    async function readHistory(repositoryId: string, state: ColumnState, branch: BranchGraphBranchNode, more = false) {
-        let graph = graphs.get(repositoryId)
-        if (!graph)
-            return
-        let key = historyKey(graph, branch)
-        let current = state.history[branch.id]
-        if (!current || current.key != key)
-            current = { key, loading: false, open: true, generation: current?.generation ?? 0 }
-        if (current.loading)
-            return
-        let generation = current.generation + 1
-        state.history[branch.id] = { ...current, open: true, loading: true, error: undefined, generation }
-        publishFor(repositoryId, state)
-
-        let update: Partial<History>
-        try {
-            let result = await api.readBranchHistory(repositoryId, {
-                requestId: `inspection:${state.id}:history:${branch.id}`,
-                branchRef: branch.preferredRef,
-                tip: branch.tip,
-                baseTips: baseTips(branch),
-                remoteTips: graph.remoteTips,
-                limit: 50,
-                ...(more ? { offset: current.page?.nextOffset } : {}),
-            })
-            if (state.history[branch.id]?.generation != generation)
-                return
-            if (!result.ok)
-                throw new Error(result.error.message)
-            let earlier = more ? current.page?.commits ?? [] : []
-            update = { page: { ...result.page, commits: [...earlier, ...result.page.commits] } }
-        } catch (error) {
-            if (state.history[branch.id]?.generation != generation)
-                return
-            update = { error: errorMessage(error) }
-        }
-        state.history[branch.id] = { ...state.history[branch.id]!, ...update, loading: false }
-        openConflictCommit(repositoryId, state)
-        publishFor(repositoryId, state)
-        // Showing only conflicted commits reads the whole history, so none is missed.
-        if (state.conflictsOnly && !update.error && update.page?.nextOffset != undefined && alive(state))
-            void readHistory(repositoryId, state, branch, true)
-    }
-
-    // Each unresolved branch in the column's stack shows, read to its end.
-    function readConflictHistories(repositoryId: string, state: ColumnState) {
-        let graph = graphs.get(repositoryId)
-        let branch = graph?.branches.find(candidate => candidate.id == state.branchId)
-        if (!graph || !branch)
-            return
-        for (let item of branchStack(graph, branch, state.bases)) {
-            if (!item.unresolved)
-                continue
-            let current = state.history[item.id]
-            if (!current || current.key != historyKey(graph, item) || !current.page)
-                void readHistory(repositoryId, state, item)
-            else {
-                state.history[item.id] = { ...current, open: true }
-                if (current.page.nextOffset != undefined)
-                    void readHistory(repositoryId, state, item, true)
-            }
-        }
-    }
-
-    function openConflictCommit(repositoryId: string, state: ColumnState) {
-        let conflictId = state.openConflict
-        let commit = conflictId
-            && Object.values(state.history).flatMap(history => history.page?.commits ?? []).find(candidate => candidate.conflictId == conflictId)
-        if (!commit)
-            return
-        state.openConflict = undefined
-        let files = state.files[commit.objectId]
+    // A commit's files show unfolded, read the first time.
+    function openCommit(repositoryId: string, state: ColumnState, objectId: string) {
+        let files = state.files[objectId]
         if (!files)
-            void read(repositoryId, state, commit.objectId, { kind: "commit", objectId: commit.objectId })
+            void read(repositoryId, state, objectId, { kind: "commit", objectId })
         else if (!files.open)
-            state.files[commit.objectId] = { ...files, open: true }
+            state.files[objectId] = { ...files, open: true }
     }
 
     function discardTarget(columnId: string, group: string, file: ChangedFile) {
@@ -1083,10 +993,6 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
         return Promise.resolve()
     }
 
-    function branchFor(branchId: string) {
-        return activeId ? graphs.get(activeId)?.branches.find(branch => branch.id == branchId) : undefined
-    }
-
     function forget(state: ColumnState, group: string) {
         state.selected = state.selected.filter(id => !id.startsWith(`${group}:`))
     }
@@ -1095,6 +1001,7 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
         subscribe: store.subscribe,
         snapshot: store.snapshot,
         snapshotFor: repositoryId => published.get(repositoryId),
+        ...trails.commands,
 
         retain(repositoryId, columns, graph) {
             // The Workspace Columns retain on every change of theirs, so only a change here publishes.
@@ -1121,7 +1028,7 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
                     changed = true
                     void readWorkingFor(repositoryId, state, false, undefined, column.hidden)
                     if (column.branch)
-                        void readHistory(repositoryId, state, column.branch)
+                        void trails.read(repositoryId, state, column.branch)
                     // A stash never changes, so its one read lasts as long as its column.
                     if (column.stash)
                         void read(repositoryId, state, "stash", { kind: "stash", objectId: column.stash })
@@ -1143,15 +1050,8 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
                 if (newColumn)
                     continue
                 // A moved branch, base, or remote tip shows different commits.
-                for (let [branchId, current] of Object.entries(state.history)) {
-                    let branch = graph.branches.find(candidate => candidate.id == branchId)
-                    if (!branch || current.key == historyKey(graph, branch))
-                        continue
-                    state.history[branchId] = { key: historyKey(graph, branch), loading: false, open: current.open, generation: current.generation + 1 }
+                if (trails.moved(repositoryId, state, graph))
                     changed = true
-                    if (current.open)
-                        void readHistory(repositoryId, state, branch)
-                }
             }
             if (changed)
                 publish()
@@ -1233,28 +1133,6 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             })
         },
 
-        readHistory(columnId, branchId, more = false) {
-            let state = columnState(columnId)
-            let branch = branchFor(branchId)
-            if (state && branch && activeId)
-                void readHistory(activeId, state, branch, more)
-        },
-
-        toggleHistory(columnId, branchId) {
-            let state = columnState(columnId)
-            let branch = branchFor(branchId)
-            let graph = activeId ? graphs.get(activeId) : undefined
-            if (!state || !branch || !graph || !activeId)
-                return
-            let current = state.history[branchId]
-            if (!current || current.key != historyKey(graph, branch))
-                return void readHistory(activeId, state, branch)
-            if (!current.open && !current.page)
-                return void readHistory(activeId, state, branch)
-            state.history[branchId] = { ...current, open: !current.open }
-            publish()
-        },
-
         toggleCommit(columnId, objectId) {
             let state = columnState(columnId)
             if (!state || !activeId)
@@ -1277,17 +1155,6 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             forget(state, objectId)
             closeGroup(state, objectId)
             void read(activeId, state, objectId, { kind: "commit", objectId, parentId })
-        },
-
-        chooseBase(columnId, branchId, baseId) {
-            let state = columnState(columnId)
-            if (!state)
-                return
-            if (baseId)
-                state.bases[branchId] = baseId
-            else
-                delete state.bases[branchId]
-            publish()
         },
 
         rewritten() {
@@ -1573,30 +1440,6 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             }
         },
 
-        setConflictsOnly(columnId, conflictsOnly) {
-            let state = columnState(columnId)
-            if (!state || !activeId)
-                return
-            state.conflictsOnly = conflictsOnly
-            if (conflictsOnly)
-                readConflictHistories(activeId, state)
-            publish()
-        },
-
-        resolveConflict(conflictId) {
-            let graph = activeId ? graphs.get(activeId) : undefined
-            for (let state of activeId ? repositories.get(activeId)?.values() ?? [] : []) {
-                let branch = graph?.branches.find(candidate => candidate.id == state.branchId)
-                if (!graph || !branch || !branchStack(graph, branch, state.bases).some(item => item.unresolved?.subjects.includes(conflictId)))
-                    continue
-                state.openConflict = conflictId
-                state.conflictsOnly = true
-                readConflictHistories(activeId!, state)
-                openConflictCommit(activeId!, state)
-                return publish()
-            }
-        },
-
         setLayout(columnId, layout) {
             let state = columnState(columnId)
             if (state?.root) {
@@ -1777,39 +1620,9 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
     }
 }
 
-/**
- * The branches a column's Commit Trail shows: its own, then each base below it while the base is known
- * or has been chosen from the candidates.
- */
-export function branchStack(graph: BranchGraph, branch: BranchGraphBranchNode, bases: Record<string, string>) {
-    let stack: BranchGraphBranchNode[] = []
-    let next: BranchGraphBranchNode | undefined = branch
-    while (next && !stack.includes(next)) {
-        let current: BranchGraphBranchNode = next
-        stack.push(current)
-        let chosen = bases[current.id]
-        let baseId = current.base.status == "known"
-            ? current.base.branchId
-            : current.base.candidates.some(candidate => candidate.branchId == chosen)
-            ? chosen
-            : undefined
-        next = graph.branches.find(candidate => candidate.id == baseId)
-    }
-    return stack
-}
-
 /** Whether a list has files a diff column would show: any that Git doesn't ignore. */
 function listsFiles(files?: FilesState) {
     return files?.inventory?.files.some(file => !file.ignored) == true
-}
-
-function baseTips(branch: BranchGraphBranchNode) {
-    return branch.base.status == "known" ? [branch.base.tip] : branch.base.candidates.map(candidate => candidate.tip)
-}
-
-// Any remote branch can publish this branch's commits, so moving any of them reads its history again.
-function historyKey(graph: BranchGraph, branch: BranchGraphBranchNode) {
-    return JSON.stringify([branch.tip, baseTips(branch), graph.remoteTips, branch.unresolved])
 }
 
 function sameFields<T extends object>(a: T, b: T) {
