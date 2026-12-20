@@ -1,4 +1,5 @@
 import type { OpenRepository, RepositoryIcon } from "@laneway/shared"
+import { baseName } from "../ui/file-paths"
 
 /** The name shown for a repository everywhere in Laneway: its label when set, otherwise its folder name. */
 export function repositoryName(repository: OpenRepository) {
@@ -13,8 +14,4 @@ export function repositoryFolderName(repository: OpenRepository) {
 /** What a repository shows without an override: the favicon found in it, or nothing for its initials. */
 export function automaticIcon(repository: OpenRepository): Extract<RepositoryIcon, { kind: "image" }> | undefined {
     return repository.status == "available" && repository.favicon ? { kind: "image", path: repository.favicon } : undefined
-}
-
-export function baseName(path: string) {
-    return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path
 }

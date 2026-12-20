@@ -5,6 +5,11 @@ export function fullPath(root: string, path: string) {
     return `${base}${separator}${path.replaceAll("/", separator)}`
 }
 
+/** A folder's own name, from its path. */
+export function baseName(path: string) {
+    return path.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || path
+}
+
 export function fileName(path: string) {
     return path.slice(path.lastIndexOf("/") + 1)
 }

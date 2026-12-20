@@ -96,8 +96,8 @@ let rendererModules = {
     ],
     workspace: ["auxiliary-columns", "branch-workspace", "comparison-columns", "history-feedback", "stash-columns", "worktree-columns"],
 }
-// The modules every feature builds on, each importing only itself and the ones before it.
-let baseModules = ["state", "ui", "diffs"]
+// The modules features build on, each importing only itself and the ones before it.
+let baseModules = ["state", "ui", "diffs", "workspace"]
 // The renderer's drawing code reads through what it's given, so it runs without Electron or the app's own state.
 let drawnApart = {
     regex: "^(electron|@laneway/(desktop|git|settings|cli))(/|$)|(^|/)(desktop|main|preload)/",
@@ -116,7 +116,7 @@ function modulePatterns(name) {
     let base = baseModules.indexOf(name)
     let above = others.filter(other => base >= 0 && !baseModules.slice(0, base).includes(other))
     return [
-        ...(above.length ? [{ regex: `^(\\.\\./)+(${above.join("|")})/`, message: `${name} is built on by every feature, so it imports none of them.` }] : []),
+        ...(above.length ? [{ regex: `^(\\.\\./)+(${above.join("|")})/`, message: `${name} is built on by the features, so it imports none of them.` }] : []),
         ...others.map(other => ({
             regex: `^(\\.\\./)+${other}/(?!(${rendererModules[other].join("|")})$)(?!.*\\.css$)`,
             message: `${other} keeps this file to itself: import what rendererModules in eslint.config.js lists for it.`,
