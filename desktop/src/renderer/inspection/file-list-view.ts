@@ -161,3 +161,15 @@ function folderNodes(directory: Directory, prefix: string): FileTreeNode[] {
 function fileNodes(files: ChangedFile[]): FileTreeNode[] {
     return files.map(file => ({ kind: "file", key: file.path, file }))
 }
+
+/** Narrows every list in a column to the files whose path contains `text`, with the chosen status or any. */
+export interface FileFilter {
+    text: string
+    status: string
+}
+
+export function matchesFilter(filter: FileFilter, file: ChangedFile) {
+    let path = `${file.oldPath ?? ""} ${file.path}`.toLowerCase()
+    let status = filter.status == "all" || file.status == filter.status || filter.status == "conflicted" && file.conflicted
+    return status && path.includes(filter.text.toLowerCase())
+}
