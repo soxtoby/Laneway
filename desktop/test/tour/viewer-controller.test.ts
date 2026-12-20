@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { layoutPanes } from "../src/viewer/panes"
-import { createTourController } from "../src/viewer/tour-controller"
-import { definitions, displayPath, pageShowing } from "../src/viewer/tour-data"
-import { markdownReader } from "../src/viewer/tour-diffs"
+import { layoutPanes } from "../../src/renderer/tours/viewer/panes"
+import { createTourController } from "../../src/renderer/tours/viewer/tour-controller"
+import { definitions, displayPath, pageShowing } from "../../src/renderer/tours/viewer/tour-data"
+import { markdownReader } from "../../src/renderer/tours/viewer/tour-diffs"
 import { memoryPreferences, sampleTour } from "./sample-tour"
 
 function controller(preferences = memoryPreferences()) {

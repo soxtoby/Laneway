@@ -1,7 +1,7 @@
 import { Hint } from "@laneway/ui/controls"
 import { Fragment, useId, useRef, useState } from "react"
 import { Button as AriaButton } from "react-aria-components"
-import { stackKey, stackLabel } from "../format"
+import { stackKey, stackLabel } from "../../../tour/format"
 import { scrollTopOf, useTour, useTourValue } from "./tour-context"
 import { prIndex } from "./tour-data"
 import { useWidth } from "./use-width"

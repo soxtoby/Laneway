@@ -1,12 +1,12 @@
 import { replaceTreeFiles, type RepositoryGit, treeEntries, workingFilesTree } from "@laneway/git"
 import type { AISettings, TourDiff } from "@laneway/shared"
-import { parseTour, type Tour } from "@laneway/tour/format"
-import { imageSize, matchesScreenshot } from "@laneway/tour/images"
-import { fileUrl, webRepository } from "@laneway/tour/remote"
-import { readWalkthrough, screenshotAreas } from "@laneway/tour/walkthrough"
 import { cp, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { parseTour, type Tour } from "../tour/format"
+import { imageSize, matchesScreenshot } from "../tour/images"
+import { fileUrl, webRepository } from "../tour/remote"
+import { readWalkthrough, screenshotAreas } from "../tour/walkthrough"
 import { runTourAgent, type TourRun } from "./ai-provider"
 import guide from "./tour-guide.md" with { type: "text" }
 

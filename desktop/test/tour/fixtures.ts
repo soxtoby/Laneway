@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import type { TourSource } from "../src/format"
-import { encodePng } from "../src/png"
+import type { TourSource } from "../../src/tour/format"
+import { encodePng } from "../../src/tour/png"
 
 // A made-up recipe box with a stack of three pull requests on main:
 //   #11 recipes: plans menus, edits pantry.ts, adds shopping.ts (no final newline) and crème.ts.

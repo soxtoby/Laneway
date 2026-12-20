@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { spawnSync } from "node:child_process"
 import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { readWalkthrough, screenshotAreas } from "../src/walkthrough"
+import { readWalkthrough, screenshotAreas } from "../../src/tour/walkthrough"
 import { paintedPng, recipeDirectory, recipeSource, removeDirectories, temporaryDirectory } from "./fixtures"
 
 // The walkthrough tool ships in the skill as one file that runs on Node alone, so it's tested as that file, under Node.
@@ -12,7 +12,7 @@ let sourceDirectory: string
 beforeAll(async () => {
     let directory = temporaryDirectory("walkthrough-bundle")
     let built = await Bun.build({
-        entrypoints: [resolve(import.meta.dir, "../src/walkthrough-main.ts")],
+        entrypoints: [resolve(import.meta.dir, "../../src/tour/walkthrough-main.ts")],
         target: "node",
         format: "esm",
         outdir: directory,

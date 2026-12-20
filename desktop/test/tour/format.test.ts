@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
-import { parseSource, parseTour } from "../src/format"
-import { imageSize } from "../src/images"
-import { webRepository } from "../src/remote"
+import { parseSource, parseTour } from "../../src/tour/format"
+import { imageSize } from "../../src/tour/images"
+import { webRepository } from "../../src/tour/remote"
 import { png, recipeSource } from "./fixtures"
 
 describe("parseSource", () => {

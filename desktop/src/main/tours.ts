@@ -1,7 +1,7 @@
 import type { TourCheckResult, TourImageResult, TourOpenResult } from "@laneway/shared"
-import { checkTour } from "@laneway/tour/check"
-import { parseTour } from "@laneway/tour/format"
-import { localCommits } from "@laneway/tour/local-commits"
+import { checkTour } from "../tour/check"
+import { parseTour } from "../tour/format"
+import { localCommits } from "../tour/local-commits"
 import type { TourRange } from "./generate-tour"
 
 let screenshot = /^screens\/[\w.-]+\.(png|jpg)$/

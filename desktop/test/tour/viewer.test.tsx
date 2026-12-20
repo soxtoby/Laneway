@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test"
-import { button, installReactDom, press, renderReact } from "../../desktop/test/react-dom"
+import { button, installReactDom, press, renderReact } from "../react-dom"
 import { memoryPreferences, sampleTour } from "./sample-tour"
 
 installReactDom()
-let { TourViewer } = await import("../src/viewer/tour-viewer")
-let { createTourController } = await import("../src/viewer/tour-controller")
+let { TourViewer } = await import("../../src/renderer/tours/viewer/tour-viewer")
+let { createTourController } = await import("../../src/renderer/tours/viewer/tour-controller")
 
 describe("TourViewer", () => {
     test("shows the overview, a stop's files once it's chosen, and the places a name is defined", async () => {

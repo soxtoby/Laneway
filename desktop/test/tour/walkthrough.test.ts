@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
-import { decodePng } from "../src/png"
-import { readWalkthrough, screenshotAreas, type WalkthroughSource, writeWalkthrough } from "../src/walkthrough"
+import { decodePng } from "../../src/tour/png"
+import { readWalkthrough, screenshotAreas, type WalkthroughSource, writeWalkthrough } from "../../src/tour/walkthrough"
 import { paintedPng, png } from "./fixtures"
 
 describe("writeWalkthrough", () => {

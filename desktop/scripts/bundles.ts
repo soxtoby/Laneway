@@ -26,7 +26,7 @@ export async function buildAdapters() {
 /** The tool an agent builds and checks a generated tour with, as one file that runs on Node with Git alone. */
 export async function buildTourTool(outdir = resolve(out, "main")) {
     let result = await Bun.build({
-        entrypoints: [resolve(desktop, "../tour/src/main.ts")],
+        entrypoints: [resolve(desktop, "src/tour/main.ts")],
         outdir,
         naming: "tour-tool.mjs",
         target: "node",

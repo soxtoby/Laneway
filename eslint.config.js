@@ -9,7 +9,6 @@ export default defineConfig(
         "cli/bin/**",
         "desktop/out/**",
         "desktop/dist/**",
-        "tour/dist/**",
         "skills/screenshot-walkthrough/screenshot-walkthrough.mjs",
         ".tmp/**",
         "tmp/**",
@@ -34,15 +33,13 @@ export default defineConfig(
             "ui/src/**/*.{ts,tsx}",
             "diff-view/src/**/*.{ts,tsx}",
             "diff-view/test/**/*.{ts,tsx}",
-            "tour/src/viewer/**/*.{ts,tsx}",
-            "tour/test/**/*.{ts,tsx}",
         ],
         extends: [reactHooks.configs.flat.recommended],
     },
     {
         // Pages other than the desktop app's share these, so they reach nothing of Electron's or the app's: no main
         // process, no IPC, no app controller.
-        files: ["ui/src/**/*.{ts,tsx}", "diff-view/src/**/*.{ts,tsx}", "tour/src/viewer/**/*.{ts,tsx}"],
+        files: ["ui/src/**/*.{ts,tsx}", "diff-view/src/**/*.{ts,tsx}", "desktop/src/renderer/tours/viewer/**/*.{ts,tsx}"],
         rules: {
             "no-restricted-imports": ["error", {
                 patterns: [{
@@ -58,14 +55,12 @@ export default defineConfig(
     },
     {
         // The tour tool ships as one file that runs on Node with Git alone.
-        files: ["tour/src/**/*.ts"],
-        // The viewer runs in the renderer, built from its packages.
-        ignores: ["tour/src/viewer/**"],
+        files: ["desktop/src/tour/**/*.ts"],
         rules: {
             "no-restricted-globals": ["error", { name: "Bun", message: "The tour tool runs on Node." }],
             "no-restricted-imports": ["error", {
                 patterns: [{
-                    regex: "^(bun(:|$)|electron|react|@laneway/(desktop|git|settings|cli|ui|diff-view))(/|$)",
+                    regex: "^(bun(:|$)|electron|react|@laneway/(desktop|git|settings|cli|ui|diff-view))(/|$)|(^|/)(main|preload|renderer)/",
                     message: "The tour tool runs on Node with Git alone, and its format imports only zod.",
                 }],
             }],

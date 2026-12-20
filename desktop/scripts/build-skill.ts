@@ -4,23 +4,23 @@
 import { readFileSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 
-let tour = resolve(import.meta.dir, "..")
-export let skillTool = resolve(tour, "../skills/screenshot-walkthrough/screenshot-walkthrough.mjs")
+let desktop = resolve(import.meta.dir, "..")
+export let skillTool = resolve(desktop, "../skills/screenshot-walkthrough/screenshot-walkthrough.mjs")
 
 /** The bundle's text: the tool, and the licence of the library it carries. */
 export async function buildTool() {
-    let zod = readFileSync(resolve(dirname(Bun.resolveSync("zod/package.json", tour)), "LICENSE"), "utf8").trim()
+    let zod = readFileSync(resolve(dirname(Bun.resolveSync("zod/package.json", desktop)), "LICENSE"), "utf8").trim()
     // Bun writes the paths in its comments from the working directory, so the bundle is built from the repository's
     // root, wherever this runs.
     let working = process.cwd()
-    process.chdir(resolve(tour, ".."))
+    process.chdir(resolve(desktop, ".."))
     let built: Awaited<ReturnType<typeof Bun.build>>
     try {
         built = await Bun.build({
-            entrypoints: [resolve(tour, "src/walkthrough-main.ts")],
+            entrypoints: [resolve(desktop, "src/tour/walkthrough-main.ts")],
             target: "node",
             format: "esm",
-            banner: `#!/usr/bin/env node\n// screenshot-walkthrough, from Laneway's tour workspace. It carries zod, under this licence:\n/*\n${zod}\n*/`,
+            banner: `#!/usr/bin/env node\n// screenshot-walkthrough, from Laneway's desktop app. It carries zod, under this licence:\n/*\n${zod}\n*/`,
         })
     } finally {
         process.chdir(working)

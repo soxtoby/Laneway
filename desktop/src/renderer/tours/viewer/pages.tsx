@@ -1,7 +1,7 @@
 import { Button } from "@laneway/ui/kit/Button"
 import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import type { ReactNode } from "react"
-import { stackKey, stackLabel, type Tour } from "../format"
+import { stackKey, stackLabel, type Tour } from "../../../tour/format"
 import { FileCard, PullRequestChip } from "./file-card"
 import { Prose } from "./prose"
 import { ScreenArea } from "./screens"

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
-import { buildTool, skillTool } from "../scripts/build-tool"
+import { buildTool, skillTool } from "../../scripts/build-skill"
 
 // The walkthrough skill ships its tool beside it, committed, so installing the skill from a release installs the tool that
 // release's source builds.

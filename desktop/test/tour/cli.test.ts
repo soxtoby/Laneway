@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { spawnSync } from "node:child_process"
 import { lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { parseTour } from "../src/format"
+import { parseTour } from "../../src/tour/format"
 import { png, recipeDirectory, recipeSource, removeDirectories, type StackRepository, stackRepository, temporaryDirectory } from "./fixtures"
 
 // The tour tool ships in the desktop app as one file that runs on Node with Git alone, so it's tested as that file,
@@ -14,7 +14,7 @@ let sourceDirectory: string
 beforeAll(async () => {
     let directory = temporaryDirectory("bundle")
     let built = await Bun.build({
-        entrypoints: [resolve(import.meta.dir, "../src/main.ts")],
+        entrypoints: [resolve(import.meta.dir, "../../src/tour/main.ts")],
         target: "node",
         format: "esm",
         outdir: directory,

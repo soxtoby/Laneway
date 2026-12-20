@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import type { Window as HappyWindow } from "happy-dom"
-import { sampleTour } from "../../tour/test/sample-tour"
 import { button, installReactDom, press, startReactApp, stopReactApps } from "./react-dom"
 import { inspectionScenario } from "./renderer-fixtures"
+import { sampleTour } from "./tour/sample-tour"
 
 let browserWindow: HappyWindow
 

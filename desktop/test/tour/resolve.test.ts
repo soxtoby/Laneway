@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { checkTour } from "../src/check"
-import { parseTour, Tour, type TourSource } from "../src/format"
-import { localCommits } from "../src/local-commits"
-import { type Resolved, resolveTour } from "../src/resolve"
+import { checkTour } from "../../src/tour/check"
+import { parseTour, Tour, type TourSource } from "../../src/tour/format"
+import { localCommits } from "../../src/tour/local-commits"
+import { type Resolved, resolveTour } from "../../src/tour/resolve"
 import { asBranches, hostileConfig, recipeDirectory, recipeSource, removeDirectories, type StackRepository, stackRepository } from "./fixtures"
 
 // Each Git command takes tens of milliseconds to start on Windows, so the tests share one repository and one tour

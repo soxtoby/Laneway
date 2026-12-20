@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// screenshot-walkthrough, from Laneway's tour workspace. It carries zod, under this licence:
+// screenshot-walkthrough, from Laneway's desktop app. It carries zod, under this licence:
 /*
 MIT License
 
@@ -24,7 +24,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 
-// tour/src/walkthrough-cli.ts
+// desktop/src/tour/walkthrough-cli.ts
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -6020,7 +6020,7 @@ function refine(fn, _params = {}) {
 function superRefine(fn, params) {
   return _superRefine(fn, params);
 }
-// tour/src/letters.ts
+// desktop/src/tour/letters.ts
 var curveSteps = 12;
 function letterStrokes(letter) {
   let strokes = [];
@@ -6087,7 +6087,7 @@ var paths = {
   Z: "M0,0 L0.58,0 L0,1 L0.58,1"
 };
 
-// tour/src/marks.ts
+// desktop/src/tour/marks.ts
 var amber = [224, 147, 14];
 var ink = [27, 18, 4];
 var coversBadge = 2000000;
@@ -6171,7 +6171,7 @@ function paint(picture, { x, y }, color, cover) {
   picture.pixels[at + 3] = Math.max(picture.pixels[at + 3], Math.round(opacity * 255));
 }
 
-// tour/src/png.ts
+// desktop/src/tour/png.ts
 import { deflateSync, inflateSync } from "node:zlib";
 var signature = [137, 80, 78, 71, 13, 10, 26, 10];
 var keptTypes = ["sRGB", "gAMA", "cHRM", "iCCP", "pHYs"];
@@ -6306,7 +6306,7 @@ var checksumTable = Array.from({ length: 256 }, (_, index) => {
   return value >>> 0;
 });
 
-// tour/src/walkthrough.ts
+// desktop/src/tour/walkthrough.ts
 var walkthroughKeyword = "laneway-walkthrough";
 var walkthroughVersion = 1;
 var id = string2().regex(/^[A-Za-z0-9][\w.-]*$/, "Use letters, digits, '_', '-' and '.', starting with a letter or digit");
@@ -6432,7 +6432,7 @@ function line2(text) {
   return text.replace(/\s+/g, " ");
 }
 
-// tour/src/walkthrough-cli.ts
+// desktop/src/tour/walkthrough-cli.ts
 var usage = `Usage:
   screenshot-walkthrough write <walkthrough.json> [--out <dir>]
   screenshot-walkthrough schema
@@ -6496,5 +6496,5 @@ function failed(target, problems) {
   return 1;
 }
 
-// tour/src/walkthrough-main.ts
+// desktop/src/tour/walkthrough-main.ts
 process.exitCode = main(process.argv.slice(2));

@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
-import { diffUnset, looksBinary } from "../src/attributes"
-import { checkTour, type TourCheck } from "../src/check"
-import type { Tour } from "../src/format"
-import { localCommits } from "../src/local-commits"
-import { applyPatch } from "../src/patch"
-import { resolveTour } from "../src/resolve"
+import { diffUnset, looksBinary } from "../../src/tour/attributes"
+import { checkTour, type TourCheck } from "../../src/tour/check"
+import type { Tour } from "../../src/tour/format"
+import { localCommits } from "../../src/tour/local-commits"
+import { applyPatch } from "../../src/tour/patch"
+import { resolveTour } from "../../src/tour/resolve"
 import { recipeDirectory, recipeSource, removeDirectories, type StackRepository, stackRepository } from "./fixtures"
 
 let repository: StackRepository

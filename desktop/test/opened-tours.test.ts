@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
-import { resolveTour } from "../../tour/src/resolve"
-import { recipeDirectory, recipeSource, removeDirectories, stackRepository } from "../../tour/test/fixtures"
 import { OpenedTours } from "../src/main/tours"
+import { resolveTour } from "../src/tour/resolve"
+import { recipeDirectory, recipeSource, removeDirectories, stackRepository } from "./tour/fixtures"
 
 let picture = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
 

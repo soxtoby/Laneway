@@ -1,4 +1,4 @@
-import { parseTour, type Tour } from "../src/format"
+import { parseTour, type Tour } from "../../src/tour/format"
 
 // A made-up tour of two pull requests to a bakery's order code, written out whole so viewer tests need no Git.
 //   #21 changes orders.ts and adds pricing.ts; #22 changes orders.ts again; labels.ts is shown unchanged.

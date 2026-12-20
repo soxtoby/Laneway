@@ -1,8 +1,8 @@
-import { parseTour, type Tour } from "@laneway/tour/format"
-import { matchesScreenshot } from "@laneway/tour/images"
 import { createHash, randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
+import { parseTour, type Tour } from "../tour/format"
+import { matchesScreenshot } from "../tour/images"
 import type { TourRange, TourWalkthrough } from "./generate-tour"
 
 type Snapshot = { tour: Tour; images: Map<string, Uint8Array>; walkthrough?: TourWalkthrough }

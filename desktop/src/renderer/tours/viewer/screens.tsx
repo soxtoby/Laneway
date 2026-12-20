@@ -1,7 +1,7 @@
 import { Checkbox } from "@laneway/ui/kit/Checkbox"
 import { useEffect, useId, useState } from "react"
 import { Button as AriaButton } from "react-aria-components"
-import type { Tour } from "../format"
+import type { Tour } from "../../../tour/format"
 import { useTour, useTourValue } from "./tour-context"
 
 type Screen = Tour["screens"][number]

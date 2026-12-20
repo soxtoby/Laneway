@@ -1,4 +1,4 @@
-import { type StackKey, stackKey, type Tour, type TourFile, type TourView } from "../format"
+import { type StackKey, stackKey, type Tour, type TourFile, type TourView } from "../../../tour/format"
 
 // What a tour's pages show, worked out from the tour alone.
 

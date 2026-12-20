@@ -1,10 +1,10 @@
 # Laneway Tours
 
-A Tour is a guided, explained review of a diff, and a Walkthrough shows a change's screens in its pull request's description ([GLOSSARY.md](../GLOSSARY.md), [ADR 0043](../docs/adr/0043-share-a-changes-screens-in-its-pull-request-and-keep-tours-local.md)). This workspace holds both formats, the two tools that write them, and the viewer that reads a Tour.
+A Tour is a guided, explained review of a diff, and a Walkthrough shows a change's screens in its pull request's description ([GLOSSARY.md](../GLOSSARY.md), [ADR 0043](adr/0043-share-a-changes-screens-in-its-pull-request-and-keep-tours-local.md)). This workspace holds both formats, the two tools that write them, and the viewer that reads a Tour.
 
 ## The walkthrough tool
 
-`bun run build:skill` bundles the walkthrough tool into `skills/screenshot-walkthrough/screenshot-walkthrough.mjs`, one file that runs on Node 20 or later and nothing else, beside the skill that ships it ([ADR 0036](../docs/adr/0036-ship-the-tour-authoring-skill-from-this-repository.md)). The bundle is committed, and a test fails when it isn't what the source builds, so run it and commit the bundle with any change to what it's built from.
+`bun run build:skill` bundles the walkthrough tool into `skills/screenshot-walkthrough/screenshot-walkthrough.mjs`, one file that runs on Node 20 or later and nothing else, beside the skill that ships it ([ADR 0036](adr/0036-ship-the-tour-authoring-skill-from-this-repository.md)). The bundle is committed, and a test fails when it isn't what the source builds, so run it and commit the bundle with any change to what it's built from.
 
 An author's agent writes a walkthrough with the skill, installed pinned to a release: `npx skills add soxtoby/Laneway@v<version> --skill screenshot-walkthrough`.
 
@@ -26,7 +26,7 @@ node tour-tool.mjs build <folder>/tour.json --repo <repo>    # updates tour.json
 node tour-tool.mjs verify <folder> --repo <repo>             # checks the tour against its commits
 ```
 
-The agent edits one `tour.json`, with screenshots in `screens/` beside it, and building replaces its `resolved` section with the commits, patches, excerpts and screenshot dimensions ([ADR 0042](../docs/adr/0042-edit-and-read-one-tour-file.md)). The tool reads local commits and leaves the repository alone. A problem names where it is, such as `stop pantry: key file menu isn't one of its files`, and then no tour is written. A tour shows every file its change touches, so a source lists each in its code map or `otherFiles`. A tour without screens says why in its overview's `noScreens`, which the overview shows. The desktop app checks that what a tour shows from the code is what its commits give ([ADR 0035](../docs/adr/0035-check-a-tour-against-its-commits-wherever-its-read.md)).
+The agent edits one `tour.json`, with screenshots in `screens/` beside it, and building replaces its `resolved` section with the commits, patches, excerpts and screenshot dimensions ([ADR 0042](adr/0042-edit-and-read-one-tour-file.md)). The tool reads local commits and leaves the repository alone. A problem names where it is, such as `stop pantry: key file menu isn't one of its files`, and then no tour is written. A tour shows every file its change touches, so a source lists each in its code map or `otherFiles`. A tour without screens says why in its overview's `noScreens`, which the overview shows. The desktop app checks that what a tour shows from the code is what its commits give ([ADR 0035](adr/0035-check-a-tour-against-its-commits-wherever-its-read.md)).
 
 Version 1 tours still open. Old `laneway-tour-source` files still build to a separate `.tour` folder, and `build --out <separate folder>` exports a version 1 snapshot with its screenshots.
 

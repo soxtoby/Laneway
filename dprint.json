@@ -22,7 +22,6 @@
         "bun.lock",
         "cli/bin/**",
         "desktop/out/**",
-        "tour/dist/**",
         "prototype/**"
     ],
     "plugins": [
