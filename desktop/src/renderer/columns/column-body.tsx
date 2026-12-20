@@ -60,7 +60,8 @@ export function ColumnBody({ controller, repositoryId, graph, column, inspected,
             <ColumnScopes controller={controller} repositoryId={repositoryId} graph={graph} column={column}>
                 <div className="column-body">
                     <StashColumnBody
-                        controller={controller}
+                        stashes={controller.stashes}
+                        inspection={controller.inspection}
                         repositoryId={repositoryId}
                         graph={graph}
                         column={column}
@@ -76,7 +77,14 @@ export function ColumnBody({ controller, repositoryId, graph, column, inspected,
     let edit = path ? column.worktree?.historicalEdit : undefined
     let sessionStashes = allWorktrees(graph).flatMap(worktree => worktree.historicalEdit?.stash ?? [])
     let stashItems = (stash: BranchGraphMarker) => (
-        <StashCardItems controller={controller} repositoryId={repositoryId} graph={graph} columnId={column.id} stash={stash} />
+        <StashCardItems
+            stashes={controller.stashes}
+            columns={controller.columns}
+            repositoryId={repositoryId}
+            graph={graph}
+            columnId={column.id}
+            stash={stash}
+        />
     )
     return (
         <ColumnScopes controller={controller} repositoryId={repositoryId} graph={graph} column={column}>

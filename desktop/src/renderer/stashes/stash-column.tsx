@@ -1,7 +1,6 @@
 import type { BranchGraph, BranchGraphMarker, FileListView } from "@laneway/shared"
-import type { AppController } from "../app/app-controller"
 import { FileList } from "../commits/working-changes"
-import type { ColumnInspection } from "../inspection/inspection"
+import type { ColumnInspection, Inspection } from "../inspection/inspection"
 import { useSnapshot } from "../state/use-snapshot"
 import { ArchiveIcon, BranchIcon, ChevronDownIcon } from "../ui/icons"
 import { Button } from "../ui/kit/Button"
@@ -9,14 +8,15 @@ import { Menu, MenuItem, MenuTrigger, Separator, SubmenuTrigger } from "../ui/ki
 import { Tooltip, TooltipTrigger } from "../ui/kit/Tooltip"
 import type { ColumnView } from "../workspace/branch-workspace"
 import { allWorktrees, checkoutWorktrees, worktreeLabel } from "../workspace/worktree-columns"
-import { stashDestinations } from "./stashes"
+import { stashDestinations, type Stashes } from "./stashes"
 
 /**
  * A Stash Column's stash: what it is and where it came from, what can be done with it, and every file it holds, which
  * open in the diff column as a comparison's do. It only reads, so nothing in it can be chosen to move.
  */
-export function StashColumnBody({ controller, repositoryId, graph, column, inspected, busy, view }: {
-    controller: AppController
+export function StashColumnBody({ stashes, inspection, repositoryId, graph, column, inspected, busy, view }: {
+    stashes: Stashes
+    inspection: Inspection
     repositoryId: string
     graph: BranchGraph
     column: Extract<ColumnView, { kind: "stash" }>
@@ -25,7 +25,6 @@ export function StashColumnBody({ controller, repositoryId, graph, column, inspe
     busy: boolean
     view: FileListView
 }) {
-    let { stashes, inspection } = controller
     let { stash, base } = column
     let disabled = useSnapshot(stashes).busy || busy
     let worktrees = checkoutWorktrees(graph).filter(worktree => !worktree.missing)
@@ -132,8 +131,10 @@ let branchKey = "branch:"
 let unassigned = "none:"
 
 /** What a stash's card offers beyond applying and dropping it: its own column, and another branch. */
-export function StashCardItems({ controller, repositoryId, graph, columnId, stash }: {
-    controller: AppController
+export function StashCardItems({ stashes, columns, repositoryId, graph, columnId, stash }: {
+    stashes: Stashes
+    /** Where a stash opens as a column of its own. */
+    columns: { openStash(objectId: string, besideColumnId: string): void }
     repositoryId: string
     graph: BranchGraph
     /** The column showing the card, which the Stash Column opens beside. */
@@ -142,11 +143,11 @@ export function StashCardItems({ controller, repositoryId, graph, columnId, stas
 }) {
     return (
         <>
-            <MenuItem onAction={() => controller.columns.openStash(stash.objectId, columnId)}>Open in a column</MenuItem>
+            <MenuItem onAction={() => columns.openStash(stash.objectId, columnId)}>Open in a column</MenuItem>
             {!isSessionStash(graph, stash) && (
                 <SubmenuTrigger>
                     <MenuItem>Move to</MenuItem>
-                    <StashMoveMenu graph={graph} stash={stash} onMove={branch => void controller.stashes.move(repositoryId, stash, branch)} />
+                    <StashMoveMenu graph={graph} stash={stash} onMove={branch => void stashes.move(repositoryId, stash, branch)} />
                 </SubmenuTrigger>
             )}
         </>
