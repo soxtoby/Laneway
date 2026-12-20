@@ -59,7 +59,7 @@ export default defineConfig(
     {
         // The tour tool ships as one file that runs on Node with Git alone.
         files: ["tour/src/**/*.ts"],
-        // The viewer is a page of its own, built from the renderer's packages.
+        // The viewer runs in the renderer, built from its packages.
         ignores: ["tour/src/viewer/**"],
         rules: {
             "no-restricted-globals": ["error", { name: "Bun", message: "The tour tool runs on Node." }],

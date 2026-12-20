@@ -30,8 +30,6 @@ The agent edits one `tour.json`, with screenshots in `screens/` beside it, and b
 
 Version 1 tours still open. Old `laneway-tour-source` files still build to a separate `.tour` folder, and `build --out <separate folder>` exports a version 1 snapshot with its screenshots.
 
-`bun tour/scripts/view.ts <tour folder>` builds the viewer ([ADR 0032](../docs/adr/0032-read-tours-in-one-viewer-on-diff-view.md)) and serves it with a built tour beside it, at `http://localhost:47300/`.
-
 ## Source
 
 - `src/walkthrough.ts` writes screens as a walkthrough and reads one back; `src/marks.ts` draws each letter beside its hotspot, clear of it, and `src/png.ts` reads and writes the pictures.
@@ -39,4 +37,4 @@ Version 1 tours still open. Old `laneway-tour-source` files still build to a sep
 - `src/resolve.ts` resolves a source: patches, focused excerpts, and the names a tour can show.
 - `src/check.ts` checks a tour against its commits, wherever they're read from: `src/local-commits.ts` reads them from a repository on disk.
 - `src/patch.ts` turns a tour's patches into the lines Laneway's diff views draw.
-- `src/viewer/` is the viewer: React on `@laneway/diff-view` and `@laneway/ui`, which a page hosts with a tour.
+- `src/viewer/` is the viewer: React on `@laneway/diff-view` and `@laneway/ui`, which the desktop app's Tour Column hosts.
