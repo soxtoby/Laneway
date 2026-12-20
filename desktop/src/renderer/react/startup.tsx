@@ -1,5 +1,5 @@
 import type { EntryError } from "@laneway/shared"
-import { Button } from "@laneway/ui/kit/Button"
+import { Button } from "../ui/kit/Button"
 
 export function Starting() {
     return (

@@ -1,6 +1,6 @@
 /* A Tour's page: the stops beside the page being read, which scrolls, and a column that stays put showing where the
    reader is in the app and in the code. It fills what hosts it, a page or a column, and lays itself out for its own
-   width. Colours come from the theme (@laneway/ui), as everywhere in Laneway. */
+   width. Colours come from the theme (ui/theme.css), as everywhere in Laneway. */
 
 .tour {
     container: tour / inline-size;

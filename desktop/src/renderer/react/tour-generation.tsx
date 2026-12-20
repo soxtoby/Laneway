@@ -1,8 +1,8 @@
-import { IconButton } from "@laneway/ui/controls"
-import { ChevronDownIcon } from "@laneway/ui/icons"
-import { Button } from "@laneway/ui/kit/Button"
-import { ProgressCircle } from "@laneway/ui/kit/ProgressCircle"
 import { useState } from "react"
+import { IconButton } from "../ui/controls"
+import { ChevronDownIcon } from "../ui/icons"
+import { Button } from "../ui/kit/Button"
+import { ProgressCircle } from "../ui/kit/ProgressCircle"
 import type { TourGeneration, Tours } from "./tours"
 import { useSnapshot } from "./use-snapshot"
 

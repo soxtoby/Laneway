@@ -22,8 +22,6 @@
         "settings/**/*.ts",
         "git/**/*.ts",
         "markdown-diff/**/*.ts",
-        "ui/**/*.ts",
-        "ui/**/*.tsx",
         "cli/**/*.ts",
         "desktop/**/*.ts",
         "desktop/**/*.tsx"

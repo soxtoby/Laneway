@@ -1,5 +1,5 @@
 import type { MissingOpenRepository } from "@laneway/shared"
-import { Button } from "@laneway/ui/kit/Button"
+import { Button } from "../ui/kit/Button"
 import { repositoryName } from "./repositories"
 
 /** The active repository can't be found where it was; it can be located again or closed. */

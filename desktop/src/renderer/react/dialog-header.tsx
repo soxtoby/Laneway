@@ -1,6 +1,6 @@
-import { IconButton } from "@laneway/ui/controls"
-import { CloseIcon } from "@laneway/ui/icons"
 import type { ReactNode } from "react"
+import { IconButton } from "../ui/controls"
+import { CloseIcon } from "../ui/icons"
 
 /**
  * A dialog's title bar: a band across its top holding its title, optionally after a `dialog-title-icon` and before a

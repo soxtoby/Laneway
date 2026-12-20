@@ -1,6 +1,6 @@
-import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import { type KeyboardEvent, useEffect, useRef, useState } from "react"
 import { Button as AriaButton } from "react-aria-components"
+import { Tooltip, TooltipTrigger } from "../ui/kit/Tooltip"
 import { FailureText } from "./failure-text"
 import { errorMessage } from "./notice"
 

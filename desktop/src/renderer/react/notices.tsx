@@ -1,5 +1,5 @@
-import { MyToastRegion, queue } from "@laneway/ui/kit/Toast"
 import { useEffect } from "react"
+import { MyToastRegion, queue } from "../ui/kit/Toast"
 import type { AppController } from "./app-controller"
 import type { Notice } from "./notice"
 

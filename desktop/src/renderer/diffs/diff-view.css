@@ -1,5 +1,5 @@
 /* Diffs as diff-view draws them: a diff panel's lines, a changed picture's versions, or a Markdown document's, and
-   their controls. Built from the starter's variables and Laneway's theme (@laneway/ui), like the page's own
+   their controls. Built from the starter's variables and Laneway's theme (ui/theme.css), like the page's own
    stylesheets; the page imports this after them, so it takes the same place among their rules wherever it lands. */
 
 .file-diff {

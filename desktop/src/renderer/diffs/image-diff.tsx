@@ -1,11 +1,11 @@
 import type { FileContent, FileDiffPage, FileImagePage } from "@laneway/shared"
-import { Hint } from "@laneway/ui/controls"
-import { CloseIcon, MaximizeIcon } from "@laneway/ui/icons"
-import { Dialog } from "@laneway/ui/kit/Dialog"
-import { Modal } from "@laneway/ui/kit/Modal"
-import { Tooltip, TooltipTrigger } from "@laneway/ui/kit/Tooltip"
 import { type CSSProperties, type KeyboardEvent, type PointerEvent, useEffect, useEffectEvent, useState } from "react"
 import { Button as AriaButton, ToggleButton } from "react-aria-components"
+import { Hint } from "../ui/controls"
+import { CloseIcon, MaximizeIcon } from "../ui/icons"
+import { Dialog } from "../ui/kit/Dialog"
+import { Modal } from "../ui/kit/Modal"
+import { Tooltip, TooltipTrigger } from "../ui/kit/Tooltip"
 import { type ImageDiffMode, imageMimeType } from "./image-files"
 
 interface Side {
