@@ -1,4 +1,4 @@
-import type { BranchGraph, ChangedFile, ChangesInventory, DiffLayout, DiffSource, FileHistoryEntry, FileHistoryPage, FileHistorySource } from "@laneway/shared"
+import type { BranchGraph, ChangedFile, ChangesInventory, DiffSource } from "@laneway/shared"
 import type { TransferSelection } from "../changes/composition"
 import { createDiscards } from "../changes/discard"
 import type { GitActivity } from "../state/git-activity"
@@ -6,13 +6,13 @@ import { errorMessage, type Notice } from "../state/notice"
 import { sharedSnapshot } from "../state/shared-snapshot"
 import { createStore, type RepositoryStore } from "../state/store"
 import { type AuxiliaryColumn, AuxiliaryColumns } from "../workspace/auxiliary-columns"
-import { defaultColumnWidth, type InspectedColumn } from "../workspace/branch-workspace"
+import type { InspectedColumn } from "../workspace/branch-workspace"
 import { comparisonTips } from "../workspace/comparison-columns"
 import type { IndexPreview } from "../workspace/history-feedback"
-import { type ColumnDiffs, createColumnDiffs, type DiffColumnState, type DiffColumnView, diffKey, type DiffsState } from "./column-diffs"
+import { type ColumnDiffs, createColumnDiffs, type DiffColumnState, type DiffColumnView, type DiffsState } from "./column-diffs"
 import { type CommitTrails, createCommitTrails, type HistoryState, type TrailState } from "./commit-trails"
-import { type BlameState, type CommitDiffState, createFileHistories, type FileHistoryState } from "./file-histories"
 import type { FileFilter } from "./file-list-view"
+import { type CommitDiffView, createHistoryColumns, type FileHistoryView, type HistoryColumns, type HostedColumnState, type HostState } from "./history-columns"
 import type { FileDiffState } from "./inspection-diff-session"
 
 type Api = Window["laneway"]
@@ -31,6 +31,7 @@ export type { FileDiffState }
 export { type DiffColumnView, diffKey } from "./column-diffs"
 export { branchStack } from "./commit-trails"
 export { type FileFilter, matchesFilter } from "./file-list-view"
+export { type CommitDiffView, type FileHistoryView, hostedView } from "./history-columns"
 
 export interface ColumnInspection {
     worktreePath?: string
@@ -71,52 +72,8 @@ export function discardable(file: ChangedFile) {
     return !file.conflicted && !file.submodule && !file.ignored
 }
 
-/** What a File History or Commit Diff column shows its files with: a column state of its own. */
-interface HostedView {
-    /** The auxiliary column's ID. */
-    id: string
-    /** The column it was opened from: a Workspace Column or another auxiliary column. */
-    sourceId: string
-    width: number
-    /** The column state its files and diffs live in, which inspection calls take as their column. */
-    hostId: string
-    host: ColumnInspection
-    /** Its diffs' layout, which isn't saved. */
-    layout: DiffLayout
-    /** Lists whose files and lines can be chosen to move: Working Changes, and commits its Workspace Column's branch can compose while that branch stays where it was read. */
-    eligible: string[]
-}
-
-/** One file's history beside the column it was opened from; each entry unfolds to the file's diff in that commit. */
-export interface FileHistoryView extends HostedView {
-    kind: "history"
-    source: FileHistorySource
-    path: string
-    page?: FileHistoryPage
-    error?: string
-    loading: boolean
-    /** Entries showing their diff, by object ID, and `working` for a worktree's Working Changes. */
-    expanded: string[]
-    blame?: BlameState
-}
-
-/** A history entry's whole commit, with the files related to the history's file found on request. */
-export interface CommitDiffView extends HostedView {
-    kind: "commit"
-    entry: FileHistoryEntry
-    parentId?: string
-    related?: FileHistoryPage
-    error?: string
-    loading: boolean
-}
-
 /** A column opened beside a Workspace Column; it closes with that column and isn't kept across restarts. */
 export type AuxiliaryView = DiffColumnView | FileHistoryView | CommitDiffView
-
-/** The File History or Commit Diff column among `views` whose files and diffs live in the column state `hostId`. */
-export function hostedView(views: AuxiliaryView[], hostId: string) {
-    return views.find((view): view is FileHistoryView | CommitDiffView => (view.kind == "history" || view.kind == "commit") && view.hostId == hostId)
-}
 
 export interface InspectionSnapshot {
     repositoryId?: string
@@ -133,7 +90,7 @@ export interface InspectionSnapshot {
     ignoreWhitespace: boolean
 }
 
-export interface Inspection extends RepositoryStore<InspectionSnapshot>, CommitTrails, ColumnDiffs {
+export interface Inspection extends RepositoryStore<InspectionSnapshot>, CommitTrails, ColumnDiffs, HistoryColumns {
     /**
      * Keeps lists for these columns of the active repository, reading Working Changes for any new worktree and
      * the history of any new branch; histories whose branch moved in `graph` are read again.
@@ -158,36 +115,12 @@ export interface Inspection extends RepositoryStore<InspectionSnapshot>, CommitT
     /** Closes an auxiliary column and the ones opened from it. */
     closeAuxiliary(id: string): void
     resizeAuxiliary(id: string, width: number): void
-    /**
-     * Opens a file's history beside `fromId`: a Workspace Column, the column state of a File History or Commit Diff
-     * column, or a diff column. A history already open there for the same file takes focus instead.
-     */
-    openHistory(fromId: string, source: FileHistorySource, path: string): void
-    /** Unfolds a history entry to its file's diff, or its worktree's Working Changes without `objectId`, or folds it. */
-    toggleHistoryEntry(id: string, objectId?: string): void
-    /** Reads a history again after it failed, or its next page. */
-    readFileHistory(id: string, more?: boolean): void
-    /** Follows a copy origin for an entry Git couldn't follow, or none, reading the history again. */
-    chooseOrigin(id: string, objectId: string, previousPath?: string): void
-    /** Shows who last changed each line of an entry's file, or the next page of lines. */
-    blame(id: string, objectId: string, more?: boolean): void
-    closeBlame(id: string): void
-    /** Opens an entry's whole commit beside its history. */
-    openCommitDiff(id: string, objectId: string): void
-    /** Compares a merge commit's diff with another of its parents. */
-    chooseCommitParent(id: string, parentId: string): void
-    /** Finds files related to the history's file in a commit diff, or the next page of them. */
-    findRelated(id: string, more?: boolean): void
-    /** Lays out an auxiliary column's diffs, for the session only. */
-    setLayout(columnId: string, layout: DiffLayout): void
     /** Opens the column's file filter, empty, unless it is already open. */
     openFilter(columnId: string): void
     /** Narrows the column's lists, closing the diffs of files the filter hides. */
     setFilter(columnId: string, filter: FileFilter): void
     /** Closes the column's file filter, showing every file again. */
     closeFilter(columnId: string): void
-    /** Follows a renamed branch in the histories read from it. */
-    renamed(oldRef: string, newRef: string): void
     /**
      * Chooses whole files together. `toggle` clears them when all are already chosen and otherwise chooses them all,
      * `add` only chooses them, and `only` chooses them in place of every other file.
@@ -204,7 +137,7 @@ export interface Inspection extends RepositoryStore<InspectionSnapshot>, CommitT
     undoDiscard(): boolean
 }
 
-interface ColumnState extends Omit<ColumnInspection, keyof TrailState | "diffs" | "diffColumn">, TrailState, DiffsState<ColumnState> {
+interface ColumnState extends Omit<ColumnInspection, keyof TrailState | "diffs" | "diffColumn">, TrailState, DiffsState<ColumnState>, HostState {
     id: string
     repositoryId: string
     generations: Record<string, number>
@@ -216,27 +149,11 @@ interface ColumnState extends Omit<ColumnInspection, keyof TrailState | "diffs" 
     comparisonKey?: string
     /** A comparison ending at a worktree's files, read again with its Working Changes. */
     comparisonSource?: DiffSource
-    /** For an auxiliary column's state, the Workspace Column it descends from, and its own auxiliary column. */
+    /** For an auxiliary column's own state, the Workspace Column it descends from. */
     root?: ColumnState
-    auxiliaryId?: string
-    layout?: DiffLayout
-    /** The composition tips its lists were read against; files and lines can only be chosen while they hold. */
-    compositionKey?: string
 }
 
-interface HistoryColumnState {
-    kind: "history"
-    history: FileHistoryState
-    host: ColumnState
-}
-
-interface CommitColumnState {
-    kind: "commit"
-    commit: CommitDiffState
-    host: ColumnState
-}
-
-type AuxiliaryValue = DiffColumnState<ColumnState> | HistoryColumnState | CommitColumnState
+type AuxiliaryValue = DiffColumnState<ColumnState> | HostedColumnState<ColumnState>
 
 interface InspectionOptions {
     activity?: GitActivity
@@ -256,7 +173,6 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
     // Auxiliary columns' own column states, by repository.
     let hosts = new Map<string, Map<string, ColumnState>>()
     let hostSerial = 0
-    let historyHosts = new Map<FileHistoryState, ColumnState>()
     let activeId: string | undefined
     // The auxiliary columns asked to show, by repository: one opened in another repository doesn't change this one's.
     let focused = new Map<string, NonNullable<InspectionSnapshot["focused"]>>()
@@ -271,24 +187,46 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             }
         },
     })
-    let histories = createFileHistories({
+    let histories = createHistoryColumns<ColumnState>({
         api,
-        update: () => publish(),
-        composition: history => compositionTips(historyHosts.get(history)?.root),
-        // A moved history drops the commits it no longer shows, and anything chosen in them.
-        changed(history) {
-            let host = historyHosts.get(history)
-            if (!host)
-                return
-            host.compositionKey = JSON.stringify(compositionTips(host.root))
-            for (let group of Object.keys(host.files)) {
-                if (!group.startsWith("working") && !history.page?.entries.some(entry => entry.objectId == group)) {
-                    diffs.closeGroup(host, group)
+        activeId: () => activeId,
+        graph: repositoryId => graphs.get(repositoryId),
+        column: columnState,
+        publish,
+        attachment,
+        hosts: {
+            create(root, worktreePath) {
+                let host = createState(root.repositoryId, `auxiliary-host:${++hostSerial}`, worktreePath, root)
+                hostsFor(root.repositoryId).set(host.id, host)
+                return host
+            },
+            dispose: host => dispose(hostsFor(host.repositoryId), host),
+            alive,
+            view: inspected,
+            read: (host, group, source) => read(host.repositoryId, host, group, source),
+            closeList(host, group, forget = false) {
+                diffs.closeGroup(host, group)
+                if (forget)
                     delete host.files[group]
-                }
-            }
-            host.selected = []
-            diffs.clearLines(host)
+            },
+            clearChoices(host) {
+                host.selected = []
+                diffs.clearLines(host)
+            },
+            toggleDiff: (host, group, path) => diffs.toggle(host, group, path),
+        },
+        auxiliary: {
+            open: (repositoryId, sourceId, identity, create, width) => auxiliaryFor(repositoryId).open(sourceId, identity, create, width),
+            hosted(id) {
+                let value = auxiliaryNode(id)?.node.value
+                return value && value.kind != "diff" ? value : undefined
+            },
+            closeOpenedFrom(id) {
+                let found = auxiliaryNode(id)
+                for (let child of found?.tree.descendants(id).filter(candidate => candidate.sourceId == id) ?? [])
+                    found!.tree.close(child.id)
+            },
+            focus: focusAuxiliary,
         },
     })
     let trails = createCommitTrails<ColumnState>({
@@ -371,38 +309,7 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
         let placed = { id: node.id, sourceId: node.sourceId, width: node.width }
         if (value.kind == "diff")
             return { ...placed, ...diffs.columnView(value) }
-        let { host } = value
-        let composable = value.kind == "history"
-            ? value.history.error ? [] : value.history.page?.entries.filter(entry => entry.composable).map(entry => entry.objectId) ?? []
-            : value.commit.entry.composable
-            ? [value.commit.entry.objectId]
-            : []
-        let fresh = host.compositionKey == JSON.stringify(compositionTips(host.root))
-        let hosted = { ...placed, hostId: host.id, host: inspected(host), layout: host.layout ?? "unified", eligible: ["working", ...fresh ? composable : []] }
-        if (value.kind == "history") {
-            let { history } = value
-            return {
-                kind: "history",
-                ...hosted,
-                source: history.source,
-                path: history.path,
-                page: history.page,
-                error: history.error,
-                loading: history.loading,
-                expanded: [...history.expanded],
-                blame: history.blame && { ...history.blame },
-            }
-        }
-        let { commit } = value
-        return {
-            kind: "commit",
-            ...hosted,
-            entry: commit.entry,
-            parentId: commit.parentId,
-            related: commit.related,
-            error: commit.error,
-            loading: commit.loading,
-        }
+        return { ...placed, ...histories.view(value) }
     }
 
     function hostsFor(repositoryId: string) {
@@ -420,14 +327,6 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
 
     function alive(state: ColumnState) {
         return (state.root ? hostsFor(state.repositoryId) : repositories.get(state.repositoryId))?.get(state.id) == state
-    }
-
-    // A history's commits can move onto its Workspace Column's branch while that branch and the primary branch stay put.
-    function compositionTips(root?: ColumnState) {
-        let graph = root && graphs.get(root.repositoryId)
-        let primary = graph?.branches.find(branch => branch.primary)
-        let branch = graph?.branches.find(candidate => candidate.id == root?.branchId)
-        return branch && !branch.remoteOnly && primary ? { tip: branch.tip, primaryTip: primary.tip } : undefined
     }
 
     // Each repository keeps its own auxiliary columns, rooted at its Workspace Columns.
@@ -494,15 +393,6 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
         return state
     }
 
-    // An auxiliary column's state shows its files with the Workspace Column's scopes, its diffs unified to start.
-    function createHost(root: ColumnState, worktreePath?: string) {
-        let host = createState(root.repositoryId, `auxiliary-host:${++hostSerial}`, worktreePath, root)
-        host.layout = "unified"
-        host.compositionKey = JSON.stringify(compositionTips(root))
-        hostsFor(root.repositoryId).set(host.id, host)
-        return host
-    }
-
     // A closed column cancels its reads and closes the auxiliary columns opened from it.
     function dispose(states: Map<string, ColumnState>, state: ColumnState) {
         states.delete(state.id)
@@ -522,21 +412,8 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
         return value?.kind == "diff" ? { owner: value.owner, sourceId: fromId } : undefined
     }
 
-    function historyColumn(id: string) {
-        let value = auxiliaryNode(id)?.node.value
-        return value?.kind == "history" ? value : undefined
-    }
-
-    function commitColumn(id: string) {
-        let found = auxiliaryNode(id)
-        return found?.node.value.kind == "commit" ? { ...found, value: found.node.value } : undefined
-    }
-
     function commitSubject(state: ColumnState, objectId: string) {
-        let hosted = state.auxiliaryId ? auxiliaryNode(state.auxiliaryId)?.node.value : undefined
-        if (hosted?.kind == "commit" && hosted.commit.entry.objectId == objectId)
-            return hosted.commit.entry.subject
-        return trails.subject(state, objectId)
+        return histories.subject(state, objectId) ?? trails.subject(state, objectId)
     }
 
     async function read(repositoryId: string, state: ColumnState, group: string, source: DiffSource, quiet = false, paths?: string[], background = false) {
@@ -656,6 +533,7 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
         snapshotFor: repositoryId => published.get(repositoryId),
         ...trails.commands,
         ...diffs.commands,
+        ...histories.commands,
 
         retain(repositoryId, columns, graph) {
             // The Workspace Columns retain on every change of theirs, so only a change here publishes.
@@ -835,134 +713,6 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             }
         },
 
-        openHistory(fromId, source, path) {
-            let attached = attachment(fromId)
-            if (!attached)
-                return
-            let root = attached.owner.root ?? attached.owner
-            let node = auxiliaryFor(root.repositoryId).open(attached.sourceId, JSON.stringify(["history", source, path]), () => {
-                let history = histories.history(root.repositoryId, source, path)
-                let host = createHost(root, source.kind == "worktree" ? source.worktreePath : undefined)
-                historyHosts.set(history, host)
-                queueMicrotask(() => void histories.read(history))
-                return {
-                    value: { kind: "history", history, host },
-                    dispose() {
-                        histories.dispose(history)
-                        historyHosts.delete(history)
-                        dispose(hostsFor(root.repositoryId), host)
-                    },
-                }
-            })
-            if (node.value.kind == "history")
-                node.value.host.auxiliaryId = node.id
-            focusAuxiliary(node.id)
-            publish()
-        },
-
-        toggleHistoryEntry(id, objectId) {
-            let column = historyColumn(id)
-            if (!column)
-                return
-            let { history, host } = column
-            let group = objectId ?? "working"
-            if (history.expanded.delete(group)) {
-                diffs.closeGroup(host, group)
-                return publish()
-            }
-            let entry = history.page?.entries.find(candidate => candidate.objectId == objectId)
-            let source: DiffSource | undefined = entry
-                ? { kind: "commit", objectId: entry.objectId, parentId: entry.followedParent }
-                : !objectId && host.worktreePath
-                ? { kind: "working", worktreePath: host.worktreePath }
-                : undefined
-            if (!source)
-                return
-            history.expanded.add(group)
-            // An entry shows its file's diff in that commit straight away.
-            void read(host.repositoryId, host, group, source).then(() => {
-                let file = entry && host.files[group]?.inventory?.files.find(candidate => candidate.path == entry.path)
-                if (file && alive(host) && history.expanded.has(group) && !host.diffs[diffKey(group, file.path)])
-                    diffs.toggle(host, group, file.path)
-            })
-        },
-
-        readFileHistory(id, more = false) {
-            let column = historyColumn(id)
-            if (column)
-                void histories.read(column.history, more)
-        },
-
-        chooseOrigin(id, objectId, previousPath) {
-            let column = historyColumn(id)
-            let entry = column?.history.page?.entries.find(candidate => candidate.objectId == objectId)
-            if (column && entry)
-                histories.chooseOrigin(column.history, entry, previousPath)
-        },
-
-        blame(id, objectId, more = false) {
-            let column = historyColumn(id)
-            let entry = more ? column?.history.blame?.entry : column?.history.page?.entries.find(candidate => candidate.objectId == objectId)
-            if (column && entry)
-                void histories.blame(column.history, entry, more)
-        },
-
-        closeBlame(id) {
-            let column = historyColumn(id)
-            if (column) {
-                column.history.blame = undefined
-                publish()
-            }
-        },
-
-        openCommitDiff(id, objectId) {
-            let found = auxiliaryNode(id)
-            let column = found?.node.value
-            let entry = column?.kind == "history" ? column.history.page?.entries.find(candidate => candidate.objectId == objectId) : undefined
-            if (!found || column?.kind != "history" || !entry)
-                return
-            let root = column.host.root!
-            let node = found.tree.open(id, JSON.stringify(["commit", entry.objectId, entry.followedParent]), () => {
-                let commit = histories.commit(root.repositoryId, entry)
-                let host = createHost(root)
-                void read(root.repositoryId, host, entry.objectId, { kind: "commit", objectId: entry.objectId, parentId: entry.followedParent })
-                return {
-                    value: { kind: "commit", commit, host },
-                    dispose() {
-                        histories.dispose(commit)
-                        dispose(hostsFor(root.repositoryId), host)
-                    },
-                }
-            }, defaultColumnWidth)
-            if (node.value.kind == "commit")
-                node.value.host.auxiliaryId = node.id
-            focusAuxiliary(node.id)
-            publish()
-        },
-
-        chooseCommitParent(id, parentId) {
-            let found = commitColumn(id)
-            if (!found)
-                return
-            let { commit, host } = found.value
-            // Columns opened from its related files belong to the old comparison.
-            for (let child of found.tree.descendants(id).filter(candidate => candidate.sourceId == id))
-                found.tree.close(child.id)
-            histories.cancel(commit)
-            commit.parentId = parentId
-            commit.related = undefined
-            commit.error = undefined
-            diffs.closeGroup(host, commit.entry.objectId)
-            host.selected = []
-            void read(host.repositoryId, host, commit.entry.objectId, { kind: "commit", objectId: commit.entry.objectId, parentId })
-        },
-
-        findRelated(id, more = false) {
-            let found = commitColumn(id)
-            if (found)
-                void histories.related(found.value.commit, more)
-        },
-
         openFilter(columnId) {
             let state = columnState(columnId)
             if (state && !state.filter) {
@@ -987,19 +737,6 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
                 diffs.filtered(state)
                 publish()
             }
-        },
-
-        setLayout(columnId, layout) {
-            let state = columnState(columnId)
-            if (state?.root) {
-                state.layout = layout
-                publish()
-            }
-        },
-
-        renamed(oldRef, newRef) {
-            if (activeId)
-                histories.renamed(activeId, oldRef, newRef)
         },
 
         select(columnId, group, files, how = "toggle") {
