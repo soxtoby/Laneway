@@ -1,7 +1,7 @@
 import type { BranchGraph, Workspace, WorkspaceColumn } from "@laneway/shared"
 import { describe, expect, test } from "bun:test"
-import { createBranchWorkspace } from "../src/renderer/columns/branch-workspace"
 import type { Notice } from "../src/renderer/state/notice"
+import { createBranchWorkspace } from "../src/renderer/workspace/branch-workspace"
 import { branchGraph, fakeLaneway, openedWorkspace, repositoryInfo } from "./renderer-fixtures"
 
 describe("branch workspace", () => {

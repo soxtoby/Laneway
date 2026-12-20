@@ -1,7 +1,7 @@
 import type { BranchGraph, BranchGraphBranchNode, LocalRequest, LocalResult } from "@laneway/shared"
-import { checkoutWorktrees, worktreeLabel } from "../columns/worktree-columns"
 import { errorMessage, type Notice } from "../state/notice"
 import { createStore, type Store } from "../state/store"
+import { checkoutWorktrees, worktreeLabel } from "../workspace/worktree-columns"
 import type { CheckoutRequest } from "./worktree-actions"
 
 type Api = Window["laneway"]

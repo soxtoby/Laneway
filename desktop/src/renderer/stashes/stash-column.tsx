@@ -1,7 +1,5 @@
 import type { BranchGraph, BranchGraphMarker, FileListView } from "@laneway/shared"
 import type { AppController } from "../app/app-controller"
-import type { ColumnView } from "../columns/branch-workspace"
-import { allWorktrees, checkoutWorktrees, worktreeLabel } from "../columns/worktree-columns"
 import { FileList } from "../commits/working-changes"
 import type { ColumnInspection } from "../inspection/inspection"
 import { useSnapshot } from "../state/use-snapshot"
@@ -9,6 +7,8 @@ import { ArchiveIcon, BranchIcon, ChevronDownIcon } from "../ui/icons"
 import { Button } from "../ui/kit/Button"
 import { Menu, MenuItem, MenuTrigger, Separator, SubmenuTrigger } from "../ui/kit/Menu"
 import { Tooltip, TooltipTrigger } from "../ui/kit/Tooltip"
+import type { ColumnView } from "../workspace/branch-workspace"
+import { allWorktrees, checkoutWorktrees, worktreeLabel } from "../workspace/worktree-columns"
 import { stashDestinations } from "./stashes"
 
 /**

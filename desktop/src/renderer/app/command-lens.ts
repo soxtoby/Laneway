@@ -1,7 +1,8 @@
 import type { BranchGraph, Workspace } from "@laneway/shared"
-import { workspaceGraph } from "../columns/worktree-columns"
 import { repositoryName } from "../repositories/repositories"
 import { createStore, type Store } from "../state/store"
+import { textScore } from "../ui/text-score"
+import { workspaceGraph } from "../workspace/worktree-columns"
 
 type Api = Window["laneway"]
 
@@ -122,16 +123,4 @@ export function lensResults(
         Number(right.repositoryId == activeId) - Number(left.repositoryId == activeId) || right.score - left.score
         || left.label.localeCompare(right.label, undefined, { numeric: true })
     )
-}
-
-// Whole names score highest, then prefixes, then a word's prefix, then anywhere.
-export function textScore(value: string, query: string) {
-    let text = value.toLocaleLowerCase()
-    if (text == query)
-        return 4
-    if (text.startsWith(query))
-        return 3
-    if (text.split(/[/_.-]+/).some(part => part.startsWith(query)))
-        return 2
-    return text.includes(query) ? 1 : 0
 }

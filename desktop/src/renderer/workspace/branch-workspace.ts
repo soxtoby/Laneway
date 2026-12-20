@@ -1,6 +1,4 @@
 import type { BranchGraph, BranchGraphBranchNode, BranchGraphMarker, BranchGraphWorktree, CommitDetails, ComparisonRef, DiffLayout, RecoveryRequest, RepositoryGraphSettings, Workspace, WorkspaceColumn, WorktreeRecovery } from "@laneway/shared"
-import { type Feedback, type IndexPreview, projectFeedback } from "../branch-graph/history-feedback"
-import { advanceGraph, type GraphChange } from "../branch-graph/local-graph"
 import type { ColumnInspection, Inspection } from "../inspection/inspection"
 import { baseName } from "../repositories/repositories"
 import { graphStashes, stashColumnId, stashMessage, stashObjectId } from "../stashes/stashes"
@@ -8,6 +6,8 @@ import { errorMessage, type Notice } from "../state/notice"
 import { sharedSnapshot } from "../state/shared-snapshot"
 import { createStore, type RepositoryStore } from "../state/store"
 import { type Comparison, type ComparisonColumnNode, comparisonNode, findComparisonId, includedWorktreePath, renameComparisonRef } from "./comparison-columns"
+import { type Feedback, type IndexPreview, projectFeedback } from "./history-feedback"
+import { advanceGraph, type GraphChange } from "./local-graph"
 import { branchNodeFor, columnWorktree, reconcileWorktreeColumns, recoveryColumnId, recoveryWorkspaceColumn, shortBranchRef, workspaceGraph } from "./worktree-columns"
 
 type Api = Window["laneway"]

@@ -7,28 +7,11 @@ import tseslint from "typescript-eslint"
 // folder is its own. A list shrinks as its module deepens, and adding to one widens that module's interface.
 // Stylesheets are apart from this: the page's entry names them for their order in the cascade.
 let rendererModules = {
-    app: ["app-controller", "command-lens"],
-    "branch-graph": [
-        "branch-graph",
-        "history-feedback",
-        "local-branch-dialog",
-        "local-branches",
-        "local-graph",
-        "worktree-actions",
-        "worktree-controls",
-        "worktree-dialog",
-    ],
+    app: ["app-controller"],
+    "branch-graph": ["branch-graph", "local-branch-dialog", "local-branches", "worktree-actions", "worktree-controls", "worktree-dialog"],
     changes: ["composition", "discard", "historical-edit", "historical-edit-banner", "removed-commits", "transfer"],
-    columns: [
-        "auxiliary-columns",
-        "branch-workspace",
-        "comparison-columns",
-        "comparison-picker",
-        "comparison-picker-dialog",
-        "workspace-columns",
-        "worktree-columns",
-    ],
-    commits: ["commit-age", "commit-composer", "commit-trail", "reword", "working-changes"],
+    columns: ["workspace-columns"],
+    commits: ["commit-composer", "commit-trail", "reword", "working-changes"],
     diffs: [
         "diff-files",
         "diff-lines",
@@ -45,7 +28,6 @@ let rendererModules = {
     ],
     inspection: ["diff-column", "diff-panel", "diff-readers", "file-history", "file-list-view", "file-tree", "inspection"],
     repositories: [
-        "file-paths",
         "icon-choice",
         "icon-pickers",
         "missing-repository",
@@ -78,12 +60,14 @@ let rendererModules = {
     tours: ["tour-column", "tour-generation", "tours"],
     ui: [
         "column-divider",
+        "commit-age",
         "context-menu",
         "controls",
         "dense-row",
         "dialog-header",
         "editable-name",
         "failure-text",
+        "file-paths",
         "form-error",
         "icon-nodes",
         "icons",
@@ -108,6 +92,16 @@ let rendererModules = {
         "kit/Tooltip",
         "kit/icons",
         "selection",
+        "text-score",
+    ],
+    workspace: [
+        "auxiliary-columns",
+        "branch-workspace",
+        "comparison-columns",
+        "comparison-picker",
+        "comparison-picker-dialog",
+        "history-feedback",
+        "worktree-columns",
     ],
 }
 // The modules every feature builds on, each importing only itself and the ones before it.

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { commitAge } from "../src/renderer/commits/commit-dates"
+import { commitAge } from "../src/renderer/ui/commit-dates"
 
 let now = new Date(2026, 9, 21, 12, 0)
 

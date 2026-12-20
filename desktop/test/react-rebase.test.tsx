@@ -1,8 +1,8 @@
 import type { BranchGraph, CompositionPreview, CompositionRequest } from "@laneway/shared"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import type { Window as HappyWindow } from "happy-dom"
-import { workspaceGraph } from "../src/renderer/columns/worktree-columns"
 import { canRebaseOnto } from "../src/renderer/sync/branch-rebase"
+import { workspaceGraph } from "../src/renderer/workspace/worktree-columns"
 import { button, installReactDom, press, startReactApp, stopReactApps } from "./react-dom"
 import { appState, branchGraph, fakeLaneway, openedWorkspace, repositoryInfo } from "./renderer-fixtures"
 

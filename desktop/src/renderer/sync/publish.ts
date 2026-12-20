@@ -1,8 +1,8 @@
 import { type BranchGraph, type BranchGraphBranchNode, primaryLocalRef, type PublishPlan, type PublishResult } from "@laneway/shared"
-import type { ColumnView } from "../columns/branch-workspace"
 import { branchStack } from "../inspection/inspection"
 import { errorMessage, type Notice } from "../state/notice"
 import { createStore, type Store } from "../state/store"
+import type { ColumnView } from "../workspace/branch-workspace"
 
 type Api = Window["laneway"]
 

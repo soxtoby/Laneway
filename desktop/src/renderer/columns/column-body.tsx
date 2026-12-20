@@ -9,8 +9,8 @@ import { DiffScopeContext } from "../diffs/diff-panel"
 import type { ColumnInspection } from "../inspection/inspection"
 import { StashCardItems, StashColumnBody } from "../stashes/stash-column"
 import { ConflictControls } from "../sync/conflict-resolution"
-import type { ColumnView } from "./branch-workspace"
-import { allWorktrees } from "./worktree-columns"
+import type { ColumnView } from "../workspace/branch-workspace"
+import { allWorktrees } from "../workspace/worktree-columns"
 
 interface ColumnBodyProps {
     controller: AppController

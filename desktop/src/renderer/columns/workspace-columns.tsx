@@ -22,14 +22,14 @@ import { Button } from "../ui/kit/Button"
 import { Menu, MenuItem, MenuTrigger, Text } from "../ui/kit/Menu"
 import { Tab, TabList, Tabs } from "../ui/kit/Tabs"
 import { Tooltip, TooltipTrigger } from "../ui/kit/Tooltip"
-import { defaultAuxiliaryColumnWidth } from "./auxiliary-columns"
-import { type BranchWorkspace, type ColumnsSnapshot, type ColumnView, defaultColumnWidth, minimumColumnWidth, workingSummary } from "./branch-workspace"
+import { defaultAuxiliaryColumnWidth } from "../workspace/auxiliary-columns"
+import { type BranchWorkspace, type ColumnsSnapshot, type ColumnView, defaultColumnWidth, minimumColumnWidth, workingSummary } from "../workspace/branch-workspace"
+import { workspaceGraph } from "../workspace/worktree-columns"
 import { ColumnBody, columnRoot, ColumnScopes } from "./column-body"
 import { columnDropTarget, columnSpans } from "./column-drag"
 import { ColumnFilter } from "./column-filter"
 import { navigationKeyDown } from "./column-navigation"
 import { ComparisonWorkingChanges } from "./comparison-working-changes"
-import { workspaceGraph } from "./worktree-columns"
 
 // Polls together with window focus: a hidden or unfocused window waits.
 let pollInterval = 5_000

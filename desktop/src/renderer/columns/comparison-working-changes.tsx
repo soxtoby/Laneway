@@ -2,7 +2,7 @@ import { Button, ToggleButton } from "react-aria-components"
 import { WorkingChangesIcon } from "../ui/icons"
 import { Menu, MenuItem, MenuTrigger } from "../ui/kit/Menu"
 import { Tooltip, TooltipTrigger } from "../ui/kit/Tooltip"
-import type { ComparisonColumnNode } from "./comparison-columns"
+import type { ComparisonColumnNode } from "../workspace/comparison-columns"
 
 export function ComparisonWorkingChanges(
     { comparison, onChange }: { comparison: ComparisonColumnNode; onChange(side: "from" | "to", include: boolean): void },

@@ -1,7 +1,7 @@
 import type { BranchGraph, BranchGraphBranchNode, CompositionRequest, LocalPreview } from "@laneway/shared"
-import { shortBranchRef } from "../columns/worktree-columns"
 import { errorMessage, type Notice } from "../state/notice"
 import { createStore, type Store } from "../state/store"
+import { shortBranchRef } from "../workspace/worktree-columns"
 
 type Api = Window["laneway"]
 

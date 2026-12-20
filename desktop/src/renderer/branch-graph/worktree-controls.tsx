@@ -1,12 +1,10 @@
 import type { BranchGraph, BranchGraphBranchNode, BranchGraphWorktree, WorktreeRequest } from "@laneway/shared"
 import { useContext, useState } from "react"
 import { Autocomplete, Button as AriaButton, useFilter } from "react-aria-components"
-import type { ColumnView } from "../columns/branch-workspace"
-import { checkoutWorktrees, worktreeLabel } from "../columns/worktree-columns"
-import { CommitAgesShown } from "../commits/commit-age"
-import { copyText } from "../repositories/file-paths"
+import { CommitAgesShown } from "../ui/commit-age"
 import { Hint, SplitMenuItem } from "../ui/controls"
 import { DialogHeader } from "../ui/dialog-header"
+import { copyText } from "../ui/file-paths"
 import { MoreIcon } from "../ui/icons"
 import { Button } from "../ui/kit/Button"
 import { Text } from "../ui/kit/Content"
@@ -17,6 +15,8 @@ import { Modal } from "../ui/kit/Modal"
 import { SearchField } from "../ui/kit/SearchField"
 import { TextField } from "../ui/kit/TextField"
 import { Tooltip, TooltipTrigger } from "../ui/kit/Tooltip"
+import type { ColumnView } from "../workspace/branch-workspace"
+import { checkoutWorktrees, worktreeLabel } from "../workspace/worktree-columns"
 
 /** A worktree column's title: the column's name over the worktree's path, marked when missing or locked. */
 export function WorktreeTitle({ name, worktree }: { name: string; worktree: BranchGraphWorktree }) {

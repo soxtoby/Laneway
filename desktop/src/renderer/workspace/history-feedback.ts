@@ -1,5 +1,5 @@
 import type { BranchGraph, ChangedFile, LocalRequest } from "@laneway/shared"
-import type { BranchWorkspace, ColumnsSnapshot } from "../columns/branch-workspace"
+import type { BranchWorkspace, ColumnsSnapshot } from "./branch-workspace"
 
 type Status = Pick<ChangedFile, "staged" | "unstaged" | "untracked">
 export type IndexPreview = ReadonlyMap<string, Status>

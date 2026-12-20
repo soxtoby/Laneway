@@ -1,10 +1,10 @@
 import type { DiffSource, FileDiffPage, FileImagePage, FileVersion, GenerateTour, RemoteImageResult } from "@laneway/shared"
 import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
 import { parseTour, stackKey, type Tour, type TourFile } from "../../tour/format"
-import type { BranchWorkspace } from "../columns/branch-workspace"
 import { readDiffImage, readFileVersion } from "../inspection/diff-readers"
 import { errorMessage, type Notice } from "../state/notice"
 import { createStore, type Store } from "../state/store"
+import type { BranchWorkspace } from "../workspace/branch-workspace"
 import { createTourController, type Preferences, type TourController } from "./viewer/tour-controller"
 import type { TourStanding } from "./viewer/tour-viewer"
 
