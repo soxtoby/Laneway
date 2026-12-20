@@ -1,6 +1,6 @@
 # Laneway Tours
 
-A Tour is a guided, explained review of a diff, and a Walkthrough shows a change's screens in its pull request's description ([GLOSSARY.md](../GLOSSARY.md), [ADR 0043](adr/0043-share-a-changes-screens-in-its-pull-request-and-keep-tours-local.md)). This workspace holds both formats, the two tools that write them, and the viewer that reads a Tour.
+A Tour is a guided, explained review of a diff, and a Walkthrough shows a change's screens in its pull request's description ([GLOSSARY.md](../GLOSSARY.md), [ADR 0043](adr/0043-share-a-changes-screens-in-its-pull-request-and-keep-tours-local.md)). The desktop app holds both formats, the two tools that write them, and the viewer that reads a Tour.
 
 The format and both tools are in `desktop/src/tour/`, which imports nothing of Electron's, React's or the renderer's, so each tool bundles to one file that runs on Node. The viewer is in `desktop/src/renderer/tours/viewer/`.
 

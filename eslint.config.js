@@ -117,6 +117,12 @@ let drawnApart = {
     regex: "^(electron|@laneway/(desktop|git|settings|cli))(/|$)|(^|/)(desktop|main|preload)/",
     message: "This draws from what it's given, and imports nothing of Electron's or the main process's.",
 }
+// The tour viewer shows a tour it's handed, so beyond its own folder it imports only what features build on and the
+// tour format.
+let viewerApart = {
+    regex: "^\\.\\./(?!\\.\\./(state|ui|diffs)/|\\.\\./\\.\\./tour/)",
+    message: "The tour viewer imports only state, ui, diffs and the tour format from outside its folder.",
+}
 
 /** The imports a file of one renderer module may not make of the others. */
 function modulePatterns(name) {
@@ -167,7 +173,7 @@ export default defineConfig(
     })),
     {
         files: ["desktop/src/renderer/tours/viewer/**/*.{ts,tsx}"],
-        rules: { "no-restricted-imports": ["error", { patterns: [...modulePatterns("tours"), drawnApart] }] },
+        rules: { "no-restricted-imports": ["error", { patterns: [...modulePatterns("tours"), drawnApart, viewerApart] }] },
     },
     {
         files: ["desktop/src/renderer/ui/**/*.{ts,tsx}", "desktop/src/renderer/diffs/**/*.{ts,tsx}", "desktop/src/renderer/tours/viewer/**/*.{ts,tsx}"],

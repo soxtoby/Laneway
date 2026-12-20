@@ -81,7 +81,7 @@ function launch() {
 
 // The main process bundles Laneway's own packages, so a change to any of them restarts it.
 function watchProcesses() {
-    let sources = ["desktop/src/main", "desktop/src/preload", "shared/src", "settings/src", "git/src"]
+    let sources = ["desktop/src/main", "desktop/src/preload", "desktop/src/tour", "shared/src", "settings/src", "git/src"]
     let pending: ReturnType<typeof setTimeout> | undefined
     let rebuilding = Promise.resolve()
     for (let source of sources) {
