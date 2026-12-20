@@ -1,15 +1,15 @@
 import "../../src/renderer/ui/kit/theme.css"
 import "../../src/renderer/ui/kit/utilities.css"
 import "../../src/renderer/ui/theme.css"
-import "../../src/renderer/react/page.css"
-import "../../src/renderer/react/laneway.css"
+import "../../src/renderer/app/page.css"
+import "../../src/renderer/app/laneway.css"
 import "../../src/renderer/diffs/diff-view.css"
 import type { PullResult } from "@laneway/shared"
 import { flushSync } from "react-dom"
 import { createRoot } from "react-dom/client"
-import { PullDialog } from "../../src/renderer/react/pull-dialog"
-import type { PullLatest, PullSnapshot } from "../../src/renderer/react/pull-latest"
-import { createStore } from "../../src/renderer/react/store"
+import { createStore } from "../../src/renderer/state/store"
+import { PullDialog } from "../../src/renderer/sync/pull-dialog"
+import type { PullLatest, PullSnapshot } from "../../src/renderer/sync/pull-latest"
 
 let branches = ["sox/pare-down-regression-reports", "backup/package-directory-before-pr69-feedback-20260928", "sox/package-directory", "sox/whats-in-the-box"]
 let result: PullResult = {

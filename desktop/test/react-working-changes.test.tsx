@@ -2,7 +2,7 @@ import type { ChangedFile, DiscardRequest, FileListView, LocalActionResult, Loca
 import { gitLockfileMessage } from "@laneway/shared"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import type { Window as HappyWindow } from "happy-dom"
-import { createCommitComposer } from "../src/renderer/react/commit-composer"
+import { createCommitComposer } from "../src/renderer/commits/commit-composer"
 import { button, installReactDom, press, startReactApp, stopReactApps, type } from "./react-dom"
 import { appState, inspectionScenario, openedWorkspace, repositoryInfo } from "./renderer-fixtures"
 

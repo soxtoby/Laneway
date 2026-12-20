@@ -1,9 +1,9 @@
 import type { ChangedFile, ChangedWorktreesResult } from "@laneway/shared"
 import { expect, test } from "bun:test"
-import { GitActivity } from "../src/renderer/react/git-activity"
-import type { ColumnInspection, InspectionSnapshot } from "../src/renderer/react/inspection"
-import { createRepositoryChanges, type RepositoryChangesEnvironment } from "../src/renderer/react/repository-changes"
-import { createStore } from "../src/renderer/react/store"
+import type { ColumnInspection, InspectionSnapshot } from "../src/renderer/inspection/inspection"
+import { createRepositoryChanges, type RepositoryChangesEnvironment } from "../src/renderer/repositories/repository-changes"
+import { GitActivity } from "../src/renderer/state/git-activity"
+import { createStore } from "../src/renderer/state/store"
 
 test("a sidebar sweep waits for every active Git operation and skips repositories closed meanwhile", async () => {
     let activity = new GitActivity()

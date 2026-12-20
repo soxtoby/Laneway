@@ -3,12 +3,12 @@
 import "../../src/renderer/ui/kit/theme.css"
 import "../../src/renderer/ui/kit/utilities.css"
 import "../../src/renderer/ui/theme.css"
-import "../../src/renderer/react/page.css"
-import "../../src/renderer/react/laneway.css"
+import "../../src/renderer/app/page.css"
+import "../../src/renderer/app/laneway.css"
 import "../../src/renderer/diffs/diff-view.css"
 import type { ChangedFile } from "@laneway/shared"
 import { createRoot } from "react-dom/client"
-import { type FileInspection, FileRowsLayout, FileTree } from "../../src/renderer/react/file-tree"
+import { type FileInspection, FileRowsLayout, FileTree } from "../../src/renderer/inspection/file-tree"
 
 let files: ChangedFile[] = Array.from({ length: 40 }, (_, index) => ({
     path: `src/file-${String(index).padStart(2, "0")}.txt`,

@@ -1,8 +1,8 @@
 import type { ChangesResult, HistoricalEditActionResult, HistoricalEditRequest } from "@laneway/shared"
 import { describe, expect, test } from "bun:test"
-import { applySelection, createHistoricalEdits } from "../src/renderer/react/historical-edit"
-import type { ColumnInspection } from "../src/renderer/react/inspection"
-import type { Notice } from "../src/renderer/react/notice"
+import { applySelection, createHistoricalEdits } from "../src/renderer/changes/historical-edit"
+import type { ColumnInspection } from "../src/renderer/inspection/inspection"
+import type { Notice } from "../src/renderer/state/notice"
 
 let path = "D:\\Source\\app"
 let choice = { repositoryId: "repo", path, branch: "feature", count: 2 }

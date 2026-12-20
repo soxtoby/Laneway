@@ -72,7 +72,7 @@ describe("React Commit Trail", () => {
     test("a commit's age moves on with the clock while it shows", async () => {
         jest.useFakeTimers({ now: new Date(2026, 9, 25, 12, 0, 30) })
         try {
-            let [{ createElement }, { CommitAge }] = await Promise.all([import("react"), import("../src/renderer/react/commit-age")])
+            let [{ createElement }, { CommitAge }] = await Promise.all([import("react"), import("../src/renderer/commits/commit-age")])
             let view = await renderReact(createElement(CommitAge, { authoredAt: new Date(2026, 9, 25, 12, 0).getTime() / 1000 }))
             let age = () => view.container.querySelector("time")?.textContent
             let ages = [age()]

@@ -1,7 +1,7 @@
 import type { AIOptions, SettingsState } from "@laneway/shared"
 import { describe, expect, test } from "bun:test"
-import { createRepositoryEntry } from "../src/renderer/react/repository-entry"
-import { createSettings } from "../src/renderer/react/settings"
+import { createSettings } from "../src/renderer/app/settings"
+import { createRepositoryEntry } from "../src/renderer/repositories/repository-entry"
 import { appState, fakeLaneway } from "./renderer-fixtures"
 
 describe("repository entry", () => {

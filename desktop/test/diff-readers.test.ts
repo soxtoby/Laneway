@@ -5,7 +5,7 @@ import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { contextDiff } from "../src/renderer/diffs/diff-context"
-import { readDiffContext, readMarkdownVersions } from "../src/renderer/react/diff-readers"
+import { readDiffContext, readMarkdownVersions } from "../src/renderer/inspection/diff-readers"
 
 let directories: string[] = []
 afterEach(async () => {

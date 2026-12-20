@@ -12,7 +12,7 @@ test("Pull latest outcomes use the dialog width and keep long stacks readable in
         expect(build.success, build.logs.join("\n")).toBe(true)
         let styles = (await readdir(directory)).filter(name => name.endsWith(".css")).map(name => `<link rel="stylesheet" href="./${name}" />`).join("")
         let html = (await readFile(join(import.meta.dir, "../src/renderer/index.html"), "utf8"))
-            .replace('<script type="module" src="./react/main.tsx"></script>', `${styles}<script type="module" src="./react-pull-dialog.js"></script>`)
+            .replace('<script type="module" src="./app/main.tsx"></script>', `${styles}<script type="module" src="./react-pull-dialog.js"></script>`)
         await writeFile(join(directory, "index.html"), html)
 
         let env = { ...process.env }

@@ -14,7 +14,7 @@ test("React image diffs decode and compare pictures under the production CSP", a
         // The React page with its CSP, loading the fixture and the stylesheet its imports bundle into.
         let styles = (await readdir(directory)).filter(name => name.endsWith(".css")).map(name => `<link rel="stylesheet" href="./${name}" />`).join("")
         let html = (await readFile(join(import.meta.dir, "../src/renderer/index.html"), "utf8"))
-            .replace('<script type="module" src="./react/main.tsx"></script>', `${styles}<script type="module" src="./react-image-diff.js"></script>`)
+            .replace('<script type="module" src="./app/main.tsx"></script>', `${styles}<script type="module" src="./react-image-diff.js"></script>`)
         await writeFile(join(directory, "index.html"), html)
 
         let env = { ...process.env }

@@ -1,7 +1,7 @@
 import { gitLockfileMessage, type Workspace } from "@laneway/shared"
 import { describe, expect, test } from "bun:test"
-import { type AppSnapshot, createAppController } from "../src/renderer/react/app-controller"
-import type { Notice } from "../src/renderer/react/notice"
+import { type AppSnapshot, createAppController } from "../src/renderer/app/app-controller"
+import type { Notice } from "../src/renderer/state/notice"
 import { appState, fakeLaneway, inspectionScenario, openedWorkspace, repositoryInfo } from "./renderer-fixtures"
 
 describe("app controller", () => {

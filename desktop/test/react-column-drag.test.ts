@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { columnDropTarget } from "../src/renderer/react/column-drag"
+import { columnDropTarget } from "../src/renderer/columns/column-drag"
 
 describe("column drag", () => {
     // A 500px column with a 300px one after it, then a 300px one after that.

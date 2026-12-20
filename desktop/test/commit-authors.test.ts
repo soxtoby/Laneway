@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { authorInitials } from "../src/renderer/react/commit-authors"
+import { authorInitials } from "../src/renderer/commits/commit-authors"
 
 describe("authorInitials", () => {
     test("a name of several words gives the initials of its first and last words", () => {

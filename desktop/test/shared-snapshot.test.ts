@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { sharedSnapshot } from "../src/renderer/react/shared-snapshot"
+import { sharedSnapshot } from "../src/renderer/state/shared-snapshot"
 
 describe("sharedSnapshot", () => {
     test("a snapshot built again with the same values is the previous snapshot", () => {

@@ -1,6 +1,6 @@
 import { firstEmoji, monogramText, RepositoryIconSchema, repositoryInitials } from "@laneway/shared"
 import { describe, expect, test } from "bun:test"
-import { iconLabel, loadIconCatalog, popularIcons, searchIcons } from "../src/renderer/react/icon-catalog"
+import { iconLabel, loadIconCatalog, popularIcons, searchIcons } from "../src/renderer/repositories/icon-catalog"
 import { expandAllNode } from "../src/renderer/ui/icon-nodes"
 
 describe("Application icons", () => {

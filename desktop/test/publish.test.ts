@@ -1,7 +1,7 @@
 import type { PublishActionResult, PublishBranchPlan, PublishPlan, PublishProgress, PublishReceipt, PublishRequest, PublishUpdate } from "@laneway/shared"
 import { describe, expect, test } from "bun:test"
-import type { Notice } from "../src/renderer/react/notice"
-import { createPublish } from "../src/renderer/react/publish"
+import type { Notice } from "../src/renderer/state/notice"
+import { createPublish } from "../src/renderer/sync/publish"
 
 let repositoryId = "repository"
 let one = "refs/heads/one"

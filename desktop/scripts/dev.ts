@@ -46,11 +46,11 @@ async function serveRenderer() {
     let scriptHash = `'sha256-${new Bun.CryptoHasher("sha256").update(script).digest("base64")}'`
     let directory = resolve(root, "node_modules/.cache/laneway-dev")
     let html = await Bun.file(resolve(desktop, "src/renderer/index.html")).text()
-    let entry = relative(directory, resolve(desktop, "src/renderer/react/main.tsx")).replaceAll("\\", "/")
+    let entry = relative(directory, resolve(desktop, "src/renderer/app/main.tsx")).replaceAll("\\", "/")
     let page = html
         .replace("script-src 'self'", `script-src 'self' blob: ${beacon} ${scriptHash}`)
         .replace("</head>", `<script>${script}</script></head>`)
-        .replace(`src="./react/main.tsx"`, `src="${entry}"`)
+        .replace(`src="./app/main.tsx"`, `src="${entry}"`)
     if (!page.includes(beacon) || !page.includes(script) || !page.includes(entry))
         throw new Error("The renderer page no longer has the CSP, head, or entry script the development copy changes.")
     mkdirSync(directory, { recursive: true })

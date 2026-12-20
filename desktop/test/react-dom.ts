@@ -45,8 +45,8 @@ let running: { unmount(): Promise<void>; dispose(): void }[] = []
 export async function startReactApp(api: Window["laneway"]) {
     let [{ createElement }, { App }, { createAppController }] = await Promise.all([
         import("react"),
-        import("../src/renderer/react/app"),
-        import("../src/renderer/react/app-controller"),
+        import("../src/renderer/app/app"),
+        import("../src/renderer/app/app-controller"),
     ])
     let controller = createAppController(api)
     let view = await renderReact(createElement(App, { api, controller }))

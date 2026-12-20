@@ -312,7 +312,7 @@ describe("Tour Column", () => {
     })
 
     test("orders a row with each Tour Column after the column it opened beside, else after every column", async () => {
-        let { rowOrder } = await import("../src/renderer/react/tours")
+        let { rowOrder } = await import("../src/renderer/tours/tours")
         let view = (id: string, afterId?: string) => ({ id, afterId }) as Parameters<typeof rowOrder>[1][number]
 
         let order = rowOrder([{ id: "a" }, { id: "b" }], [view("end"), view("beside-a", "a"), view("closed", "gone")])

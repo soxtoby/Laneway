@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { incoming } from "../src/renderer/react/pull-latest"
+import { incoming } from "../src/renderer/sync/pull-latest"
 import { branchGraph } from "./renderer-fixtures"
 
 test("lists each upstream with new commits and each branch behind a Base other than the Primary Branch, down to the Active Stack's Base", () => {

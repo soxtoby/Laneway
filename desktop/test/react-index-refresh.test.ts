@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
-import { GitActivity } from "../src/renderer/react/git-activity"
-import { createInspection, diffKey } from "../src/renderer/react/inspection"
+import { createInspection, diffKey } from "../src/renderer/inspection/inspection"
+import { GitActivity } from "../src/renderer/state/git-activity"
 import { inspectionScenario } from "./renderer-fixtures"
 
 test("staging rereads only changed diffs and preserves selections through reconciliation", async () => {

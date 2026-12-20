@@ -1,6 +1,6 @@
 import type { FetchActionResult, FetchRequest } from "@laneway/shared"
 import { expect, test } from "bun:test"
-import { type BackgroundFetchEnvironment, createBackgroundFetch } from "../src/renderer/react/background-fetch"
+import { type BackgroundFetchEnvironment, createBackgroundFetch } from "../src/renderer/sync/background-fetch"
 
 test("fetches the active repository's open scope at most once a minute, every five minutes while focused, and on focus", async () => {
     let { environment, advance, focus, setFocused } = fakeEnvironment()

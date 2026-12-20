@@ -1,8 +1,8 @@
 import { parseWorkspacePresentation } from "@laneway/settings"
 import type { RepositoryScript, ScriptRunResult, Workspace } from "@laneway/shared"
 import { describe, expect, test } from "bun:test"
-import type { Notice } from "../src/renderer/react/notice"
-import { createRepositoryScripts } from "../src/renderer/react/repository-scripts"
+import { createRepositoryScripts } from "../src/renderer/scripts/repository-scripts"
+import type { Notice } from "../src/renderer/state/notice"
 import { fakeLaneway, openedWorkspace, repositoryInfo } from "./renderer-fixtures"
 
 let editor: RepositoryScript = { id: "editor", name: "Editor", command: "code ." }
