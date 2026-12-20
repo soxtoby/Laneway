@@ -43,7 +43,7 @@ await build({
         directories: { output: "dist" },
         // The agent reads the same skill folder as in development, outside the app archive.
         files: ["out/**/*", "resources/**/*"],
-        extraResources: [{ from: "../skills/laneway-tour", to: "skills/laneway-tour" }],
+        extraResources: [{ from: "../skills/screenshot-walkthrough", to: "skills/screenshot-walkthrough" }],
         // Returning false leaves out node_modules, which electron-builder would otherwise install and collect.
         beforeBuild: async () => false,
         // The desktop app finds the Engine beside its executable.

@@ -254,11 +254,11 @@ A provider-hosted discussion item attached to a Review and its original diff con
 _Avoid_: Code comment
 
 **Laneway Tours**:
-Guided, explained reviews of a diff, drawn with the desktop app's own diffs. A reader has their agent generate a Tour of a diff in the desktop app, and reads it there against the local repository. A pull request shares a Walk through its screens, not a Tour.
-_Avoid_: Explainer, walkthrough
+Guided, explained reviews of a diff, drawn with the desktop app's own diffs. A reader has their agent generate a Tour of a diff in the desktop app, and reads it there against the local repository. A pull request shares a Walkthrough of its screens, not a Tour.
+_Avoid_: Explainer
 
 **Tour**:
-A guided walk through a diff: a commit's, a comparison's, a stash's, or Working Changes'. An overview explains its goal and merge risk and can include an issue, decision records, a clickable walk through the app or why it shows no screens of it, and decisions worth questioning. Stops follow, then every file's whole diff. A Tour holds its agent's explanations with the diff excerpts and screenshots they point at, in a versioned format that viewers refuse when they don't know its version. Laneway generates a Tour and keeps it on the reader's computer. A Tour never means an onboarding tour of Laneway's own interface.
+A guided walk through a diff: a commit's, a comparison's, a stash's, or Working Changes'. An overview explains its goal and merge risk and can include an issue, decision records, a clickable walkthrough of the app or why it shows no screens of it, and decisions worth questioning. Stops follow, then every file's whole diff. A Tour holds its agent's explanations with the diff excerpts and screenshots they point at, in a versioned format that viewers refuse when they don't know its version. Laneway generates a Tour and keeps it on the reader's computer. A Tour never means an onboarding tour of Laneway's own interface.
 _Avoid_: Onboarding tour, product tour, explainer
 
 **Stop**:
@@ -269,9 +269,9 @@ _Avoid_: Step, section, chapter
 A transient column showing a Tour, with a tab among the columns'. **Open or generate tour** opens it beside the diff's Workspace Column. Laneway saves generated Tours locally and reuses them for the same repository and diff endpoints. The generating agent approves its own tool use in its provider's automatic approval mode, inside a temporary copy of the diff, and Laneway asks only about a request the agent passes on. Meanwhile a small card at the window's corner shows what the agent is thinking or saying, which can be hidden, and cancels the generation. **Regenerate tour** replaces the Tour for that snapshot using the current AI settings. The column maximizes to fill the row's view and closes when Laneway restarts or its repository closes. Its header carries the Tour's title and its change's files and lines changed. Its pages, the page being read, and where the reader is each resize and narrow to a strip. The page and where the reader is can fill the Tour, and the pages collapse. Its diffs take a diff column's controls, pictures and rendered Markdown included.
 _Avoid_: Tour panel, Tour Workspace Column
 
-**Walk**:
-A change's screens in its pull request's description: each screenshot lettered beside every clickable area, above notes saying what each letter does and the screen it leads to. An author's agent writes it with the `laneway-tour` skill. The description holds each screen's number, title and notes, as anyone last edited them, and each screenshot holds its clickable areas under their letters, so a Walk can be read back as a clickable walk. A generated Tour's screens are written as a Walk too.
-_Avoid_: Walkthrough, screenshot tour
+**Walkthrough**:
+A change's screens in its pull request's description: each screenshot lettered beside every clickable area, above notes saying what each letter does and the screen it leads to. An author's agent writes it with the `screenshot-walkthrough` skill. The description holds each screen's number, title and notes, as anyone last edited them, and each screenshot holds its clickable areas under their letters, so a Walkthrough can be read back and clicked through. A generated Tour's screens are written as a Walkthrough too. A Walkthrough is of an app's screens, never of a diff, which is a Tour.
+_Avoid_: Walk, screenshot tour
 
 **Ticket Link**:
 A ticket association discovered from a stable textual reference or provider-native relationship, connecting the ticket to repository context without making it part of Git history.

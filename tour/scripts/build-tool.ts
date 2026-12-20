@@ -1,11 +1,11 @@
-// Bundles the walk tool into one file that runs on Node alone, beside the skill that ships it: bun run build:tour. The
+// Bundles the walkthrough tool into one file that runs on Node alone, beside the skill that ships it: bun run build:skill. The
 // bundle is committed, so installing the skill installs the tool; a test fails when the committed bundle isn't what
 // this source builds.
 import { readFileSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 
 let tour = resolve(import.meta.dir, "..")
-export let skillTool = resolve(tour, "../skills/laneway-tour/laneway-tour.mjs")
+export let skillTool = resolve(tour, "../skills/screenshot-walkthrough/screenshot-walkthrough.mjs")
 
 /** The bundle's text: the tool, and the licence of the library it carries. */
 export async function buildTool() {
@@ -17,16 +17,16 @@ export async function buildTool() {
     let built: Awaited<ReturnType<typeof Bun.build>>
     try {
         built = await Bun.build({
-            entrypoints: [resolve(tour, "src/walk-main.ts")],
+            entrypoints: [resolve(tour, "src/walkthrough-main.ts")],
             target: "node",
             format: "esm",
-            banner: `#!/usr/bin/env node\n// laneway-tour, from Laneway's tour workspace. It carries zod, under this licence:\n/*\n${zod}\n*/`,
+            banner: `#!/usr/bin/env node\n// screenshot-walkthrough, from Laneway's tour workspace. It carries zod, under this licence:\n/*\n${zod}\n*/`,
         })
     } finally {
         process.chdir(working)
     }
     if (!built.success)
-        throw new AggregateError(built.logs, "The walk tool didn't build")
+        throw new AggregateError(built.logs, "The walkthrough tool didn't build")
     return (await built.outputs[0]!.text()).replace(/\r\n/g, "\n")
 }
 

@@ -17,17 +17,17 @@ Laneway is an opinionated Git client for working on several lines of work at onc
 
 Laneway installs for your Windows account, without administrator rights, and starts. It updates itself: new versions download in the background and install when you quit Laneway, or straight away from **Restart to update**.
 
-## Tours and walks
+## Tours and walkthroughs
 
 Laneway generates tours: guided reviews of a diff, written by your own AI agent. Choose **Open or generate tour** in a diff column, with a provider set in **Settings → Tours**. A tour stays on your computer.
 
-To show a change's screens in its pull request's description, have your agent write a walk with the `laneway-tour` skill: each screenshot lettered beside its clickable areas, above notes saying what each does. Install the skill from the release that matches your Laneway:
+To show a change's screens in its pull request's description, have your agent write a walkthrough with the `screenshot-walkthrough` skill: each screenshot lettered beside its clickable areas, above notes saying what each does. Install the skill from the release that matches your Laneway:
 
 ```sh
-npx skills add soxtoby/Laneway@v<version> --skill laneway-tour
+npx skills add soxtoby/Laneway@v<version> --skill screenshot-walkthrough
 ```
 
-Then ask your agent for a walk of the pull request.
+Then ask your agent for a walkthrough of the pull request.
 
 ## License
 

@@ -3,7 +3,7 @@ import type { DiffSource, TourDiff } from "@laneway/shared"
 import { checkTour } from "@laneway/tour/check"
 import { parseTour, type TourSource } from "@laneway/tour/format"
 import { localCommits } from "@laneway/tour/local-commits"
-import { readWalk, screenshotAreas } from "@laneway/tour/walk"
+import { readWalkthrough, screenshotAreas } from "@laneway/tour/walkthrough"
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test"
 import { execFileSync, spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -17,9 +17,9 @@ import { OpenedTours } from "../src/main/tours"
 
 afterEach(removeDirectories)
 
-// The agent's workspace gets the walk skill as it ships, and the tour tool as the desktop app bundles it.
+// The agent's workspace gets the walkthrough skill as it ships, and the tour tool as the desktop app bundles it.
 let bundles = mkdtempSync(join(tmpdir(), "laneway-tour-tool-"))
-let tools = { skill: join(import.meta.dir, "../../skills/laneway-tour"), tool: join(bundles, "tour-tool.mjs") }
+let tools = { skill: join(import.meta.dir, "../../skills/screenshot-walkthrough"), tool: join(bundles, "tour-tool.mjs") }
 
 beforeAll(async () => {
     if (!await buildTourTool(bundles))
@@ -51,8 +51,8 @@ async function fixture(parent?: string) {
         return generateTour(repo, range, { provider: "claude", model: "sonnet", effort: "low" }, tools, { approve: deny }, async (settings, cwd, prompt) => {
             expect(settings).toEqual({ provider: "claude", model: "sonnet", effort: "low" })
             expect(prompt).toContain("writing-a-tour.md")
-            expect(readFileSync(join(cwd, "writing-a-tour.md"), "utf8")).toContain("skills/laneway-tour/SKILL.md")
-            expect(readFileSync(join(cwd, "skills/laneway-tour/SKILL.md"), "utf8")).toBe(readFileSync(join(tools.skill, "SKILL.md"), "utf8"))
+            expect(readFileSync(join(cwd, "writing-a-tour.md"), "utf8")).toContain("skills/screenshot-walkthrough/SKILL.md")
+            expect(readFileSync(join(cwd, "skills/screenshot-walkthrough/SKILL.md"), "utf8")).toBe(readFileSync(join(tools.skill, "SKILL.md"), "utf8"))
             let run = (...args: string[]) => execFileSync("git", args, { cwd: join(cwd, "project"), encoding: "utf8", windowsHide: true }).trim()
             let head = run("branch", "--show-current")
             expect(run("remote")).toBe("")
@@ -97,7 +97,7 @@ function build(cwd: string, head: string, paths: string[], noScreens?: string) {
     writeFileSync(join(cwd, "tour/tour.json"), JSON.stringify(source))
     if (!noScreens) {
         writeFileSync(join(cwd, "tour/screens/home.png"), paintedPng(600, 300))
-        execFileSync("node", ["skills/laneway-tour/laneway-tour.mjs", "walk", "tour/tour.json"], { cwd, windowsHide: true })
+        execFileSync("node", ["skills/screenshot-walkthrough/screenshot-walkthrough.mjs", "write", "tour/tour.json"], { cwd, windowsHide: true })
     }
     execFileSync("node", ["tools/tour-tool.mjs", "build", "tour/tour.json", "--repo", "project", "--no-web"], { cwd, windowsHide: true })
 }
@@ -111,7 +111,7 @@ test("a tour can copy a repository on the checkout drive to the system temp driv
     write("changed")
     let input = await request({ kind: "working", worktreePath: root })
     let calls: string[] = []
-    let { tour, images, walk } = await generateTour(
+    let { tour, images, walkthrough } = await generateTour(
         repo,
         await resolveTourRange(repo, input),
         { provider: "claude" },
@@ -132,8 +132,13 @@ test("a tour can copy a repository on the checkout drive to the system temp driv
     expect(readFileSync(join(root, "file.txt"), "utf8").trim()).toBe("changed")
     expect(tour.nodes[0].view.focus?.patch).toContain("+changed")
     expect(tour.overview.walkStart).toBe("hello")
-    expect(readWalk(walk!.markdown)).toMatchObject([{ number: "1", title: "Home", image: "./hello.png", hotspots: [{ letter: "A", label: "Say hello" }] }])
-    expect(screenshotAreas(walk!.screenshots.get("hello.png")!)).toEqual({ A: { x: 20, y: 30, w: 80, h: 24 } })
+    expect(readWalkthrough(walkthrough!.markdown)).toMatchObject([{
+        number: "1",
+        title: "Home",
+        image: "./hello.png",
+        hotspots: [{ letter: "A", label: "Say hello" }],
+    }])
+    expect(screenshotAreas(walkthrough!.screenshots.get("hello.png")!)).toEqual({ A: { x: 20, y: 30, w: 80, h: 24 } })
     let opened = new OpenedTours()
     let result = opened.show(tour, images)
     if (!result.ok)
@@ -194,9 +199,9 @@ test("the same diff shares one generation and reopens with its screenshots after
     let saved = await reopened.open(await working(), false, miss)
     expect(saved?.tour).toEqual(first!.tour)
     expect(saved?.images.get("screens/home.png")).toEqual(Buffer.from(paintedPng(600, 300)))
-    expect(saved?.walk).toEqual({
-        markdown: first!.walk!.markdown,
-        screenshots: new Map([["hello.png", Buffer.from(first!.walk!.screenshots.get("hello.png")!)]]),
+    expect(saved?.walkthrough).toEqual({
+        markdown: first!.walkthrough!.markdown,
+        screenshots: new Map([["hello.png", Buffer.from(first!.walkthrough!.screenshots.get("hello.png")!)]]),
     })
     write("a different diff")
     expect(await reopened.open(await working(), false, miss)).toBeUndefined()
@@ -224,21 +229,21 @@ test("the same diff shares one generation and reopens with its screenshots after
     expect(await reopened.open(original, false, miss)).toBeUndefined()
 }, 30000)
 
-test("a tour whose screens have no walk, or another's, is refused with the agent's answer", async () => {
+test("a tour whose screens have no walkthrough, or another's, is refused with the agent's answer", async () => {
     let { root, repo, write, request } = await fixture()
     write("changed")
     let range = await resolveTourRange(repo, await request({ kind: "working", worktreePath: root }))
-    let generate = (spoil: (walk: string) => void) =>
+    let generate = (spoil: (walkthrough: string) => void) =>
         generateTour(repo, range, { provider: "claude" }, tools, { approve: deny }, async (_, cwd) => {
             build(cwd, range.label, ["file.txt"])
-            spoil(join(cwd, "tour/walk"))
+            spoil(join(cwd, "tour/walkthrough"))
             return "Ready."
         })
-    let refused = { message: expect.stringContaining("without the walk"), answer: "Ready." }
+    let refused = { message: expect.stringContaining("without the walkthrough"), answer: "Ready." }
 
-    await expect(generate(walk => rmSync(walk, { recursive: true }))).rejects.toMatchObject(refused)
-    await expect(generate(walk => writeFileSync(join(walk, "hello.png"), paintedPng(600, 300)))).rejects.toMatchObject(refused)
-    await expect(generate(walk => writeFileSync(join(walk, "walk.md"), "Nothing to see."))).rejects.toMatchObject(refused)
+    await expect(generate(walkthrough => rmSync(walkthrough, { recursive: true }))).rejects.toMatchObject(refused)
+    await expect(generate(walkthrough => writeFileSync(join(walkthrough, "hello.png"), paintedPng(600, 300)))).rejects.toMatchObject(refused)
+    await expect(generate(walkthrough => writeFileSync(join(walkthrough, "walkthrough.md"), "Nothing to see."))).rejects.toMatchObject(refused)
 }, 60000)
 
 test("an agent blocked on screenshots hands off a tour that says why, and reopens it after restart", async () => {

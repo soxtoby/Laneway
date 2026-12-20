@@ -2,13 +2,13 @@ import { z } from "zod"
 import { drawMarks } from "./marks"
 import { decodePng, encodePng, pngText } from "./png"
 
-// A walk shows a change's screens in a pull request's description, where anyone can read it, and Laneway reads it back
-// as a clickable walk. The description holds what a reader might edit: each screen's number, title and notes, and
+// A walkthrough shows a change's screens in a pull request's description, where anyone can read it, and Laneway reads it back
+// as a clickable walkthrough. The description holds what a reader might edit: each screen's number, title and notes, and
 // where each note leads. A screenshot holds only its hotspots' areas, under the letters marked on it, and those letters
-// are all that tie the two together. So Laneway shows a walk as its description stands now, whoever last edited it.
+// are all that tie the two together. So Laneway shows a walkthrough as its description stands now, whoever last edited it.
 
-export let walkKeyword = "laneway-walk"
-export let walkVersion = 1
+export let walkthroughKeyword = "laneway-walkthrough"
+export let walkthroughVersion = 1
 
 let id = z.string().regex(/^[A-Za-z0-9][\w.-]*$/, "Use letters, digits, '_', '-' and '.', starting with a letter or digit")
 let text = z.string().trim().min(1)
@@ -32,19 +32,19 @@ let screen = z.strictObject({
     hotspots: z.array(hotspot).optional(),
 })
 
-/** What a walk is written from. */
-export let WalkSource = z.looseObject({
+/** What a walkthrough is written from. */
+export let WalkthroughSource = z.looseObject({
     overview: z.looseObject({ walkIntro: text.optional().meta({ description: "How to walk through the app, such as who to sign in as" }) }).optional(),
     screens: z.array(screen).min(1),
-}).meta({ title: "Laneway walk source" })
-export type WalkSource = z.infer<typeof WalkSource>
+}).meta({ title: "Screenshot walkthrough source" })
+export type WalkthroughSource = z.infer<typeof WalkthroughSource>
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; problems: string[] }
 
-// A tour holds its screens with more than a walk shows of them. Laneway writes a generated tour's walk from the tour.
+// A tour holds its screens with more than a walkthrough shows of them. Laneway writes a generated tour's walkthrough from the tour.
 let tourOnly = ["short", "requests", "path"]
 
-export function parseWalkSource(input: unknown): Parsed<WalkSource> {
+export function parseWalkthroughSource(input: unknown): Parsed<WalkthroughSource> {
     let screens = input && typeof input == "object" && "screens" in input ? input.screens : undefined
     if (Array.isArray(screens)) {
         let walked = screens.map((entry: unknown) =>
@@ -52,16 +52,16 @@ export function parseWalkSource(input: unknown): Parsed<WalkSource> {
         )
         input = { ...input as object, screens: walked }
     }
-    let result = WalkSource.safeParse(input)
+    let result = WalkthroughSource.safeParse(input)
     return result.success ? { ok: true, value: result.data } : {
         ok: false,
         problems: result.error.issues.map(issue => `${issuePath(issue.path)}: ${issue.message}`),
     }
 }
 
-/** The JSON Schema of the fields a walk is written from. */
-export function walkSchema() {
-    return z.toJSONSchema(WalkSource, { target: "draft-2020-12" })
+/** The JSON Schema of the fields a walkthrough is written from. */
+export function walkthroughSchema() {
+    return z.toJSONSchema(WalkthroughSource, { target: "draft-2020-12" })
 }
 
 function issuePath(path: PropertyKey[]) {
@@ -75,14 +75,14 @@ export interface Area {
     h: number
 }
 
-export interface Walk {
-    /** The walk as Markdown, naming each screenshot by its file beside it. */
+export interface Walkthrough {
+    /** The walkthrough as Markdown, naming each screenshot by its file beside it. */
     markdown: string
     screenshots: { fileName: string; bytes: Uint8Array }[]
 }
 
 /** A screen as a description gives it. */
-export interface WalkScreen {
+export interface WalkthroughScreen {
     /** Its place in the flow, as its caption numbers it: `2` is the second step down, `2.1` the first screen beside it. */
     number: string
     col: number
@@ -94,7 +94,7 @@ export interface WalkScreen {
     hotspots: { letter: string; label: string; to?: string }[]
 }
 
-type Screen = WalkSource["screens"][number]
+type Screen = WalkthroughSource["screens"][number]
 
 let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 let numberPattern = String.raw`\d+(?:\.\d+)?`
@@ -103,12 +103,12 @@ let note = new RegExp(String.raw`^\s*[-*+]\s+\*\*([A-Z])\*\*\s+(.+?)(?:\s*(?:→
 let picture = /!\[[^\]]*\]\(\s*<?([^)\s>]+)|<img\b[^>]*\bsrc=["']([^"']+)["']/i
 
 let areas = z.object({
-    version: z.literal(walkVersion),
+    version: z.literal(walkthroughVersion),
     areas: z.record(z.string().regex(/^[A-Z]$/), z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() })),
 })
 
-/** Writes a walk from a tour's screens. `read` gives a screenshot's bytes, by its path in the source. */
-export function writeWalk(source: WalkSource, read: (image: string) => Uint8Array): Parsed<Walk> {
+/** Writes a walkthrough from a tour's screens. `read` gives a screenshot's bytes, by its path in the source. */
+export function writeWalkthrough(source: WalkthroughSource, read: (image: string) => Uint8Array): Parsed<Walkthrough> {
     let problems = sourceProblems(source)
     let marked = problems.length ? [] : source.screens.map(screen => markedScreenshot(screen, read))
     problems.push(...marked.flatMap(shot => shot.ok ? [] : shot.problems))
@@ -116,22 +116,22 @@ export function writeWalk(source: WalkSource, read: (image: string) => Uint8Arra
     return problems.length ? { ok: false, problems } : {
         ok: true,
         value: {
-            markdown: walkMarkdown(source),
+            markdown: walkthroughMarkdown(source),
             screenshots: marked.flatMap((shot, index) => shot.ok ? [{ fileName: fileName(source.screens[index]!), bytes: shot.value }] : []),
         },
     }
 }
 
 /** The screens a description walks through, in its order. A caption without a screenshot under it isn't a screen. */
-export function readWalk(markdown: string): WalkScreen[] {
+export function readWalkthrough(markdown: string): WalkthroughScreen[] {
     let lines = markdown.split(/\r?\n/)
     let captions = lines.flatMap((line, index) => caption.test(line) ? [index] : [])
     return captions.flatMap((start, index) => readScreen(lines.slice(start, captions[index + 1])))
 }
 
-/** The areas a walk's screenshot holds, by the letters marked on it; none if it isn't one this version reads. */
+/** The areas a walkthrough's screenshot holds, by the letters marked on it; none if it isn't one this version reads. */
 export function screenshotAreas(bytes: Uint8Array): Record<string, Area> | undefined {
-    let text = pngText(bytes, walkKeyword)
+    let text = pngText(bytes, walkthroughKeyword)
     try {
         return text == undefined ? undefined : areas.safeParse(JSON.parse(text)).data?.areas
     } catch {
@@ -140,7 +140,7 @@ export function screenshotAreas(bytes: Uint8Array): Record<string, Area> | undef
 }
 
 /** Each screen's number, by its id: its step down the flow, then its place across that step when it isn't the first. */
-export function walkNumbers(screens: Pick<Screen, "id" | "col" | "row">[]) {
+export function walkthroughNumbers(screens: Pick<Screen, "id" | "col" | "row">[]) {
     let steps = [...new Set(screens.map(screen => screen.col))].sort((a, b) => a - b)
     return new Map(steps.flatMap((col, step) =>
         screens
@@ -150,7 +150,7 @@ export function walkNumbers(screens: Pick<Screen, "id" | "col" | "row">[]) {
     ))
 }
 
-function sourceProblems({ screens }: WalkSource) {
+function sourceProblems({ screens }: WalkthroughSource) {
     let ids = screens.map(screen => screen.id)
     let places = screens.map(screen => `${screen.col},${screen.row}`)
     return screens.flatMap((screen, index) => {
@@ -158,7 +158,7 @@ function sourceProblems({ screens }: WalkSource) {
         return [
             ...(ids.indexOf(screen.id) == index ? [] : ["another screen has its id"]),
             ...(places.indexOf(places[index]!) == index ? [] : [`another screen is at col ${screen.col}, row ${screen.row}`]),
-            ...(hotspots.length > letters.length ? [`a walk letters at most ${letters.length} hotspots on a screen`] : []),
+            ...(hotspots.length > letters.length ? [`a walkthrough letters at most ${letters.length} hotspots on a screen`] : []),
             ...hotspots.flatMap(hotspot => hotspot.to && !ids.includes(hotspot.to) ? [`unknown target ${hotspot.to}`] : []),
         ].map(problem => `screen ${screen.id}: ${problem}`)
     })
@@ -176,16 +176,16 @@ function markedScreenshot(screen: Screen, read: (image: string) => Uint8Array): 
             return { ok: false, problems: past.map(hotspot => `${where}: the hotspot "${hotspot.label}" runs past the ${size} screenshot`) }
         } else {
             drawMarks(shot, marks)
-            let held = { version: walkVersion, areas: Object.fromEntries(marks.map(({ letter, ...area }) => [letter, area])) }
-            return { ok: true, value: encodePng(shot, { [walkKeyword]: JSON.stringify(held) }) }
+            let held = { version: walkthroughVersion, areas: Object.fromEntries(marks.map(({ letter, ...area }) => [letter, area])) }
+            return { ok: true, value: encodePng(shot, { [walkthroughKeyword]: JSON.stringify(held) }) }
         }
     } catch (error) {
         return { ok: false, problems: [`${where}: its image couldn't be marked: ${error instanceof Error ? error.message : String(error)}`] }
     }
 }
 
-function walkMarkdown(source: WalkSource) {
-    let numbers = walkNumbers(source.screens)
+function walkthroughMarkdown(source: WalkthroughSource) {
+    let numbers = walkthroughNumbers(source.screens)
     let ordered = [...source.screens].sort((a, b) => a.col - b.col || a.row - b.row)
     let paragraphs = ordered.flatMap(
         screen => [
@@ -211,7 +211,7 @@ function line(text: string) {
     return text.replace(/\s+/g, " ")
 }
 
-function readScreen([heading, ...lines]: string[]): WalkScreen[] {
+function readScreen([heading, ...lines]: string[]): WalkthroughScreen[] {
     let [, number, title] = caption.exec(heading!)!
     let shot = lines.findIndex(line => picture.test(line))
     if (shot < 0)

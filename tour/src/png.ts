@@ -1,6 +1,6 @@
 import { deflateSync, inflateSync } from "node:zlib"
 
-// A walk marks its screenshots and keeps their hotspots' areas in them, and the tool runs on Node alone, so it reads
+// A walkthrough marks its screenshots and keeps their hotspots' areas in them, and the tool runs on Node alone, so it reads
 // and writes PNGs itself.
 
 export interface Picture {

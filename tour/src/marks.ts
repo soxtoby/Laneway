@@ -1,7 +1,7 @@
 import { letterStrokes, type Point, type Stroke } from "./letters"
 import type { Picture } from "./png"
 
-// A walk's screenshots are read in a pull request's description, which can't draw over a picture, so each hotspot's
+// A walkthrough's screenshots are read in a pull request's description, which can't draw over a picture, so each hotspot's
 // letter is drawn into the picture itself. It goes beside the hotspot and never on it: an element's border and the
 // space around it are often what's being reviewed.
 

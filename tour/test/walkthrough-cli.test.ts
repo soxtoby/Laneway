@@ -2,25 +2,25 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { spawnSync } from "node:child_process"
 import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join, resolve } from "node:path"
-import { readWalk, screenshotAreas } from "../src/walk"
+import { readWalkthrough, screenshotAreas } from "../src/walkthrough"
 import { paintedPng, recipeDirectory, recipeSource, removeDirectories, temporaryDirectory } from "./fixtures"
 
-// The walk tool ships in the skill as one file that runs on Node alone, so it's tested as that file, under Node.
+// The walkthrough tool ships in the skill as one file that runs on Node alone, so it's tested as that file, under Node.
 let bundle: string
 let sourceDirectory: string
 
 beforeAll(async () => {
-    let directory = temporaryDirectory("walk-bundle")
+    let directory = temporaryDirectory("walkthrough-bundle")
     let built = await Bun.build({
-        entrypoints: [resolve(import.meta.dir, "../src/walk-main.ts")],
+        entrypoints: [resolve(import.meta.dir, "../src/walkthrough-main.ts")],
         target: "node",
         format: "esm",
         outdir: directory,
-        naming: "laneway-tour.mjs",
+        naming: "screenshot-walkthrough.mjs",
     })
     if (!built.success)
-        throw new AggregateError(built.logs, "The walk tool didn't build")
-    bundle = join(directory, "laneway-tour.mjs")
+        throw new AggregateError(built.logs, "The walkthrough tool didn't build")
+    bundle = join(directory, "screenshot-walkthrough.mjs")
 })
 
 beforeEach(() => {
@@ -45,57 +45,57 @@ function shoppingScreen() {
     return { id, title, image, col, row, hotspots }
 }
 
-describe("laneway-tour", () => {
-    test("walk writes a file's screens as a description's Markdown beside their marked screenshots", () => {
+describe("screenshot-walkthrough", () => {
+    test("walkthrough writes a file's screens as a description's Markdown beside their marked screenshots", () => {
         let screen = shoppingScreen()
         writeFileSync(join(sourceDirectory, "screens", "list.png"), paintedPng(800, 465))
-        let path = writeSource("walk.json", { screens: [screen] })
+        let path = writeSource("walkthrough.json", { screens: [screen] })
 
-        let result = run("walk", path)
+        let result = run("write", path)
 
         expect(result.stderr).toBe("")
         expect(result.code).toBe(0)
-        let walk = join(sourceDirectory, "walk")
-        expect(readdirSync(walk).sort()).toEqual(["list.png", "walk.md"])
-        let [read] = readWalk(readFileSync(join(walk, "walk.md"), "utf8"))
+        let walkthrough = join(sourceDirectory, "walkthrough")
+        expect(readdirSync(walkthrough).sort()).toEqual(["list.png", "walkthrough.md"])
+        let [read] = readWalkthrough(readFileSync(join(walkthrough, "walkthrough.md"), "utf8"))
         let hotspot = screen.hotspots![0]!
         expect(read).toMatchObject({ number: "1", title: screen.title, image: "./list.png", hotspots: [{ letter: "A", label: hotspot.label }] })
-        expect(screenshotAreas(readFileSync(join(walk, "list.png")))).toEqual({ A: { x: hotspot.x, y: hotspot.y, w: hotspot.w, h: hotspot.h } })
+        expect(screenshotAreas(readFileSync(join(walkthrough, "list.png")))).toEqual({ A: { x: hotspot.x, y: hotspot.y, w: hotspot.w, h: hotspot.h } })
         expect(readFileSync(join(sourceDirectory, "screens", "list.png"))).toEqual(Buffer.from(paintedPng(800, 465)))
     }, 60000)
 
-    test("walk writes a generated tour's screens from its tour.json", () => {
+    test("walkthrough writes a generated tour's screens from its tour.json", () => {
         writeFileSync(join(sourceDirectory, "screens", "list.png"), paintedPng(800, 465))
         let path = writeSource("tour.json", recipeSource())
 
-        let result = run("walk", path)
+        let result = run("write", path)
 
         expect(result.stderr).toBe("")
         expect(result.code).toBe(0)
-        expect(readdirSync(join(sourceDirectory, "walk")).sort()).toEqual(["list.png", "walk.md"])
+        expect(readdirSync(join(sourceDirectory, "walkthrough")).sort()).toEqual(["list.png", "walkthrough.md"])
     }, 60000)
 
-    test("walk on a file with a problem reports it and writes nothing", () => {
-        let path = writeSource("walk.json", { screens: [{ ...shoppingScreen(), image: "screens/missing.png" }] })
+    test("walkthrough on a file with a problem reports it and writes nothing", () => {
+        let path = writeSource("walkthrough.json", { screens: [{ ...shoppingScreen(), image: "screens/missing.png" }] })
 
-        let result = run("walk", path)
+        let result = run("write", path)
 
         expect(result.code).toBe(1)
         expect(result.stderr).toContain("screen list: its image couldn't be marked")
-        expect(readdirSync(sourceDirectory).sort()).toEqual(["screens", "walk.json"])
+        expect(readdirSync(sourceDirectory).sort()).toEqual(["screens", "walkthrough.json"])
     }, 60000)
 
-    test("walk names a field it doesn't know", () => {
-        let path = writeSource("walk.json", { screens: [{ ...shoppingScreen(), hotspot: [] }] })
+    test("walkthrough names a field it doesn't know", () => {
+        let path = writeSource("walkthrough.json", { screens: [{ ...shoppingScreen(), hotspot: [] }] })
 
-        let result = run("walk", path)
+        let result = run("write", path)
 
         expect(result.code).toBe(1)
         expect(result.stderr).toContain("screens[0]")
         expect(result.stderr).toContain("hotspot")
     }, 60000)
 
-    test("schema prints the fields a walk is written from", () => {
+    test("schema prints the fields a walkthrough is written from", () => {
         let result = run("schema")
 
         expect(result.code).toBe(0)

@@ -35,17 +35,17 @@ Put screenshots in `tour/screens/`. Write only the fields from `tour-tool schema
 
 5. **Write the title and overview.** The title names the change's outcome. The overview gives its goal (for unrelated changes, each one's), its merge risk, and its issue. List the decision records the change adds or changes as `documents`; the overview shows each one's diff, rendered.
 
-6. **Capture the app** when the change shows in an app you can run here, as `skills/laneway-tour/SKILL.md` says, up to looking at each marked screenshot:
-    - Write its screens in `tour/tour.json`, as the tour's `screens`, in place of a `walk.json`, with screenshots in `tour/screens/`.
-    - Give each screen the fields a tour adds: its `short` name, the `requests` it makes, and as `path` the code map nodes it runs. Set the walk's first screen as the overview's `walkStart`.
-    - Run the skill's `walk` command on `tour/tour.json`, which writes `tour/walk/`.
-    - Stop there. Nothing here has a pull request, so the walk goes into no description.
+6. **Capture the app** when the change shows in an app you can run here, as `skills/screenshot-walkthrough/SKILL.md` says, up to looking at each marked screenshot:
+    - Write its screens in `tour/tour.json`, as the tour's `screens`, in place of a `walkthrough.json`, with screenshots in `tour/screens/`.
+    - Give each screen the fields a tour adds: its `short` name, the `requests` it makes, and as `path` the code map nodes it runs. Set the walkthrough's first screen as the overview's `walkStart`.
+    - Run the skill's `write` command on `tour/tour.json`, which writes `tour/walkthrough/`.
+    - Stop there. Nothing here has a pull request, so the walkthrough goes into no description.
 
-    Otherwise leave screens out and say why in the overview's `noScreens`, which the reader sees in place of the walk: that the change doesn't show in an app, or what stopped the app running here.
+    Otherwise leave screens out and say why in the overview's `noScreens`, which the reader sees in place of the walkthrough: that the change doesn't show in an app, or what stopped the app running here.
 
 7. **Check until clean**. Run `tour-tool check tour/tour.json --repo project --no-web`. Each problem names where it is. Fix it and run again until it reports no problems.
 
-8. **Build and verify**. Run `tour-tool build tour/tour.json --repo project --no-web` to replace the `resolved` section in that file. Run `tour-tool verify tour --repo project`. Done when it says the tour matches its commits and each key file's `focus.lines` holds about 20 lines at most. When screens changed after their walk was written, write the walk again.
+8. **Build and verify**. Run `tour-tool build tour/tour.json --repo project --no-web` to replace the `resolved` section in that file. Run `tour-tool verify tour --repo project`. Done when it says the tour matches its commits and each key file's `focus.lines` holds about 20 lines at most. When screens changed after their walkthrough was written, write the walkthrough again.
 
 ## Writing well
 

@@ -3,7 +3,7 @@ import type { AISettings, TourDiff } from "@laneway/shared"
 import { parseTour, type Tour } from "@laneway/tour/format"
 import { imageSize, matchesScreenshot } from "@laneway/tour/images"
 import { fileUrl, webRepository } from "@laneway/tour/remote"
-import { readWalk, screenshotAreas } from "@laneway/tour/walk"
+import { readWalkthrough, screenshotAreas } from "@laneway/tour/walkthrough"
 import { cp, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -19,14 +19,14 @@ export class UnfinishedTour extends Error {
     }
 }
 
-/** What the agent writes a tour with: the walk skill's folder, as it's installed, and the tour tool's bundle. */
+/** What the agent writes a tour with: the walkthrough skill's folder, as it's installed, and the tour tool's bundle. */
 export interface TourTools {
     skill: string
     tool: string
 }
 
-/** A generated tour's screens as the walk skill writes them for a pull request's description. */
-export interface TourWalk {
+/** A generated tour's screens as the walkthrough skill writes them for a pull request's description. */
+export interface TourWalkthrough {
     markdown: string
     /** Each screen's marked screenshot, by its file's name beside the Markdown. */
     screenshots: Map<string, Uint8Array>
@@ -43,14 +43,14 @@ export async function resolveTourRange(repository: RepositoryGit, request: TourD
 
 /**
  * Has an agent write a tour of the range in a temporary copy of it. The guide built in here says how to write the tour,
- * and the walk skill how to capture the app's screens and write their walk.
+ * and the walkthrough skill how to capture the app's screens and write their walkthrough.
  */
 export async function generateTour(repository: RepositoryGit, range: TourRange, ai: AISettings, tools: TourTools, run: TourRun, agent = runTourAgent) {
     let directory = await mkdtemp(join(tmpdir(), "laneway-tour-"))
     try {
         let { base, head } = await prepareProject(repository, range, join(directory, "project"))
         run.signal?.throwIfAborted()
-        await cp(tools.skill, join(directory, "skills/laneway-tour"), { recursive: true })
+        await cp(tools.skill, join(directory, "skills/screenshot-walkthrough"), { recursive: true })
         await mkdir(join(directory, "tools"))
         // The agent's Node can't read a packaged app's archive, so it gets the tool as a file of its own.
         await writeFile(join(directory, "tools/tour-tool.mjs"), await readFile(tools.tool))
@@ -99,24 +99,24 @@ Capture real screenshots of the app with isolated test data and a fresh profile.
                 throw new Error(`Invalid screenshot: ${screen.image}`)
             images.set(screen.image, bytes)
         }
-        let walk = tour.screens.length ? await generatedWalk(join(output, "walk"), tour) : undefined
-        if (tour.screens.length && !walk)
-            throw new UnfinishedTour("The agent finished the tour without the walk through its screens.", result.trim())
-        return { tour, images, walk }
+        let walkthrough = tour.screens.length ? await generatedWalkthrough(join(output, "walkthrough"), tour) : undefined
+        if (tour.screens.length && !walkthrough)
+            throw new UnfinishedTour("The agent finished the tour without the walkthrough of its screens.", result.trim())
+        return { tour, images, walkthrough }
     } finally {
         await rm(directory, { recursive: true, force: true, maxRetries: 5 })
     }
 }
 
-/** The walk the agent wrote of the tour's screens, when it's a walk of those screens as the tour holds them. */
-async function generatedWalk(folder: string, tour: Tour): Promise<TourWalk | undefined> {
+/** The walkthrough the agent wrote of the tour's screens, when it's a walkthrough of those screens as the tour holds them. */
+async function generatedWalkthrough(folder: string, tour: Tour): Promise<TourWalkthrough | undefined> {
     let file = async (name: string) => {
         let path = join(folder, name)
         let info = await lstat(path).catch(() => undefined)
         return info?.isFile() && info.nlink == 1 ? readFile(path) : undefined
     }
-    let markdown = (await file("walk.md"))?.toString("utf8")
-    if (markdown == undefined || readWalk(markdown).length != tour.screens.length)
+    let markdown = (await file("walkthrough.md"))?.toString("utf8")
+    if (markdown == undefined || readWalkthrough(markdown).length != tour.screens.length)
         return
     let screenshots = new Map<string, Uint8Array>()
     for (let screen of tour.screens) {

@@ -3,9 +3,9 @@ import { matchesScreenshot } from "@laneway/tour/images"
 import { createHash, randomUUID } from "node:crypto"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path"
-import type { TourRange, TourWalk } from "./generate-tour"
+import type { TourRange, TourWalkthrough } from "./generate-tour"
 
-type Snapshot = { tour: Tour; images: Map<string, Uint8Array>; walk?: TourWalk }
+type Snapshot = { tour: Tour; images: Map<string, Uint8Array>; walkthrough?: TourWalkthrough }
 
 /** One local copy per exact diff. A change of model takes effect when the reader chooses Regenerate. */
 export class TourCache {
@@ -30,10 +30,10 @@ export class TourCache {
                 // Replace the tour and all its images together, only after successful generation.
                 let temporary = path + "." + randomUUID()
                 try {
-                    let { tour, images, walk } = result
+                    let { tour, images, walkthrough } = result
                     let screens = encoded(images)
                     await mkdir(this.directory, { recursive: true })
-                    let saved = { tour, screens, walk: walk && { markdown: walk.markdown, screenshots: encoded(walk.screenshots) } }
+                    let saved = { tour, screens, walkthrough: walkthrough && { markdown: walkthrough.markdown, screenshots: encoded(walkthrough.screenshots) } }
                     await writeFile(temporary, JSON.stringify(saved), { mode: 0o600 })
                     await rename(temporary, path)
                 } catch (error) {
@@ -74,12 +74,12 @@ async function readSnapshot(path: string, range: TourRange): Promise<Snapshot | 
                 return
             images.set(screen.image, bytes)
         }
-        // A tour saved before tours had walks opens without one.
-        let walk: TourWalk | undefined = saved.walk && {
-            markdown: String(saved.walk.markdown),
-            screenshots: new Map(Object.entries(saved.walk.screenshots).map(([name, bytes]) => [name, Buffer.from(String(bytes), "base64")])),
+        // A tour saved before tours had walkthroughs opens without one.
+        let walkthrough: TourWalkthrough | undefined = saved.walkthrough && {
+            markdown: String(saved.walkthrough.markdown),
+            screenshots: new Map(Object.entries(saved.walkthrough.screenshots).map(([name, bytes]) => [name, Buffer.from(String(bytes), "base64")])),
         }
-        return { tour, images, walk }
+        return { tour, images, walkthrough }
     } catch {
         // Missing or damaged copies can be generated again.
         return

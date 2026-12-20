@@ -10,7 +10,7 @@ export default defineConfig(
         "desktop/out/**",
         "desktop/dist/**",
         "tour/dist/**",
-        "skills/laneway-tour/laneway-tour.mjs",
+        "skills/screenshot-walkthrough/screenshot-walkthrough.mjs",
         ".tmp/**",
         "tmp/**",
         "prototype/**",

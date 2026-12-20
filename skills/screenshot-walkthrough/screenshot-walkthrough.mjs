@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// laneway-tour, from Laneway's tour workspace. It carries zod, under this licence:
+// screenshot-walkthrough, from Laneway's tour workspace. It carries zod, under this licence:
 /*
 MIT License
 
@@ -24,7 +24,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 
-// tour/src/walk-cli.ts
+// tour/src/walkthrough-cli.ts
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -6306,9 +6306,9 @@ var checksumTable = Array.from({ length: 256 }, (_, index) => {
   return value >>> 0;
 });
 
-// tour/src/walk.ts
-var walkKeyword = "laneway-walk";
-var walkVersion = 1;
+// tour/src/walkthrough.ts
+var walkthroughKeyword = "laneway-walkthrough";
+var walkthroughVersion = 1;
 var id = string2().regex(/^[A-Za-z0-9][\w.-]*$/, "Use letters, digits, '_', '-' and '.', starting with a letter or digit");
 var text = string2().trim().min(1);
 var hotspot = strictObject({
@@ -6328,25 +6328,25 @@ var screen = strictObject({
   entry: text.optional().meta({ description: "How a user arrives at it" }),
   hotspots: array(hotspot).optional()
 });
-var WalkSource = looseObject({
+var WalkthroughSource = looseObject({
   overview: looseObject({ walkIntro: text.optional().meta({ description: "How to walk through the app, such as who to sign in as" }) }).optional(),
   screens: array(screen).min(1)
-}).meta({ title: "Laneway walk source" });
+}).meta({ title: "Screenshot walkthrough source" });
 var tourOnly = ["short", "requests", "path"];
-function parseWalkSource(input) {
+function parseWalkthroughSource(input) {
   let screens = input && typeof input == "object" && "screens" in input ? input.screens : undefined;
   if (Array.isArray(screens)) {
     let walked = screens.map((entry) => entry && typeof entry == "object" ? Object.fromEntries(Object.entries(entry).filter(([key]) => !tourOnly.includes(key))) : entry);
     input = { ...input, screens: walked };
   }
-  let result = WalkSource.safeParse(input);
+  let result = WalkthroughSource.safeParse(input);
   return result.success ? { ok: true, value: result.data } : {
     ok: false,
     problems: result.error.issues.map((issue) => `${issuePath(issue.path)}: ${issue.message}`)
   };
 }
-function walkSchema() {
-  return toJSONSchema(WalkSource, { target: "draft-2020-12" });
+function walkthroughSchema() {
+  return toJSONSchema(WalkthroughSource, { target: "draft-2020-12" });
 }
 function issuePath(path) {
   return path.reduce((text, part) => typeof part == "number" ? `${text}[${part}]` : text ? `${text}.${String(part)}` : String(part), "") || "(top)";
@@ -6356,22 +6356,22 @@ var numberPattern = String.raw`\d+(?:\.\d+)?`;
 var caption = new RegExp(String.raw`^\*\*(${numberPattern})\s*[·:–—-]\s*(.+?)\*\*\s*$`);
 var note = new RegExp(String.raw`^\s*[-*+]\s+\*\*([A-Z])\*\*\s+(.+?)(?:\s*(?:→|->|=>)\s*\*\*(${numberPattern})\*\*)?\s*$`);
 var areas = object({
-  version: literal(walkVersion),
+  version: literal(walkthroughVersion),
   areas: record(string2().regex(/^[A-Z]$/), object({ x: number2(), y: number2(), w: number2(), h: number2() }))
 });
-function writeWalk(source, read) {
+function writeWalkthrough(source, read) {
   let problems = sourceProblems(source);
   let marked = problems.length ? [] : source.screens.map((screen) => markedScreenshot(screen, read));
   problems.push(...marked.flatMap((shot) => shot.ok ? [] : shot.problems));
   return problems.length ? { ok: false, problems } : {
     ok: true,
     value: {
-      markdown: walkMarkdown(source),
+      markdown: walkthroughMarkdown(source),
       screenshots: marked.flatMap((shot, index) => shot.ok ? [{ fileName: fileName(source.screens[index]), bytes: shot.value }] : [])
     }
   };
 }
-function walkNumbers(screens) {
+function walkthroughNumbers(screens) {
   let steps = [...new Set(screens.map((screen) => screen.col))].sort((a, b) => a - b);
   return new Map(steps.flatMap((col, step) => screens.filter((screen) => screen.col == col).sort((a, b) => a.row - b.row).map((screen, across) => [screen.id, across ? `${step + 1}.${across}` : `${step + 1}`])));
 }
@@ -6383,7 +6383,7 @@ function sourceProblems({ screens }) {
     return [
       ...ids.indexOf(screen.id) == index ? [] : ["another screen has its id"],
       ...places.indexOf(places[index]) == index ? [] : [`another screen is at col ${screen.col}, row ${screen.row}`],
-      ...hotspots.length > letters.length ? [`a walk letters at most ${letters.length} hotspots on a screen`] : [],
+      ...hotspots.length > letters.length ? [`a walkthrough letters at most ${letters.length} hotspots on a screen`] : [],
       ...hotspots.flatMap((hotspot) => hotspot.to && !ids.includes(hotspot.to) ? [`unknown target ${hotspot.to}`] : [])
     ].map((problem) => `screen ${screen.id}: ${problem}`);
   });
@@ -6400,15 +6400,15 @@ function markedScreenshot(screen, read) {
       return { ok: false, problems: past.map((hotspot) => `${where}: the hotspot "${hotspot.label}" runs past the ${size} screenshot`) };
     } else {
       drawMarks(shot, marks);
-      let held = { version: walkVersion, areas: Object.fromEntries(marks.map(({ letter, ...area }) => [letter, area])) };
-      return { ok: true, value: encodePng(shot, { [walkKeyword]: JSON.stringify(held) }) };
+      let held = { version: walkthroughVersion, areas: Object.fromEntries(marks.map(({ letter, ...area }) => [letter, area])) };
+      return { ok: true, value: encodePng(shot, { [walkthroughKeyword]: JSON.stringify(held) }) };
     }
   } catch (error) {
     return { ok: false, problems: [`${where}: its image couldn't be marked: ${error instanceof Error ? error.message : String(error)}`] };
   }
 }
-function walkMarkdown(source) {
-  let numbers = walkNumbers(source.screens);
+function walkthroughMarkdown(source) {
+  let numbers = walkthroughNumbers(source.screens);
   let ordered = [...source.screens].sort((a, b) => a.col - b.col || a.row - b.row);
   let paragraphs = ordered.flatMap((screen) => [
     `**${numbers.get(screen.id)} · ${line2(screen.title)}**`,
@@ -6432,15 +6432,15 @@ function line2(text) {
   return text.replace(/\s+/g, " ");
 }
 
-// tour/src/walk-cli.ts
+// tour/src/walkthrough-cli.ts
 var usage = `Usage:
-  laneway-tour walk <walk.json> [--out <dir>]
-  laneway-tour schema
+  screenshot-walkthrough write <walkthrough.json> [--out <dir>]
+  screenshot-walkthrough schema
 
-walk    Writes a walk through the file's screens for a pull request's description, into walk/
-        beside the file, or --out: walk.md, and each screen's PNG screenshot with a letter drawn
-        beside every hotspot, which walk.md's notes go by.
-schema  Prints the fields to write in walk.json.`;
+write   Writes a walkthrough of the file's screens for a pull request's description, into walkthrough/
+        beside the file, or --out: walkthrough.md, and each screen's PNG screenshot with a letter drawn
+        beside every hotspot, which walkthrough.md's notes go by.
+schema  Prints the fields to write in walkthrough.json.`;
 function main(args) {
   let parsed;
   try {
@@ -6458,35 +6458,35 @@ ${usage}`);
     return command || values.help ? 0 : 2;
   }
   if (command == "schema" && positionals.length == 1) {
-    console.log(JSON.stringify(walkSchema(), undefined, 2));
+    console.log(JSON.stringify(walkthroughSchema(), undefined, 2));
     return 0;
   }
-  if (command == "walk" && target && positionals.length == 2)
-    return walk(target, values.out);
+  if (command == "write" && target && positionals.length == 2)
+    return write(target, values.out);
   console.error(usage);
   return 2;
 }
 function parse4(args) {
   return parseArgs({ args, allowPositionals: true, options: { out: { type: "string" }, help: { type: "boolean", short: "h" } } });
 }
-function walk(target, out = join(dirname(resolve(target)), "walk")) {
+function write(target, out = join(dirname(resolve(target)), "walkthrough")) {
   let source;
   try {
-    source = parseWalkSource(JSON.parse(readFileSync(resolve(target), "utf8")));
+    source = parseWalkthroughSource(JSON.parse(readFileSync(resolve(target), "utf8")));
   } catch (error) {
     console.error(`${target}: ${error instanceof Error ? error.message : String(error)}`);
     return 1;
   }
   if (!source.ok)
     return failed(target, source.problems);
-  let written = writeWalk(source.value, (image) => readFileSync(resolve(dirname(resolve(target)), image)));
+  let written = writeWalkthrough(source.value, (image) => readFileSync(resolve(dirname(resolve(target)), image)));
   if (!written.ok)
     return failed(target, written.problems);
   let { markdown, screenshots } = written.value;
   mkdirSync(out, { recursive: true });
   screenshots.forEach(({ fileName, bytes }) => writeFileSync(join(out, fileName), bytes));
-  writeFileSync(join(out, "walk.md"), markdown);
-  console.log(`Wrote ${join(out, "walk.md")} and ${screenshots.length} marked ${screenshots.length == 1 ? "screenshot" : "screenshots"}`);
+  writeFileSync(join(out, "walkthrough.md"), markdown);
+  console.log(`Wrote ${join(out, "walkthrough.md")} and ${screenshots.length} marked ${screenshots.length == 1 ? "screenshot" : "screenshots"}`);
   return 0;
 }
 function failed(target, problems) {
@@ -6496,5 +6496,5 @@ function failed(target, problems) {
   return 1;
 }
 
-// tour/src/walk-main.ts
+// tour/src/walkthrough-main.ts
 process.exitCode = main(process.argv.slice(2));

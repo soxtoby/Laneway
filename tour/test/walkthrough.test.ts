@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import { decodePng } from "../src/png"
-import { readWalk, screenshotAreas, type WalkSource, writeWalk } from "../src/walk"
+import { readWalkthrough, screenshotAreas, type WalkthroughSource, writeWalkthrough } from "../src/walkthrough"
 import { paintedPng, png } from "./fixtures"
 
-describe("writeWalk", () => {
+describe("writeWalkthrough", () => {
     test("numbers screens by their place in the flow and letters their hotspots", () => {
-        let result = writeWalk(shoppingWalk(), () => paintedPng(200, 100))
+        let result = writeWalkthrough(shoppingWalkthrough(), () => paintedPng(200, 100))
 
         expect(result.ok && result.value.markdown).toBe(
             [
@@ -24,13 +24,13 @@ describe("writeWalk", () => {
     })
 
     test("keeps each hotspot's area in its screenshot under its letter", () => {
-        let result = writeWalk(shoppingWalk(), () => paintedPng(200, 100))
+        let result = writeWalkthrough(shoppingWalkthrough(), () => paintedPng(200, 100))
 
         expect(screenshotAreas(markedList(result))).toEqual({ A: { x: 120, y: 10, w: 60, h: 20 }, B: { x: 20, y: 50, w: 100, h: 30 } })
     })
 
     test("draws each letter beside its hotspot, leaving the hotspot and the space around it as captured", () => {
-        let result = writeWalk(shoppingWalk(), () => paintedPng(200, 100))
+        let result = writeWalkthrough(shoppingWalkthrough(), () => paintedPng(200, 100))
 
         let marked = decodePng(markedList(result))
         let drawn = pixelsWhere(marked, color => color.join() != paint.join())
@@ -40,32 +40,32 @@ describe("writeWalk", () => {
     })
 
     test("on a hotspot that runs past its screenshot, reports it", () => {
-        let result = writeWalk(shoppingWalk(), () => paintedPng(150, 100))
+        let result = writeWalkthrough(shoppingWalkthrough(), () => paintedPng(150, 100))
 
         expect(result).toEqual({ ok: false, problems: [`screen list: the hotspot "Add an item" runs past the 150×100 screenshot`] })
     })
 
     test("on a screenshot it can't mark, reports why", () => {
-        let result = writeWalk(shoppingWalk(), image => image == "screens/add.png" ? Uint8Array.of(0xff, 0xd8) : paintedPng(200, 100))
+        let result = writeWalkthrough(shoppingWalkthrough(), image => image == "screens/add.png" ? Uint8Array.of(0xff, 0xd8) : paintedPng(200, 100))
 
         expect(result).toEqual({ ok: false, problems: ["screen add: its image couldn't be marked: it isn't a PNG"] })
     })
 
     test("on a hotspot leading to a screen it doesn't have, reports it", () => {
-        let source = shoppingWalk()
+        let source = shoppingWalkthrough()
         source.screens[2]!.hotspots![0]!.to = "ghost"
 
-        let result = writeWalk(source, () => paintedPng(200, 100))
+        let result = writeWalkthrough(source, () => paintedPng(200, 100))
 
         expect(result).toEqual({ ok: false, problems: ["screen add: unknown target ghost"] })
     })
 })
 
-describe("readWalk", () => {
-    test("reads back the walk writeWalk wrote", () => {
-        let written = writeWalk(shoppingWalk(), () => paintedPng(200, 100))
+describe("readWalkthrough", () => {
+    test("reads back the walkthrough writeWalkthrough wrote", () => {
+        let written = writeWalkthrough(shoppingWalkthrough(), () => paintedPng(200, 100))
 
-        let result = readWalk(written.ok ? written.value.markdown : "")
+        let result = readWalkthrough(written.ok ? written.value.markdown : "")
 
         expect(result).toEqual([
             {
@@ -92,12 +92,12 @@ describe("readWalk", () => {
             "* **B** Tick an item off, or swipe it away -> **3**",
             "",
             "**Merge risk:** Low, nothing persists.",
-            "- **A** isn't a note of the walk",
+            "- **A** isn't a note of the walkthrough",
             "",
             "**2 · A screen whose screenshot was taken out**",
         ].join("\r\n")
 
-        let result = readWalk(description)
+        let result = readWalkthrough(description)
 
         expect(result).toEqual([{
             number: "1",
@@ -112,7 +112,7 @@ describe("readWalk", () => {
 })
 
 describe("screenshotAreas", () => {
-    test("on a picture no walk marked, finds none", () => {
+    test("on a picture no walkthrough marked, finds none", () => {
         expect(screenshotAreas(paintedPng(200, 100))).toBeUndefined()
         expect(screenshotAreas(Uint8Array.of(0xff, 0xd8, 0xff))).toBeUndefined()
     })
@@ -120,7 +120,7 @@ describe("screenshotAreas", () => {
 
 let paint = [246, 247, 249, 255]
 
-function shoppingWalk(): WalkSource {
+function shoppingWalkthrough(): WalkthroughSource {
     return {
         overview: { walkIntro: "Open the menu." },
         screens: [{ id: "sorted", title: "Sorted by aisle", image: "screens/list.png", col: 2, row: 3 }, {
@@ -142,8 +142,8 @@ function shoppingWalk(): WalkSource {
     }
 }
 
-function markedList(walk: ReturnType<typeof writeWalk>) {
-    return walk.ok ? walk.value.screenshots.find(shot => shot.fileName == "list.png")!.bytes : png(1, 1)
+function markedList(walkthrough: ReturnType<typeof writeWalkthrough>) {
+    return walkthrough.ok ? walkthrough.value.screenshots.find(shot => shot.fileName == "list.png")!.bytes : png(1, 1)
 }
 
 function pixelsWhere({ width, height, pixels }: ReturnType<typeof decodePng>, matches: (color: number[]) => boolean) {

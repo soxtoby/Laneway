@@ -1,4 +1,4 @@
-// The capital letters a walk's badges show, as the strokes of a pen: Laneway draws its own, since the tool carries no
+// The capital letters a walkthrough's badges show, as the strokes of a pen: Laneway draws its own, since the tool carries no
 // font and can't count on one where it runs. A letter is one unit tall, and its strokes are centered on its middle.
 
 export interface Point {
