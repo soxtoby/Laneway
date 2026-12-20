@@ -1,27 +1,25 @@
 import { type KeyboardEvent, type MouseEvent, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import type { TourFile } from "../../tour/format"
-import type { AppController } from "../app/app-controller"
 import type { ColumnInspection } from "../inspection/inspection"
 import { CopyPathButton, FileScriptButton, useFileScripts } from "../scripts/file-scripts"
 import { Hint, IconButton } from "../ui/controls"
 import { CloseIcon, FetchIcon, MaximizeIcon, RestoreIcon, TourIcon } from "../ui/icons"
 import { ProgressCircle } from "../ui/kit/ProgressCircle"
-import type { TourColumnView, TourSession } from "./tours"
+import type { TourColumnView, Tours, TourSession } from "./tours"
 import { type TourHost, TourStack, TourViewer } from "./viewer/tour-viewer"
 
 /**
  * A Tour Column: a tour in a column of its own, headed by its title and its change's files and lines changed. Its
  * files' scripts run in `root`, and its hidden lines are read from the tour's commits here.
  */
-export function TourColumn({ view, root, controller, maximized }: {
+export function TourColumn({ view, root, tours, maximized }: {
     view: TourColumnView
     /** The worktree where File Scripts run. */
     root: string
-    controller: AppController
+    tours: Tours
     maximized: boolean
 }) {
     let { session } = view
-    let { tours } = controller
     let standing = useSyncExternalStore(session.subscribe, session.standing)
     // J, K, and Escape act while focus is anywhere in the column, which takes it as it opens.
     let element = useRef<HTMLElement>(null)
@@ -70,7 +68,7 @@ export function TourColumn({ view, root, controller, maximized }: {
                         <TourStack tour={session.tour} host={host} />
                     </div>
                 </div>
-                <RegenerateTour session={session} controller={controller} />
+                <RegenerateTour session={session} tours={tours} />
                 <IconButton label={maximized ? "Restore column" : "Maximize column"} onPress={toggleMaximized}>
                     {maximized ? <RestoreIcon /> : <MaximizeIcon />}
                 </IconButton>
@@ -85,8 +83,8 @@ export function TourColumn({ view, root, controller, maximized }: {
     )
 }
 
-export function GenerateTourButton({ controller, repositoryId, afterId, inspected, group }: {
-    controller: AppController
+export function GenerateTourButton({ tours, repositoryId, afterId, inspected, group }: {
+    tours: Tours
     repositoryId: string
     afterId: string
     inspected?: ColumnInspection
@@ -99,8 +97,6 @@ export function GenerateTourButton({ controller, repositoryId, afterId, inspecte
     let generate = async () => {
         if (!inventory || generating)
             return
-        let { settingsController, tours } = controller
-        let provider = settingsController.snapshot().settings.tours?.ai?.provider
         setGenerating(true)
         try {
             await tours.open(repositoryId, {
@@ -108,7 +104,6 @@ export function GenerateTourButton({ controller, repositoryId, afterId, inspecte
                 request: {
                     source: inventory.source,
                     version: inventory.version,
-                    provider,
                     view: group == "working-staged" ? "staged" : group == "working-unstaged" ? "unstaged" : "combined",
                     includeIgnored: inspected?.showIgnored ?? false,
                 },
@@ -128,15 +123,12 @@ export function GenerateTourButton({ controller, repositoryId, afterId, inspecte
     )
 }
 
-function RegenerateTour({ session, controller }: { session: TourSession; controller: AppController }) {
+function RegenerateTour({ session, tours }: { session: TourSession; tours: Tours }) {
     let [pending, setPending] = useState(false)
     let regenerate = async () => {
-        let provider = controller.settingsController.snapshot().settings.tours?.ai?.provider
-        if (!provider)
-            return controller.settingsController.openTours()
         setPending(true)
         try {
-            await controller.tours.open(session.repositoryId, { request: { regenerate: session.tourId, provider } })
+            await tours.open(session.repositoryId, { request: { regenerate: session.tourId } })
         } finally {
             setPending(false)
         }

@@ -203,7 +203,7 @@ export const WorkspaceColumns = memo(function WorkspaceColumns({ controller, rep
 function TourGroup({ view, root, controller, maximized }: { view: TourColumnView; root: string; controller: AppController; maximized: boolean }) {
     return (
         <div className={clsx("column-group tour-group", maximized && "maximized")}>
-            <TourColumn view={view} root={root} controller={controller} maximized={maximized} />
+            <TourColumn view={view} root={root} tours={controller.tours} maximized={maximized} />
             {!maximized && (
                 <ColumnDivider
                     label="Resize tour column"
@@ -683,7 +683,7 @@ function AuxiliaryFrame({ repositoryId, view, column, inspected, graph, controll
     let owner = view.kind == "commit" ? view.host : host?.host ?? inspected?.columns[column.id]
     let tourButton = view.kind != "history"
         && <GenerateTourButton
-            controller={controller}
+            tours={controller.tours}
             repositoryId={repositoryId}
             afterId={column.id}
             inspected={owner}

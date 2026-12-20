@@ -1,4 +1,4 @@
-import type { DiffSource, FileDiffPage, FileImagePage, FileVersion, GenerateTour, RemoteImageResult } from "@laneway/shared"
+import type { AISettings, DiffSource, FileDiffPage, FileImagePage, FileVersion, GenerateTour, RemoteImageResult, TourDiff } from "@laneway/shared"
 import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
 import { parseTour, stackKey, type Tour, type TourFile } from "../../tour/format"
 import { readDiffImage, readFileVersion } from "../inspection/diff-readers"
@@ -83,6 +83,9 @@ export interface TourGeneration {
     cancelling: boolean
 }
 
+/** A tour to ask for: a diff's, or an open tour's again. The provider comes from the settings. */
+export type TourRequest = Omit<TourDiff, "provider"> | { regenerate: string }
+
 export interface Tours {
     subscribe(listener: () => void): () => void
     /** The tours being generated, in the order their agents started. */
@@ -93,9 +96,10 @@ export interface Tours {
     snapshotFor(repositoryId: string): ToursSnapshot
     /**
      * Asks for a diff's tour, saved or generated, and opens it in a Tour Column of the repository, or brings the one
-     * already showing it into view. Regenerating replaces the tour in its column.
+     * already showing it into view. Regenerating replaces the tour in its column, and opens the settings instead when
+     * they name no provider to regenerate with.
      */
-    open(repositoryId: string, generate: { request: GenerateTour; afterId?: string }): Promise<void>
+    open(repositoryId: string, generate: { request: TourRequest; afterId?: string }): Promise<void>
     /** Closes a Tour Column, ending its tour's session. */
     close(id: string): void
     resize(id: string, width: number): void
@@ -112,10 +116,12 @@ export interface Tours {
 
 let none: ToursSnapshot = { columns: [] }
 
-export function createTours({ api, columns, notify, openSettings }: {
+export function createTours({ api, columns, notify, provider, openSettings }: {
     api: TourApi
     columns: BranchWorkspace
     notify(notice: Notice): void
+    /** The provider the settings name for tours, if any. */
+    provider(): AISettings["provider"] | undefined
     openSettings(): void
 }): Tours {
     let store = createStore(0)
@@ -212,9 +218,15 @@ export function createTours({ api, columns, notify, openSettings }: {
         async open(repositoryId, generate) {
             let closing = closings.get(repositoryId) ?? 0
             let replacing = "regenerate" in generate.request ? generate.request.regenerate : undefined
+            let chosen = provider()
+            if (replacing && !chosen)
+                return openSettings()
+            let request: GenerateTour = "regenerate" in generate.request
+                ? { regenerate: generate.request.regenerate, provider: chosen! }
+                : { ...generate.request, provider: chosen }
             let opened
             try {
-                opened = await generated(repositoryId, generate.request)
+                opened = await generated(repositoryId, request)
             } catch (error) {
                 return notify({ code: "tour.open.failed", message: errorMessage(error) })
             }
