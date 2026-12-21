@@ -1,9 +1,13 @@
 import { defaultWorkspacePath } from "@laneway/settings"
-import { app, BrowserWindow, ipcMain, Menu } from "electron"
+import { app, BrowserWindow, ipcMain, Menu, net, safeStorage } from "electron"
 import { resolve } from "node:path"
 import { closeAgents } from "./ai-provider"
 import { CommitDrafts } from "./commit-drafts"
 import { inspectEngine, resolveEnginePath } from "./engine"
+import { GitHub, githubEndpoints } from "./github"
+import { GitHubAccount } from "./github-account"
+import type { GitHubFetch } from "./github-api"
+import { registerGitHubHandlers } from "./ipc/github-ipc"
 import { registerInspectionHandlers } from "./ipc/inspection-ipc"
 import { registerMarkdownHandlers } from "./ipc/markdown-ipc"
 import { registerOperationHandlers } from "./ipc/operation-ipc"
@@ -36,6 +40,25 @@ repositories.changed = repositoryId => {
 let workspace = new WorkspaceManager(repositories, process.env.LANEWAY_WORKSPACE_PATH ?? defaultWorkspacePath())
 
 let commitDrafts = new CommitDrafts(resolve(app.getPath("userData"), "commit-drafts.json"))
+
+// Requests to GitHub carry only the sign-in's token, never the window's cookies.
+let githubFetch: GitHubFetch = (url, init) => net.fetch(url, { ...init, credentials: "omit" })
+
+let github = new GitHub(
+    new GitHubAccount({
+        path: resolve(app.getPath("userData"), "github.json"),
+        endpoints: githubEndpoints(app.isPackaged, process.env),
+        fetch: githubFetch,
+        vault: {
+            // Without a keyring, Linux only obscures what it's given, which keeps nothing secret.
+            available: () => safeStorage.isEncryptionAvailable() && !(process.platform == "linux" && safeStorage.getSelectedStorageBackend() == "basic_text"),
+            encrypt: token => safeStorage.encryptString(token),
+            decrypt: kept => safeStorage.decryptString(Buffer.from(kept)),
+        },
+    }),
+    repositories,
+    githubFetch,
+)
 
 let engineStatus:
     | { state: "ready"; path: string; name: "lane"; version: string }
@@ -120,15 +143,18 @@ function registerHandlers() {
     ipcMain.handle("app:state", async () => ({
         workspace: await workspace.refreshAvailability(),
         settings: await repositories.applicationSettings(),
+        github: await github.account.state(),
         appearance: await repositories.appearance(),
         fileListView: await repositories.fileListView(),
         showCommitAges: await repositories.showCommitAges(),
         graphWidth: await repositories.graphWidth(),
+        pullRequestsWidth: await repositories.pullRequestsWidth(),
         engine: engineStatus,
         platform: process.platform,
         update: readyUpdate(),
     }))
 
     registerRepositoryHandlers(repositories, workspace)
+    registerGitHubHandlers(github, repositories)
     registerUpdates()
 }

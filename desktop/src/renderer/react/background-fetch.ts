@@ -115,7 +115,7 @@ function failed(result: FetchResult) {
 }
 
 // Controllers also run without a window, as their tests do; there, nothing has focus.
-function windowEnvironment(): BackgroundFetchEnvironment {
+export function windowEnvironment(): BackgroundFetchEnvironment {
     return {
         now: () => Date.now(),
         focused: () => typeof document != "undefined" && document.hasFocus(),

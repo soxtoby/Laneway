@@ -7,6 +7,7 @@ import { CommitTrail } from "./commit-trail"
 import { ConflictControls } from "./conflict-resolution"
 import { HistoricalEditBanner } from "./historical-edit-banner"
 import type { ColumnInspection } from "./inspection"
+import { PullRequestColumnBody } from "./pull-request-column"
 import { StashCardItems, StashColumnBody } from "./stash-column"
 import { TransferScopeContext } from "./transfer"
 import { FileList, StashedChanges, WorkingChanges } from "./working-changes"
@@ -68,6 +69,15 @@ export function ColumnBody({ controller, repositoryId, graph, column, inspected,
                         busy={busy || blocked}
                         view={view}
                     />
+                </div>
+            </ColumnScopes>
+        )
+    }
+    if (column.kind == "pull-request") {
+        return (
+            <ColumnScopes controller={controller} repositoryId={repositoryId} graph={graph} column={column}>
+                <div className="column-body">
+                    <PullRequestColumnBody controller={controller} repositoryId={repositoryId} column={column} inspected={inspected} view={view} />
                 </div>
             </ColumnScopes>
         )

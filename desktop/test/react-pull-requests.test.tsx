@@ -1,0 +1,298 @@
+import type { GitHubSignInResult, GitHubState, PullRequestDetails, PullRequestListRequest, PullRequestSummary, WorkspaceColumn } from "@laneway/shared"
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
+import type { Window as HappyWindow } from "happy-dom"
+import { button, doubleClick, installReactDom, press, startReactApp, stopReactApps, type } from "./react-dom"
+import { fakeLaneway, inspectionScenario } from "./renderer-fixtures"
+
+let browserWindow: HappyWindow
+
+beforeAll(() => {
+    browserWindow = installReactDom()
+})
+
+afterEach(stopReactApps)
+
+afterAll(() => browserWindow.close())
+
+let signedIn: GitHubState = { status: "signed-in", account: { login: "octocat", name: "The Octocat" }, kept: true }
+let signedOut: GitHubState = { status: "signed-out" }
+
+describe("React pull requests", () => {
+    test("the Pull Requests toggle shows once signed in for a repository on GitHub, and its panel lists others' open pull requests", async () => {
+        let { api, listed } = scenario()
+        let app = await startReactApp(api)
+        await settle(app)
+        expect(panel() == null).toBe(true)
+
+        await app.act(() => press(button(document.body, "Show Pull Requests")))
+        await settle(app)
+
+        expect(listed).toEqual([{ remote: "origin", author: "others", state: "open", query: "" }])
+        expect(rows().map(row => row.textContent)).toEqual([expect.stringContaining("Add gears")])
+        expect(panel()!.textContent).toContain("1 pull request")
+        expect(panel()!.textContent).toContain("octo/widgets")
+    })
+
+    test("the panel lists again by the author, status, and search chosen, and shows more when asked", async () => {
+        let { api, listed } = scenario({ next: "page-2" })
+        let app = await startReactApp(api)
+        await settle(app)
+        await app.act(() => press(button(document.body, "Show Pull Requests")))
+        await settle(app)
+        let choose = async (from: string, to: string) => {
+            await app.act(() => press(button(panel()!, from)))
+            await app.act(() => press([...document.querySelectorAll<HTMLElement>("[role=option]")].find(element => element.textContent == to)!))
+            await settle(app)
+        }
+
+        await choose("Everyone but me", "Me")
+        await choose("Open", "Merged")
+        await app.act(() => type(panel()!.querySelector<HTMLInputElement>("input[type=search]")!, "gears"))
+        await settle(app, 350)
+        await app.act(() => press(button(panel()!, "Show more of 60")))
+        await settle(app)
+
+        expect(listed.slice(1)).toEqual([
+            { remote: "origin", author: "mine", state: "open", query: "" },
+            { remote: "origin", author: "mine", state: "merged", query: "" },
+            { remote: "origin", author: "mine", state: "merged", query: "gears" },
+            { remote: "origin", author: "mine", state: "merged", query: "gears", after: "page-2" },
+        ])
+    })
+
+    test("double-clicking a pull request opens its column with its description, its comments behind a disclosure, and its files", async () => {
+        let { api, graph, saved, sources } = scenario()
+        let app = await startReactApp(api)
+        await settle(app)
+        await app.act(() => press(button(document.body, "Show Pull Requests")))
+        await settle(app)
+
+        await app.act(() => doubleClick(rows()[0]!.querySelector<HTMLElement>(".pull-request-row-title")!))
+        await settle(app)
+
+        let column = pullRequestColumn()!
+        expect(column.getAttribute("aria-label")).toBe("#7 Add gears")
+        expect(column.textContent).toContain("Adds gears to the widget.")
+        expect(column.textContent).toContain("feature/laneway")
+        expect(button(column, "2 comments").getAttribute("aria-expanded")).toBe("false")
+        expect(sources).toContainEqual({
+            kind: "refs",
+            from: { kind: "commit", objectId: graph.branches[0]!.tip },
+            to: { kind: "commit", objectId: graph.branches[1]!.tip },
+        })
+        expect(column.querySelector("[aria-label='Files changed in pull request #7']") != null).toBe(true)
+        expect(saved().repositories[0]).toMatchObject({ columns: expect.arrayContaining([expect.objectContaining({ kind: "pull-request", number: 7 })]) })
+
+        await app.act(() => press(button(column, "2 comments")))
+
+        expect(button(column, "2 comments").getAttribute("aria-expanded")).toBe("true")
+        expect(column.querySelector("[aria-label='Comment by hubot']")?.textContent).toContain("Looks good")
+        expect(column.textContent).toContain("src/file.txt:3")
+    })
+
+    test("a branch with a pull request shows its marker on the Branch Graph and a button in its column's header, which open its column", async () => {
+        let { api } = scenario()
+        let app = await startReactApp(api)
+        await settle(app)
+        let branchColumn = document.querySelector<HTMLElement>("article.column")!
+
+        await app.act(() => press(button(branchColumn, "Open pull request #7")))
+        await settle(app)
+
+        expect(pullRequestColumn() != null).toBe(true)
+
+        await app.act(() => press(button(pullRequestColumn()!, "Close column")))
+        await app.act(() => press(button(document.body, "Show Branch Graph")))
+        await app.act(() => press(button(document.querySelector("[aria-label='Branch Graph']")!, "Pull request #7")))
+        await settle(app)
+
+        expect(pullRequestColumn() != null).toBe(true)
+    })
+
+    test("a pull request column's GitHub button opens the pull request's page", async () => {
+        let { api, opened } = scenario({ columns: [{ kind: "pull-request", id: "pull-request:7", number: 7, title: "Add gears", width: 380 }] })
+        let app = await startReactApp(api)
+        await settle(app)
+
+        await app.act(() => press(button(pullRequestColumn()!, "Open on GitHub")))
+
+        expect(opened).toEqual(["https://github.com/octo/widgets/pull/7"])
+    })
+
+    test("a pull request that can't be read says why, and reads again on Retry", async () => {
+        let attempts = 0
+        let { api, details } = scenario({ columns: [{ kind: "pull-request", id: "pull-request:7", number: 7, title: "Add gears", width: 380 }] })
+        api.readPullRequest = async () =>
+            attempts++ == 0 ? { ok: false, error: { code: "failed", message: "Couldn't reach GitHub." } } : { ok: true, value: details }
+        let app = await startReactApp(api)
+        await settle(app)
+        expect(pullRequestColumn()!.querySelector("[role=alert]")?.textContent).toContain("Couldn't reach GitHub.")
+
+        await app.act(() => press(button(pullRequestColumn()!, "Retry")))
+        await settle(app)
+
+        expect(pullRequestColumn()!.querySelector("[role=alert]") == null).toBe(true)
+        expect(pullRequestColumn()!.textContent).toContain("Adds gears to the widget.")
+    })
+
+    test("a repository on GitHub offers to sign in while signed out, and Don't ask again saves that", async () => {
+        let { api, dismissed } = scenario({ github: signedOut })
+        let app = await startReactApp(api)
+        await settle(app)
+        let offer = document.querySelector("[aria-label='Sign in to GitHub']")!
+        expect(offer.textContent).toContain("This repository is on GitHub")
+        expect([...document.querySelectorAll("button")].some(element => element.getAttribute("aria-label") == "Show Pull Requests")).toBe(false)
+
+        await app.act(() => press(button(offer, "Don't ask again")))
+
+        expect(document.querySelector("[aria-label='Sign in to GitHub']") == null).toBe(true)
+        expect(dismissed()).toBe(1)
+    })
+
+    test("the offer doesn't show once it was turned down for good", async () => {
+        let { api } = scenario({ github: signedOut, offerDismissed: true })
+        let app = await startReactApp(api)
+        await settle(app)
+
+        expect(document.querySelector("[aria-label='Sign in to GitHub']") == null).toBe(true)
+    })
+
+    test("signing in from the offer shows GitHub's code in Settings, and lists pull requests once it is entered", async () => {
+        let enter!: (result: GitHubSignInResult) => void
+        let { api, opened, copied } = scenario({ github: signedOut })
+        api.beginGitHubSignIn = async () => ({ ok: true, code: "ABCD-1234", page: "https://github.com/login/device", expiresAt: Date.now() + 900_000 })
+        api.finishGitHubSignIn = () => new Promise(resolve => enter = resolve)
+        let app = await startReactApp(api)
+        await settle(app)
+
+        await app.act(() => press(button(document.querySelector("[aria-label='Sign in to GitHub']")!, "Sign in")))
+        await settle(app)
+        let dialog = button(document.body, "Copy code and open GitHub").closest("[role=dialog]")!
+        expect(dialog.textContent).toContain("ABCD-1234")
+
+        await app.act(() => press(button(dialog, "Copy code and open GitHub")))
+        await settle(app)
+        expect(copied).toEqual(["ABCD-1234"])
+        expect(opened).toEqual(["https://github.com/login/device"])
+
+        await app.act(() => enter({ ok: true, state: signedIn }))
+        await settle(app)
+
+        expect(dialog.textContent).toContain("The Octocat (octocat)")
+        expect(button(document.body, "Show Pull Requests") != null).toBe(true)
+    })
+
+    test("signing out hides the panel and leaves an open pull request column asking to sign in", async () => {
+        let { api } = scenario({ columns: [{ kind: "pull-request", id: "pull-request:7", number: 7, title: "Add gears", width: 380 }] })
+        let app = await startReactApp(api)
+        await settle(app)
+        await app.act(() => press(button(document.body, "Show Pull Requests")))
+        await settle(app)
+
+        await app.act(() => app.controller.github.signOut())
+        await settle(app)
+
+        expect(panel() == null).toBe(true)
+        expect(pullRequestColumn()!.textContent).toContain("Sign in to GitHub to read this pull request.")
+    })
+})
+
+function panel() {
+    return document.querySelector<HTMLElement>("[aria-label='Pull Requests']")
+}
+
+function rows() {
+    return [...panel()!.querySelectorAll<HTMLElement>("[aria-label='Pull requests'] [role=row]")]
+}
+
+function pullRequestColumn() {
+    return document.querySelector<HTMLElement>("article.column[data-column-id='pull-request:7']")
+}
+
+/** Lets the reads an interaction started, and those they start in turn, settle; `pause` waits out a typing pause too. */
+async function settle(app: { act(action: () => unknown): Promise<void> }, pause = 0) {
+    for (let turn = 0; turn < 4; turn++)
+        await app.act(() => new Promise(resolve => setTimeout(resolve, turn == 0 ? pause : 0)))
+}
+
+/**
+ * A repository on GitHub whose `feature/laneway` branch, open in a column, is published and has pull request #7.
+ * Signed in unless `github` says otherwise.
+ */
+function scenario(options: { github?: GitHubState; offerDismissed?: boolean; next?: string; columns?: WorkspaceColumn[] } = {}) {
+    let inspected = inspectionScenario()
+    let { graph } = inspected
+    let [main, feature] = graph.branches
+    let upstream = "refs/remotes/origin/feature/laneway"
+    Object.assign(feature!, { upstreamRef: upstream, upstreamTip: feature!.tip, remoteRefs: [upstream], refs: [...feature!.refs, upstream] })
+    let repository = inspected.saved().repositories[0]!
+    if (repository.status == "available")
+        repository.columns.push(...options.columns ?? [])
+
+    let summary: PullRequestSummary = {
+        number: 7,
+        title: "Add gears",
+        url: "https://github.com/octo/widgets/pull/7",
+        state: "open",
+        draft: false,
+        author: { login: "hubot" },
+        headRef: "feature/laneway",
+        headObjectId: feature!.tip,
+        crossRepository: false,
+        baseRef: "main",
+        baseObjectId: main!.tip,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-02T00:00:00Z",
+        comments: 2,
+    }
+    let said = (id: string, body: string) => ({ id, author: { login: "hubot" }, body, createdAt: "2026-01-02T00:00:00Z", url: `${summary.url}#${id}` })
+    let details: PullRequestDetails = {
+        ...summary,
+        body: "Adds gears to the widget.",
+        discussion: [{ kind: "comment", comment: { ...said("review", "Looks good"), review: "approved" } }, {
+            kind: "thread",
+            thread: { id: "thread", path: "src/file.txt", line: 3, resolved: false, outdated: false, comments: [said("line", "Why three?")] },
+        }],
+        discussionTruncated: false,
+    }
+
+    let listed: PullRequestListRequest[] = []
+    let sources: unknown[] = []
+    let opened: string[] = []
+    let copied: string[] = []
+    let dismissals = 0
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } })
+    let api = fakeLaneway({
+        ...inspected.api,
+        getState: async () => {
+            let state = await inspected.api.getState()
+            return {
+                ...state,
+                github: options.github ?? signedIn,
+                settings: { ...state.settings, ...options.offerDismissed ? { github: { signInPromptDismissed: true } } : {} },
+            }
+        },
+        readChanges: async (id, requestId, request) => {
+            sources.push(request.source)
+            return inspected.api.readChanges(id, requestId, request)
+        },
+        openLink: async url => void opened.push(url),
+        signOutOfGitHub: async () => signedOut,
+        dismissGitHubSignInPrompt: async () => {
+            dismissals++
+            return { ...(await inspected.api.getState()).settings, github: { signInPromptDismissed: true } }
+        },
+        providerRepository: async () => ({ provider: "github", owner: "octo", name: "widgets", url: "https://github.com/octo/widgets" }),
+        listPullRequests: async (_repositoryId, request) => {
+            listed.push(request)
+            return {
+                ok: true,
+                value: { pullRequests: [summary], total: options.next ? 60 : 1, ...options.next && !request.after ? { next: options.next } : {} },
+            }
+        },
+        readPullRequest: async () => ({ ok: true, value: details }),
+        branchPullRequests: async () => ({ ok: true, value: { "feature/laneway": summary } }),
+        pullRequestCommits: async () => ({ ok: true, value: { fromObjectId: main!.tip, toObjectId: feature!.tip } }),
+    })
+    return { api, graph, saved: inspected.saved, listed, sources, opened, copied, details, dismissed: () => dismissals }
+}

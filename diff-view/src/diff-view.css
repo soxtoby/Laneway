@@ -888,6 +888,11 @@
 .markdown-diff[data-whole] {
     .markdown-cell {
         border-left-color: transparent;
+
+        /* A document shows as its text until its parser has loaded. */
+        &[data-source] {
+            white-space: pre-wrap;
+        }
     }
 
     [data-diff] {

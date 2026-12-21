@@ -1,4 +1,4 @@
-import type { BranchGraph, BranchHistoryRequest, BranchHistoryResult, ChangedFile, FileDiffPage, Workspace } from "@laneway/shared"
+import type { BranchGraph, BranchHistoryRequest, BranchHistoryResult, ChangedFile, FileDiffPage, GitHubState, Workspace } from "@laneway/shared"
 
 /** A worktree column on a branch with one commit, whose Working Changes and commit both change the files at `paths`. */
 export function inspectionScenario(paths = ["src/file.txt", "other.txt"]) {
@@ -228,6 +228,18 @@ export function fakeLaneway(overrides: Partial<Window["laneway"]> = {}): Window[
         readCommitDraft: async () => ({ title: "", message: "", branch: "" }),
         saveCommitDraft: async () => {},
         getState: async () => appState(),
+        beginGitHubSignIn: async () => ({ ok: false, message: "GitHub unavailable" }),
+        finishGitHubSignIn: async () => ({ ok: false, message: "GitHub unavailable" }),
+        cancelGitHubSignIn: async () => undefined,
+        signOutOfGitHub: async () => ({ status: "signed-out" }),
+        readGitHubState: async () => ({ status: "signed-out" }),
+        setPullRequestsWidth: async width => width,
+        dismissGitHubSignInPrompt: async () => ({ ...appState().settings, github: { signInPromptDismissed: true } }),
+        providerRepository: async () => undefined,
+        listPullRequests: async () => ({ ok: false, error: { code: "signed-out", message: "Not signed in to GitHub" } }),
+        readPullRequest: async () => ({ ok: false, error: { code: "signed-out", message: "Not signed in to GitHub" } }),
+        branchPullRequests: async () => ({ ok: true, value: {} }),
+        pullRequestCommits: async () => ({ ok: false, error: { code: "signed-out", message: "Not signed in to GitHub" } }),
         setFileListView: async view => view,
         setShowCommitAges: async shown => shown,
         setGraphWidth: async width => width,
@@ -306,6 +318,7 @@ export function appState() {
         fileListView: { layout: "flat" as const, grouping: "none" as const },
         showCommitAges: true,
         platform: "win32",
+        github: { status: "signed-out" } as GitHubState,
     }
 }
 

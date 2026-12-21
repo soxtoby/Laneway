@@ -222,8 +222,14 @@ function blankJavaScript(text: string) {
                 braces.pop()
             if (character == ">" && text[offset - 1] == "=")
                 previous = "=>"
-            else if (!/\s/.test(character))
-                previous = /[\w$]/.test(character) ? wordEndingAt(text, offset) : character
+            else if (/[\w$]/.test(character)) {
+                let start = offset
+                while (offset + 1 < text.length && /[\w$]/.test(text[offset + 1]!))
+                    offset++
+                previous = text.slice(start, offset + 1)
+            } else if (!/\s/.test(character)) {
+                previous = character
+            }
             offset++
         }
     }
@@ -299,13 +305,6 @@ function endOfExpression(text: string, offset: number) {
     while (index < text.length && /[a-z]/i.test(text[index]!))
         index++
     return Math.min(index, text.length)
-}
-
-function wordEndingAt(text: string, offset: number) {
-    let start = offset
-    while (start > 0 && /[\w$]/.test(text[start - 1]!))
-        start--
-    return text.slice(start, offset + 1)
 }
 
 let closers: Record<string, string> = { ")": "(", "]": "[", "}": "{" }

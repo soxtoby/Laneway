@@ -28,15 +28,25 @@ describe("Workspace State", () => {
                 open: true,
                 layoutInitialized: true,
                 focusedColumnId: "branch:main",
-                columns: [{
-                    kind: "branch",
-                    id: "branch:main",
-                    ref: "refs/heads/main",
-                    lastSeenObjectId: "1".repeat(40),
-                    width: 420,
-                    collapsed: true,
-                    diffLayout: "split",
-                }, { kind: "stash", id: `stash:${"2".repeat(40)}`, objectId: "2".repeat(40), width: 380 }],
+                columns: [
+                    {
+                        kind: "branch",
+                        id: "branch:main",
+                        ref: "refs/heads/main",
+                        lastSeenObjectId: "1".repeat(40),
+                        width: 420,
+                        collapsed: true,
+                        diffLayout: "split",
+                    },
+                    { kind: "stash", id: `stash:${"2".repeat(40)}`, objectId: "2".repeat(40), width: 380 },
+                    {
+                        kind: "pull-request",
+                        id: "pull-request:7",
+                        number: 7,
+                        title: "Add gears",
+                        width: 400,
+                    },
+                ],
             }],
             activeRepositoryId: "repository-1",
         }, path)
@@ -48,7 +58,12 @@ describe("Workspace State", () => {
         expect((await readWorkspace(path)).workspace.repositories[0]).toMatchObject({
             id: "repository-1",
             layoutInitialized: true,
-            columns: [{ width: 420, diffLayout: "split" }, { kind: "stash", objectId: "2".repeat(40), width: 380 }],
+            columns: [{ width: 420, diffLayout: "split" }, { kind: "stash", objectId: "2".repeat(40), width: 380 }, {
+                kind: "pull-request",
+                number: 7,
+                title: "Add gears",
+                width: 400,
+            }],
         })
     })
 
@@ -265,6 +280,28 @@ describe("Laneway settings", () => {
         expect(await readSettings(path)).toEqual({ version: 1, graphWidth: 460 })
 
         await writeFile(path, JSON.stringify({ version: 1, graphWidth: 0 }))
+
+        await expect(readSettings(path)).rejects.toMatchObject({ code: "settings.corrupt", path })
+    })
+
+    test("round-trips the Pull Requests Panel's width and rejects anything but a positive number", async () => {
+        let path = await temporarySettingsPath()
+        await writeSettings({ version: 1, pullRequestsWidth: 420 }, path)
+
+        expect(await readSettings(path)).toEqual({ version: 1, pullRequestsWidth: 420 })
+
+        await writeFile(path, JSON.stringify({ version: 1, pullRequestsWidth: -1 }))
+
+        await expect(readSettings(path)).rejects.toMatchObject({ code: "settings.corrupt", path })
+    })
+
+    test("round-trips a turned-down offer to sign in to GitHub and rejects anything but true or false", async () => {
+        let path = await temporarySettingsPath()
+        await writeSettings({ version: 1, github: { signInPromptDismissed: true } }, path)
+
+        expect(await readSettings(path)).toEqual({ version: 1, github: { signInPromptDismissed: true } })
+
+        await writeFile(path, JSON.stringify({ version: 1, github: { signInPromptDismissed: "yes" } }))
 
         await expect(readSettings(path)).rejects.toMatchObject({ code: "settings.corrupt", path })
     })

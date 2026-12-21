@@ -1,5 +1,5 @@
 import type { BranchGraph, BranchGraphBranchNode, BranchGraphMarker, BranchGraphWorktree, CommitDetails, ComparisonRef, DiffLayout, RecoveryRequest, RepositoryGraphSettings, Workspace, WorkspaceColumn, WorktreeRecovery } from "@laneway/shared"
-import { type Comparison, type ComparisonColumnNode, comparisonNode, findComparisonId, includedWorktreePath, renameComparisonRef } from "./comparison-columns"
+import { commitComparisonNode, type Comparison, type ComparisonColumnNode, comparisonNode, findComparisonId, includedWorktreePath, renameComparisonRef } from "./comparison-columns"
 import { type Feedback, type IndexPreview, projectFeedback } from "./history-feedback"
 import type { ColumnInspection, Inspection } from "./inspection"
 import { advanceGraph, type GraphChange } from "./local-graph"
@@ -22,16 +22,37 @@ export interface StashColumnNode {
     base?: CommitDetails
 }
 
-/** What a column shows: a branch, a detached worktree, an interrupted removal, a comparison, or a stash. */
+/** The commits a pull request's diff runs between, and the branches they belong to. */
+export interface PullRequestRange {
+    fromObjectId: string
+    toObjectId: string
+    baseRef: string
+    headRef: string
+}
+
+/** A Pull Request Column's pull request, and the comparison that lists its files once its commits are fetched. */
+export interface PullRequestColumnNode {
+    number: number
+    title: string
+    comparison?: ComparisonColumnNode
+}
+
+/** A Pull Request Column's ID, from its pull request's number. */
+export function pullRequestColumnId(number: number) {
+    return `pull-request:${number}`
+}
+
+/** What a column shows: a branch, a detached worktree, an interrupted removal, a comparison, a stash, or a pull request. */
 export type ColumnNode =
     | { kind: "branch"; branch: BranchGraphBranchNode }
     | { kind: "virtual"; branch: VirtualBranch }
     | { kind: "recovery"; recovery: WorktreeRecovery }
     | { kind: "comparison"; comparison: ComparisonColumnNode }
     | ({ kind: "stash" } & StashColumnNode)
+    | ({ kind: "pull-request" } & PullRequestColumnNode)
 
 /** What a column is, which picks its icon; `description` is the icon's tooltip. */
-export type ColumnIdentity = "main" | "worktree" | "branch" | "recovery" | "comparison" | "stash"
+export type ColumnIdentity = "main" | "worktree" | "branch" | "recovery" | "comparison" | "stash" | "pull-request"
 
 export type ColumnView = ColumnNode & {
     pendingIndex?: IndexPreview
@@ -107,6 +128,13 @@ export interface BranchWorkspace extends RepositoryStore<ColumnsSnapshot> {
     fold(nodeId: string, folded: boolean): void
     /** Opens a stash's Stash Column beside `sourceId`, or after the last column, or brings the open one into view. */
     openStash(objectId: string, sourceId?: string): void
+    /** Opens a pull request's Pull Request Column beside `sourceId`, or after the last column, or brings the open one into view. */
+    openPullRequest(pullRequest: { number: number; title: string }, sourceId?: string): void
+    /**
+     * Takes what was read of an open Pull Request Column's pull request: its current title, and the commits its diff
+     * runs between once they are fetched, whose files the column then lists.
+     */
+    resolvePullRequest(repositoryId: string, number: number, resolved: { title: string; range?: PullRequestRange }): void
     /** Saves the active repository's remote and extra remote branches, then reads its Branch Graph with them. */
     applyGraphSettings(settings: RepositoryGraphSettings): Promise<void>
     /**
@@ -172,6 +200,8 @@ interface RepositoryColumns {
     focusedId?: string
     diffLayouts: Record<string, DiffLayout>
     comparisons: Record<string, Comparison>
+    /** Each Pull Request Column's pull request, by column ID. */
+    pullRequests: Record<string, { number: number; title: string; range?: PullRequestRange }>
     /** Stash Columns that closed when their stash went, and where each was, so Undo bringing the stash back reopens it. */
     goneStashes: Record<string, number>
     /** The commits stashes were made on, by object ID, read as their columns open. */
@@ -248,6 +278,9 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
                             : []
                     ),
                 ),
+                pullRequests: Object.fromEntries(
+                    columns.flatMap(column => column.kind == "pull-request" ? [[column.id, { number: column.number, title: column.title }]] : []),
+                ),
                 goneStashes: {},
                 stashBases: {},
                 remoteRefreshed: false,
@@ -278,7 +311,7 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
                     worktreeMissing: view.worktree?.missing,
                     hidden: view.collapsed || !!state.maximizedId && state.maximizedId != view.id,
                     branch: view.kind == "branch" ? view.branch : undefined,
-                    comparison: view.kind == "comparison" ? inspectedComparison(view.comparison) : undefined,
+                    comparison: view.kind == "comparison" || view.kind == "pull-request" ? view.comparison && inspectedComparison(view.comparison) : undefined,
                     stash: view.kind == "stash" ? view.stash.objectId : undefined,
                 })),
                 workspaceGraph(state.graph),
@@ -433,6 +466,9 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
             let comparison = state.comparisons[id]
             if (comparison)
                 return [{ kind: "comparison", id, ...comparison, ...common(id) }]
+            let pullRequest = state.pullRequests[id]
+            if (pullRequest)
+                return [{ kind: "pull-request", id, number: pullRequest.number, title: pullRequest.title, ...common(id) }]
             let objectId = stashObjectId(id)
             return objectId ? [{ kind: "stash", id, objectId, ...common(id) }] : []
         })
@@ -516,7 +552,13 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
         let identities = workspaceGraph(graph)
         let nodes = [...identities.branches, ...identities.virtualBranches]
         let stashes = new Set(graphStashes(graph).map(stash => stashColumnId(stash.objectId)))
-        let valid = new Set([...nodes.map(node => node.id), ...recoveries.map(recoveryColumnId), ...Object.keys(state.comparisons), ...stashes])
+        let valid = new Set([
+            ...nodes.map(node => node.id),
+            ...recoveries.map(recoveryColumnId),
+            ...Object.keys(state.comparisons),
+            ...Object.keys(state.pullRequests),
+            ...stashes,
+        ])
         // A Stash Column closes with its stash, as when it is applied or dropped, which needs no notice.
         let removed = state.openedIds.filter(id => !valid.has(id) && !id.startsWith("recovery:") && !stashObjectId(id))
         state.openedIds.forEach((id, index) => {
@@ -772,6 +814,31 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
             if (activeId)
                 void readStashBases(activeId)
         },
+        openPullRequest({ number, title }, sourceId) {
+            let id = pullRequestColumnId(number)
+            change(activeId, state => {
+                state.pullRequests[id] ??= { number, title }
+                let source = sourceId ? state.openedIds.indexOf(sourceId) : -1
+                if (!state.openedIds.includes(id))
+                    state.openedIds.splice(source < 0 ? state.openedIds.length : source + 1, 0, id)
+                revealColumn(state, id)
+            })
+        },
+        resolvePullRequest(repositoryId, number, { title, range }) {
+            let state = stateFor(repositoryId)
+            let pullRequest = state.pullRequests[pullRequestColumnId(number)]
+            if (!pullRequest)
+                return
+            let renamed = pullRequest.title != title
+            if (!renamed && (!range || JSON.stringify(pullRequest.range) == JSON.stringify(range)))
+                return
+            pullRequest.title = title
+            pullRequest.range = range ?? pullRequest.range
+            if (repositoryId == activeId)
+                publish()
+            if (renamed)
+                void persist(repositoryId)
+        },
         async applyGraphSettings(settings) {
             let repositoryId = activeId
             if (!repositoryId)
@@ -860,6 +927,7 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
                 let index = state.openedIds.indexOf(id)
                 state.openedIds = state.openedIds.filter(candidate => candidate != id)
                 delete state.comparisons[id]
+                delete state.pullRequests[id]
                 delete state.goneStashes[id]
                 if (state.maximizedId == id)
                     state.maximizedId = undefined
@@ -981,6 +1049,18 @@ function columnNode(graph: BranchGraph, state: RepositoryColumns, id: string): C
     let comparison = state.comparisons[id]
     if (comparison)
         return { kind: "comparison", comparison: comparisonNode(id, comparison, graph) }
+    let pullRequest = state.pullRequests[id]
+    if (pullRequest) {
+        let { number, title, range } = pullRequest
+        let comparison = range && commitComparisonNode(
+            id,
+            `#${number}`,
+            `Changes in pull request #${number}`,
+            { objectId: range.fromObjectId, label: range.baseRef },
+            { objectId: range.toObjectId, label: range.headRef },
+        )
+        return { kind: "pull-request", number, title, ...(comparison ? { comparison } : {}) }
+    }
     let objectId = stashObjectId(id)
     let stash = objectId ? graphStashes(graph).find(candidate => candidate.objectId == objectId) : undefined
     if (!stash)
@@ -1010,6 +1090,8 @@ function identity(node: ColumnNode, worktree?: BranchGraphWorktree): { name: str
             identity: "stash",
         }
     }
+    if (node.kind == "pull-request")
+        return { name: `#${node.number} ${node.title}`, description: "Pull request", identity: "pull-request" }
     if (worktree) {
         let name = node.kind == "virtual" ? worktree.name : node.branch.name
         return worktree.main
@@ -1028,6 +1110,8 @@ export function workingSummary(column: ColumnView, inspected?: ColumnInspection)
         return "Comparison"
     if (column.kind == "stash")
         return "Stash"
+    if (column.kind == "pull-request")
+        return "Pull request"
     if (!column.worktree)
         return "Branch"
     if (column.worktree.missing)

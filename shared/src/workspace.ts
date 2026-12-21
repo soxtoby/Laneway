@@ -72,7 +72,23 @@ export interface StashWorkspaceColumn {
     width: number
 }
 
-export type WorkspaceColumn = BranchWorkspaceColumn | VirtualBranchWorkspaceColumn | ComparisonWorkspaceColumn | StashWorkspaceColumn
+/** A Pull Request Column. Its number names it on the repository's provider; its title shows until it's read again. */
+export interface PullRequestWorkspaceColumn {
+    collapsed?: boolean
+    diffLayout?: DiffLayout
+    kind: "pull-request"
+    id: string
+    number: number
+    title: string
+    width: number
+}
+
+export type WorkspaceColumn =
+    | BranchWorkspaceColumn
+    | VirtualBranchWorkspaceColumn
+    | ComparisonWorkspaceColumn
+    | StashWorkspaceColumn
+    | PullRequestWorkspaceColumn
 
 export interface AvailableOpenRepository extends RepositoryIdentity, RepositoryScripts {
     status: "available"
@@ -152,11 +168,18 @@ export type Appearance = "light" | "dark"
 export interface SettingsState {
     ai?: AISettings
     tours?: TourSettings
+    github?: GitHubSettings
     path: string
     override?: string
     git?: GitInstallationInfo
     authorIdentities: AuthorIdentitySettings
     error?: EntryError
+}
+
+/** What the user chose about GitHub, apart from the sign-in itself, which main keeps to itself. */
+export interface GitHubSettings {
+    /** Never offer to sign in when a repository's remote is on GitHub. */
+    signInPromptDismissed?: boolean
 }
 
 export interface AuthorIdentitySettings {

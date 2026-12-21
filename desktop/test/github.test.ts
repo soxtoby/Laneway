@@ -1,0 +1,374 @@
+import { openRepository } from "@laneway/git"
+import type { ProviderRepository } from "@laneway/shared"
+import { afterAll, afterEach, beforeEach, expect, test } from "bun:test"
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { GitHub, githubEndpoints, providerRepository } from "../src/main/github"
+import { GitHubAccount, type TokenVault } from "../src/main/github-account"
+
+// A stand-in for GitHub: its device sign-in answers from `grants`, and its GraphQL API answers with `answer`.
+let grants: object[] = []
+let device: object = {}
+let asked: { authorization: string | null; query: string; variables: Record<string, unknown> }[] = []
+let answer: (query: string, variables: Record<string, unknown>) => Response | object = () => ({})
+let server = Bun.serve({
+    port: 0,
+    async fetch(request) {
+        let path = new URL(request.url).pathname
+        if (path == "/login/device/code")
+            return Response.json(device)
+        if (path == "/login/oauth/access_token")
+            return Response.json(grants.shift() ?? { error: "expired_token" })
+        if (path == "/graphql") {
+            let { query, variables } = await request.json() as { query: string; variables: Record<string, unknown> }
+            asked.push({ authorization: request.headers.get("authorization"), query, variables })
+            if (query.includes("viewer"))
+                return Response.json({ data: { viewer: { login: "octocat", name: "The Octocat", avatarUrl: null } } })
+            let result = answer(query, variables)
+            return result instanceof Response ? result : Response.json({ data: result })
+        }
+        return new Response("missing", { status: 404 })
+    },
+})
+let origin = server.url.origin
+let endpoints = { web: origin, api: origin, clientId: "client" }
+
+let directories: string[] = []
+beforeEach(() => {
+    grants = []
+    asked = []
+    device = { device_code: "device", user_code: "ABCD-1234", verification_uri: `${origin}/login/device`, expires_in: 900, interval: 5 }
+    answer = () => ({})
+})
+afterEach(async () => {
+    let temporaryRoot = await realpath(tmpdir())
+    for (let directory of directories.splice(0)) {
+        if (dirname(await realpath(directory)) != temporaryRoot)
+            throw new Error(`Unexpected test directory: ${directory}`)
+        await rm(directory, { recursive: true, force: true })
+    }
+})
+afterAll(() => server.stop(true))
+
+test("GitHubAccount signs in once its code is entered on GitHub, and keeps the sign-in encrypted for the next run", async () => {
+    let path = await accountPath()
+    let sut = account(path)
+    grants = [{ error: "authorization_pending" }, { error: "slow_down", interval: 10 }, { access_token: "secret-token" }]
+
+    let started = await sut.beginSignIn()
+    let result = await sut.finishSignIn()
+
+    expect(started).toMatchObject({ ok: true, code: "ABCD-1234", page: `${origin}/login/device` })
+    expect(result).toEqual({ ok: true, state: { status: "signed-in", account: { login: "octocat", name: "The Octocat" }, kept: true } })
+    expect(await readFile(path, "utf8")).not.toContain("secret-token")
+    let nextRun = account(path)
+    expect(await nextRun.state()).toMatchObject({ status: "signed-in", account: { login: "octocat" }, kept: true })
+    expect(await nextRun.token()).toBe("secret-token")
+})
+
+test("GitHubAccount keeps a sign-in only for the run where the system can't encrypt it", async () => {
+    let path = await accountPath()
+    let sut = account(path, { ...vault, available: () => false })
+    grants = [{ access_token: "secret-token" }]
+
+    await sut.beginSignIn()
+    let result = await sut.finishSignIn()
+
+    expect(result).toMatchObject({ ok: true, state: { status: "signed-in", kept: false } })
+    expect(await Bun.file(path).exists()).toBe(false)
+    expect(await account(path).state()).toEqual({ status: "signed-out" })
+})
+
+test("GitHubAccount reports a sign-in turned down on GitHub as cancelled, and stays signed out", async () => {
+    let sut = account(await accountPath())
+    grants = [{ error: "access_denied" }]
+
+    await sut.beginSignIn()
+    let result = await sut.finishSignIn()
+
+    expect(result).toMatchObject({ ok: false, cancelled: true })
+    expect(await sut.state()).toEqual({ status: "signed-out" })
+})
+
+test("GitHubAccount refuses a code whose page isn't GitHub's own", async () => {
+    let sut = account(await accountPath())
+    device = { ...device, verification_uri: "https://example.test/login/device" }
+
+    let result = await sut.beginSignIn()
+
+    expect(result).toMatchObject({ ok: false })
+})
+
+test("GitHubAccount can't sign in without a client ID", async () => {
+    let sut = new GitHubAccount({ path: await accountPath(), endpoints: { ...endpoints, clientId: "" }, fetch, vault, wait: async () => {} })
+
+    expect(await sut.state()).toEqual({ status: "unavailable" })
+    expect(await sut.beginSignIn()).toMatchObject({ ok: false })
+})
+
+test("GitHubAccount forgets its kept sign-in on signing out", async () => {
+    let path = await accountPath()
+    let sut = await signedIn(path)
+
+    let result = await sut.signOut()
+
+    expect(result).toEqual({ status: "signed-out" })
+    expect(await account(path).token()).toBeUndefined()
+})
+
+test("githubEndpoints names a stand-in for GitHub only outside a packaged Laneway", () => {
+    let environment = { LANEWAY_GITHUB_URL: origin, LANEWAY_GITHUB_API_URL: origin, LANEWAY_GITHUB_CLIENT_ID: "client" }
+
+    expect(githubEndpoints(false, environment)).toEqual(endpoints)
+    expect(githubEndpoints(true, environment)).toMatchObject({ web: "https://github.com", api: "https://api.github.com" })
+})
+
+test("providerRepository names a repository on GitHub from its remote, and nothing for a remote elsewhere", () => {
+    let widgets: ProviderRepository = { provider: "github", owner: "octo", name: "widgets", url: "https://github.com/octo/widgets" }
+
+    expect(providerRepository("https://github.com/octo/widgets.git")).toEqual(widgets)
+    expect(providerRepository("git@github.com:octo/widgets.git")).toEqual(widgets)
+    expect(providerRepository("https://gitlab.com/octo/widgets.git")).toBeUndefined()
+    expect(providerRepository(undefined)).toBeUndefined()
+})
+
+test("GitHub lists a repository's pull requests as the signed-in user, by the panel's filters", async () => {
+    let { sut } = await gitHub("https://github.com/octo/widgets.git")
+    answer = () => ({
+        search: {
+            issueCount: 3,
+            pageInfo: { hasNextPage: true, endCursor: "next-page" },
+            nodes: [node({ number: 7, title: "Add gears" }), node({ number: 9, repository: { nameWithOwner: "octo/other" } }), {}],
+        },
+    })
+
+    let result = await sut.listPullRequests("repo", { author: "others", state: "open", query: " gears " })
+
+    expect(result).toMatchObject({
+        ok: true,
+        value: { total: 3, next: "next-page", pullRequests: [{ number: 7, title: "Add gears", state: "open", headRef: "gears" }] },
+    })
+    expect(asked.at(-1)).toMatchObject({
+        authorization: "Bearer secret-token",
+        variables: { search: "repo:octo/widgets is:pr is:open -author:@me sort:updated-desc gears", after: null },
+    })
+})
+
+test("GitHub reads a pull request's conversation in the order it was started, leaving out reviews that say nothing", async () => {
+    let { sut } = await gitHub("https://github.com/octo/widgets.git")
+    let said = (id: string, createdAt: string, body = id) => ({
+        id,
+        body,
+        createdAt,
+        url: `https://github.com/octo/widgets/pull/7#${id}`,
+        author: { login: "hubot" },
+    })
+    let page = <T>(nodes: T[]) => ({ pageInfo: { hasNextPage: false }, nodes })
+    answer = () => ({
+        repository: {
+            pullRequest: {
+                ...node({ number: 7 }),
+                body: "Adds **gears**.",
+                comments: page([said("comment", "2026-01-03T00:00:00Z")]),
+                reviews: page([{ ...said("approval", "2026-01-04T00:00:00Z", ""), state: "APPROVED", submittedAt: "2026-01-04T00:00:00Z" }, {
+                    ...said("silent", "2026-01-02T00:00:00Z", ""),
+                    state: "COMMENTED",
+                    submittedAt: "2026-01-02T00:00:00Z",
+                }, { ...said("unsent", "2026-01-02T00:00:00Z"), state: "PENDING" }]),
+                reviewThreads: page([{
+                    id: "thread",
+                    isResolved: true,
+                    isOutdated: false,
+                    path: "src/gears.ts",
+                    line: 12,
+                    comments: page([said("first", "2026-01-02T00:00:00Z"), said("reply", "2026-01-05T00:00:00Z")]),
+                }]),
+            },
+        },
+    })
+
+    let result = await sut.readPullRequest("repo", undefined, 7)
+
+    expect(result).toMatchObject({
+        ok: true,
+        value: {
+            number: 7,
+            body: "Adds **gears**.",
+            discussionTruncated: false,
+            discussion: [{ kind: "thread", thread: { path: "src/gears.ts", line: 12, resolved: true, comments: [{ id: "first" }, { id: "reply" }] } }, {
+                kind: "comment",
+                comment: { id: "comment", author: { login: "hubot" } },
+            }, { kind: "comment", comment: { id: "approval", review: "approved" } }],
+        },
+    })
+})
+
+test("GitHub gives a branch its open pull request, and a merged one only while the branch is still at its head", async () => {
+    let { sut } = await gitHub("https://github.com/octo/widgets.git")
+    let head = "a".repeat(40)
+    answer = () => ({
+        repository: {
+            b0: { nodes: [node({ number: 3, state: "MERGED", headRefOid: head }), node({ number: 4 })] },
+            b1: { nodes: [node({ number: 5, state: "MERGED", headRefOid: head })] },
+            b2: { nodes: [node({ number: 6, state: "MERGED", headRefOid: "b".repeat(40) })] },
+            b3: { nodes: [node({ number: 8, isCrossRepository: true, headRefOid: "c".repeat(40) })] },
+        },
+    })
+
+    let result = await sut.branchPullRequests("repo", {
+        branches: [{ name: "open", tips: [head] }, { name: "merged", tips: [head] }, { name: "reused", tips: [head] }, { name: "fork", tips: [head] }],
+    })
+
+    expect(result).toMatchObject({ ok: true, value: { open: { number: 4 }, merged: { number: 5, state: "merged" } } })
+    expect(Object.keys(result.ok ? result.value : {})).toEqual(["open", "merged"])
+    expect(asked.at(-1)!.variables).toMatchObject({ owner: "octo", name: "widgets", b0: "open", b3: "fork" })
+})
+
+test("GitHub signs out once GitHub no longer accepts the sign-in", async () => {
+    let { sut } = await gitHub("https://github.com/octo/widgets.git")
+    answer = () => new Response("{}", { status: 401 })
+
+    let result = await sut.listPullRequests("repo", { author: "everyone", state: "all", query: "" })
+
+    expect(result).toMatchObject({ ok: false, error: { code: "signed-out" } })
+    expect(await sut.account.state()).toEqual({ status: "signed-out" })
+})
+
+test("GitHub asks nothing about a repository whose remote isn't on GitHub, or while signed out", async () => {
+    let { sut: elsewhere } = await gitHub("https://gitlab.com/octo/widgets.git")
+    let signedOut = new GitHub(account(await accountPath()), {
+        worktreeRepository: () => {
+            throw new Error("Unexpected read")
+        },
+    }, fetch)
+    asked = []
+
+    expect(await elsewhere.repository("repo")).toBeUndefined()
+    expect(await elsewhere.listPullRequests("repo", { author: "everyone", state: "all", query: "" })).toMatchObject({
+        ok: false,
+        error: { code: "no-repository" },
+    })
+    expect(await signedOut.readPullRequest("repo", undefined, 1)).toMatchObject({ ok: false, error: { code: "signed-out" } })
+    expect(asked).toEqual([])
+})
+
+test("GitHub fetches a pull request's commits without adding refs, and compares from where it left its base", async () => {
+    let { remote, base, fork, head } = await remoteWithPullRequest()
+    let { sut, root: clone } = await gitHub(remote)
+    let refsBefore = git(clone, "for-each-ref")
+
+    let result = await sut.pullRequestCommits("repo", { number: 1, headObjectId: head, baseObjectId: base })
+
+    expect(result).toEqual({ ok: true, value: { fromObjectId: fork, toObjectId: head } })
+    expect(git(clone, "for-each-ref")).toBe(refsBefore)
+    expect(git(clone, "cat-file", "-t", head)).toBe("commit")
+})
+
+test("GitHub fetches only from the repository's own remotes", async () => {
+    let { remote, base, head } = await remoteWithPullRequest()
+    let { sut } = await gitHub(remote)
+
+    let result = await sut.pullRequestCommits("repo", { remote: remote, number: 1, headObjectId: head, baseObjectId: base })
+
+    expect(result).toMatchObject({ ok: false, error: { code: "no-repository" } })
+})
+
+test("GitHub says why a pull request's commits couldn't be fetched", async () => {
+    let { remote, base } = await remoteWithPullRequest()
+    let { sut } = await gitHub(remote)
+
+    let result = await sut.pullRequestCommits("repo", { number: 2, headObjectId: "d".repeat(40), baseObjectId: base })
+
+    expect(result).toMatchObject({ ok: false, error: { code: "failed", message: expect.stringContaining("pull request #2") } })
+})
+
+// Stands in for the system's encryption: what it keeps isn't the token, and only it can read it back.
+let vault: TokenVault = {
+    available: () => true,
+    encrypt: token => new TextEncoder().encode([...token].reverse().join("")),
+    decrypt: kept => [...new TextDecoder().decode(kept)].reverse().join(""),
+}
+
+function account(path: string, keptBy = vault) {
+    return new GitHubAccount({ path, endpoints, fetch, vault: keptBy, wait: async () => {} })
+}
+
+async function signedIn(path: string) {
+    let sut = account(path)
+    grants = [{ access_token: "secret-token" }]
+    await sut.beginSignIn()
+    await sut.finishSignIn()
+    return sut
+}
+
+async function accountPath() {
+    return join(await temporaryDirectory(), "github.json")
+}
+
+async function temporaryDirectory() {
+    let directory = await mkdtemp(join(await realpath(tmpdir()), "laneway-github-"))
+    directories.push(directory)
+    return directory
+}
+
+function git(cwd: string, ...args: string[]) {
+    let result = Bun.spawnSync(["git", "-c", "user.name=Test", "-c", "user.email=test@example.test", ...args], { cwd })
+    if (result.exitCode != 0)
+        throw new Error(result.stderr.toString())
+    return result.stdout.toString().trim()
+}
+
+/** A signed-in GitHub over one repository at `root`, whose `origin` is `remote`. */
+async function gitHub(remote: string) {
+    let root = await temporaryDirectory()
+    git(root, "init", "-q")
+    git(root, "remote", "add", "origin", remote)
+    let repository = await openRepository(root)
+    return { sut: new GitHub(await signedIn(await accountPath()), { worktreeRepository: () => repository }, fetch), root }
+}
+
+/**
+ * A remote whose `main` moved on after a pull request forked from it. As on GitHub, the pull request's head is at
+ * `refs/pull/1/head`, which a clone's fetch leaves out.
+ */
+async function remoteWithPullRequest() {
+    let remote = await temporaryDirectory()
+    git(remote, "init", "-q", "-b", "main")
+    let commit = async (text: string) => {
+        await writeFile(join(remote, "file.txt"), text)
+        git(remote, "add", ".")
+        git(remote, "commit", "-qm", text)
+        return git(remote, "rev-parse", "HEAD")
+    }
+    let fork = await commit("fork")
+    git(remote, "checkout", "-q", "--detach")
+    let head = await commit("proposed")
+    git(remote, "update-ref", "refs/pull/1/head", head)
+    git(remote, "checkout", "-q", "main")
+    let base = await commit("moved on")
+    git(remote, "config", "uploadpack.allowAnySHA1InWant", "true")
+    return { remote, base, fork, head }
+}
+
+function node(overrides: object) {
+    return {
+        number: 1,
+        title: "A pull request",
+        url: "https://github.com/octo/widgets/pull/1",
+        state: "OPEN",
+        isDraft: false,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-02T00:00:00Z",
+        headRefName: "gears",
+        headRefOid: "1".repeat(40),
+        baseRefName: "main",
+        baseRefOid: "2".repeat(40),
+        isCrossRepository: false,
+        reviewDecision: null,
+        author: { login: "hubot", avatarUrl: null },
+        repository: { nameWithOwner: "octo/widgets" },
+        totalCommentsCount: 0,
+        ...overrides,
+    }
+}

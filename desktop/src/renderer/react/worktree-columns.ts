@@ -42,8 +42,9 @@ export function reconcileWorktreeColumns(columns: WorkspaceColumn[], graph: Bran
     for (let column of columns) {
         if (!replacements.has(column.id) && retained.has(column.id))
             continue
-        // Comparison and Stash Columns name refs and stashes, not worktrees, so they pass through untouched.
-        if (column.kind == "comparison" || column.kind == "stash") {
+        // Comparison, Stash, and Pull Request Columns name refs, stashes, and pull requests, not worktrees, so they
+        // pass through untouched.
+        if (column.kind == "comparison" || column.kind == "stash" || column.kind == "pull-request") {
             result.push(column)
             continue
         }

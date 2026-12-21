@@ -4,7 +4,8 @@ import { canUseWASM, DEFAULT_THEMES, DiffHunksRenderer, type FileDiffLoadedChang
 import { contextDiff, currentLine, diffLinePosition, drawnRow, visibleDiffLines } from "./diff-context"
 import type { DiffLocation } from "./diff-navigation"
 import type { pierrePatch } from "./diff-patch"
-import { markSearch } from "./diff-search-marks"
+import { lineSide, markSearch } from "./diff-search-marks"
+import { createStickyHeaders } from "./sticky-headers"
 
 export interface DiffLinesProps {
     page: FileDiffPage
@@ -150,6 +151,17 @@ let diffCSS = `:host { --diffs-font-family: var(--font-family-mono); --diffs-fon
     .expand-context:hover { background: var(--diff-selection); }
     .expand-context:disabled { opacity: .4; cursor: default; }
     .hidden-context { padding: 0 4px; color: var(--text-color-placeholder); }
+    .block-headers { position: sticky; height: 0; display: flex; z-index: 4; user-select: none; }
+    .block-headers > div { flex: 1 1 0; min-width: 0; }
+    .block-headers button { all: unset; box-sizing: border-box; display: block; width: 100%; height: var(--diffs-line-height);
+        background: var(--gray-50); color: var(--text-color); font: var(--diffs-font-size) / var(--diffs-line-height) var(--diffs-font-family);
+        cursor: pointer; white-space: pre; tab-size: var(--diffs-tab-size, 2); overflow: hidden; text-overflow: ellipsis; }
+    .block-headers button::before { content: attr(data-block-line); display: inline-block; box-sizing: border-box;
+        width: var(--block-gutter); padding-right: 1ch; margin-right: 1ch;
+        text-align: right; color: var(--text-color-placeholder); }
+    .block-headers button:last-child { box-shadow: inset 0 -1px var(--border-color); }
+    .block-headers button:hover { background: var(--gray-100); }
+    .block-headers button:focus-visible { outline: 2px solid var(--focus-ring-color); outline-offset: -2px; }
     [data-marked] { box-shadow: inset -4px 0 0 var(--diff-mark); color: var(--diff-mark); font-weight: 700; }
     [data-link] { text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; }
     [data-link]:hover { text-decoration-style: solid; text-decoration-thickness: 1.5px; }
@@ -183,6 +195,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
     let index: LineIndex | undefined
     let contextFiles: FileDiffLoadedChangedFiles | undefined
     let contextRead: AbortController | undefined
+    let headers = createStickyHeaders(host, lineHeight, jumpToHeader)
     let rendered = ""
     // What the drawn lines show, other than where they start; empty while a spacer stands in for them.
     let drawn = ""
@@ -216,7 +229,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
     let side: "additions" | "deletions" | undefined
     let focusSide = (event: Event) => {
         let element = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-line], [data-column-number], [data-code]") : null
-        side = element ? isOldSide(element) ? "deletions" : "additions" : undefined
+        side = element ? lineSide(element) : undefined
     }
     shadow.addEventListener("pointerdown", focusSide)
     shadow.addEventListener("focusin", focusSide)
@@ -237,9 +250,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         event.preventDefault()
         event.stopPropagation()
         // A deleted line, and any line on the old side, has an old line's number, which is all a deleted file's lines have.
-        let kind = element.dataset.lineType ?? ""
-        let old = kind.includes("deletion") || (!kind.includes("addition") && element.closest("[data-deletions]") != null)
-        let moved = old && props.page.file.status != "deleted"
+        let moved = isOldSide(element) && props.page.file.status != "deleted"
         props.lineMenu(moved ? currentLine(props.page.lines, number) : number, { x: event.clientX, y: event.clientY })
     })
     // A click on a linked name follows it, unless the pointer was selecting text.
@@ -287,6 +298,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         resize.disconnect()
         cancelAnimationFrame(resizeFrame)
         contextRead?.abort()
+        headers.disconnect()
     }
 
     function render(force = false) {
@@ -321,11 +333,12 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
                 contextRead?.abort()
                 contextRead = undefined
                 contextFiles = undefined
+                headers.reset()
                 onContextError(undefined)
                 viewer.setExpandedHunksMap(new Map())
                 heights = []
             }
-            diff = contextDiff(page, contextFiles)
+            diff = contextDiff(page, diff?.isPartial ? undefined : contextFiles)
             index = indexLines(page)
             previous = page
             rendered = ""
@@ -344,9 +357,12 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         let annotations = props.annotations?.map(annotationSlot).join(",") ?? ""
         let content = `${layout}:${wrap}:${appearance}:${props.showWhitespace}:${props.separators}:${annotations}`
         let key = `${content}:${first}`
+        if (!shown)
+            headers.disconnect()
         if (!force && rendered == key) {
-            // Nothing drawn changed: at most the selection needs redrawing, which writes nothing when it is the same.
             decorate()
+            if (shown && scrollContainer)
+                headers.update(scrollContainer, diff, props.readContext && readContext)
             return
         }
         if (!shown) {
@@ -403,7 +419,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         before.style.height = `${rowsHeight(0, first)}px`
         let after = document.createElement("div")
         after.style.height = `${rowsHeight(first + renderedLines, total)}px`
-        shadow.replaceChildren(before, astNode(viewer.renderFullAST(result)), after)
+        shadow.replaceChildren(headers.element, before, astNode(viewer.renderFullAST(result)), after)
 
         for (let code of shadow.querySelectorAll<HTMLElement>("[data-code]")) {
             let type = code.hasAttribute("data-deletions") ? "deletions" : code.hasAttribute("data-additions") ? "additions" : "unified"
@@ -426,6 +442,23 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             measureRows(first)
         measureScrollbar()
         syncHorizontal()
+        if (scrollContainer)
+            headers.update(scrollContainer, diff, props.readContext && readContext)
+    }
+
+    function jumpToHeader({ line, side }: Pick<DiffLocation, "line" | "side">) {
+        if (!connection || connection.signal.aborted)
+            return
+        // A deletion can sit in an unchanged block. Unified context appears only on the new side.
+        if (props.layout == "unified" && side == "deletions" && !index?.lines.has(`deletion:${line}`)) {
+            line = currentLine(props.page.lines, line)
+            side = "additions"
+        }
+        let signal = connection.signal
+        void navigate({ path: props.page.file.path, line, side }, signal).catch(error => {
+            if (!signal.aborted)
+                onContextError(error instanceof Error ? error.message : String(error))
+        })
     }
 
     // Follows the column that scrolls the diff: scrolling it moves the drawn lines, and its observer notices the diff
@@ -499,6 +532,20 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         }
     }
 
+    // Finding headers can read the versions without expanding any gaps. Hydrate Pierre's patch only when
+    // opening a gap, so reading headers alone never changes the lines or separators on screen.
+    async function readContext(signal: AbortSignal) {
+        if (contextFiles)
+            return contextFiles
+        let page = props.page
+        let files = await props.readContext!(page, signal)
+        signal.throwIfAborted()
+        if (props.page.version != page.version || props.page.lines != page.lines)
+            throw new Error("The diff changed. Try again.")
+        contextFiles = files
+        return files
+    }
+
     async function expandContext(position: number, count: number) {
         if (!diff || contextRead || !props.readContext)
             return
@@ -508,13 +555,9 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         onContextError(undefined)
         render(true)
         try {
-            if (!contextFiles) {
-                let files = await props.readContext(page, controller.signal)
+            if (diff.isPartial) {
+                let files = await readContext(controller.signal)
                 controller.signal.throwIfAborted()
-                if (props.page.version != page.version || props.page.lines != page.lines)
-                    controller.abort()
-                controller.signal.throwIfAborted()
-                contextFiles = files
                 diff = contextDiff(page, files)
             }
             // The last gap expands forward from the final hunk; earlier gaps expand from their start.
@@ -875,12 +918,9 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
     async function navigate(location: DiffLocation, signal: AbortSignal) {
         let page = props.page
         render()
-        if (rowOf(location.line, location.side) == undefined && props.readContext && !contextFiles) {
-            let files = await props.readContext(page, signal)
+        if (rowOf(location.line, location.side) == undefined && props.readContext && diff?.isPartial) {
+            let files = await readContext(signal)
             signal.throwIfAborted()
-            if (props.page.version != page.version || props.page.lines != page.lines)
-                throw new Error("The diff changed. Try again.")
-            contextFiles = files
             diff = contextDiff(page, files)
         }
         signal.throwIfAborted()
@@ -957,8 +997,7 @@ function expandContextIcon() {
 
 /** Whether a drawn line or its number is the old file's: a deleted line, or any line in a split diff's old pane. */
 function isOldSide(element: HTMLElement) {
-    let kind = element.dataset.lineType ?? ""
-    return kind.includes("deletion") || (!kind.includes("addition") && element.closest("[data-deletions]") != null)
+    return lineSide(element) == "deletions"
 }
 
 /** A drawn row's line in the new file, or none for a row on the old side. */
