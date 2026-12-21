@@ -7,6 +7,8 @@ import { ReturnDialog } from "../changes/historical-edit-banner"
 import { ComparisonPickerDialog } from "../columns/comparison-picker-dialog"
 import { ColumnTabs, WorkspaceColumns } from "../columns/workspace-columns"
 import { CommitProvider } from "../commits/working-changes"
+import { GitHubOffer } from "../pull-requests/github-offer"
+import { defaultPullRequestsWidth, PullRequestsPanel } from "../pull-requests/pull-requests-panel"
 import { MissingRepository } from "../repositories/missing-repository"
 import { EntryDialogs } from "../repositories/repository-entry-dialogs"
 import type { IconImageApi } from "../repositories/repository-icon-images"
@@ -25,7 +27,7 @@ import { TourGenerations } from "../tours/tour-generation"
 import { CommitAgesShown } from "../ui/commit-age"
 import { ContextMenuHost } from "../ui/context-menu"
 import { GitLockfileRemoval } from "../ui/failure-text"
-import { BrandMark, GraphIcon, MoonIcon, RedoIcon, SearchIcon, SettingsIcon, SunIcon, UndoIcon, UpdateIcon } from "../ui/icons"
+import { BrandMark, GraphIcon, MoonIcon, PullRequestIcon, RedoIcon, SearchIcon, SettingsIcon, SunIcon, UndoIcon, UpdateIcon } from "../ui/icons"
 import { Button } from "../ui/kit/Button"
 import { ToggleButton } from "../ui/kit/ToggleButton"
 import { Tooltip, TooltipTrigger } from "../ui/kit/Tooltip"
@@ -66,6 +68,7 @@ function Shell({ api, controller, snapshot }: { api: IconImageApi; controller: A
     let operating = columnsBusy || worktreesBusy || branchesBusy
     let settings = useSnapshot(settingsController).settings
     let changes = useSnapshot(controller.changes)
+    let pullRequests = useSnapshot(controller.pullRequests)
     let busy = snapshot.opening || entering
     useLensShortcut(controller.lens.open)
     let active = workspace.repositories.find(repository => repository.id == workspace.activeRepositoryId)
@@ -74,6 +77,9 @@ function Shell({ api, controller, snapshot }: { api: IconImageApi; controller: A
             <Header
                 onOpenLens={controller.lens.open}
                 graph={active?.status == "available" ? { shown: graphView.shown, toggle: columns.toggleGraph } : undefined}
+                pullRequests={active?.status == "available" && pullRequests.status == "ready"
+                    ? { shown: pullRequests.panel.shown, toggle: controller.pullRequests.togglePanel }
+                    : undefined}
                 tabs={active?.status == "available" && <ColumnTabs columns={columns} tours={controller.tours} />}
                 actions={active?.status == "available"
                     ? {
@@ -112,6 +118,7 @@ function Shell({ api, controller, snapshot }: { api: IconImageApi; controller: A
                                             controller={controller}
                                             repository={repository}
                                             graphWidth={snapshot.graphWidth ?? defaultGraphWidth}
+                                            pullRequestsWidth={snapshot.pullRequestsWidth ?? defaultPullRequestsWidth}
                                             fileListView={snapshot.fileListView}
                                             showCommitAges={snapshot.showCommitAges}
                                         />
@@ -146,7 +153,7 @@ function Shell({ api, controller, snapshot }: { api: IconImageApi; controller: A
                 />
             )}
             <EntryDialogs entry={entry} busy={snapshot.opening} />
-            <SettingsDialog controller={settingsController} />
+            <SettingsDialog controller={settingsController} github={controller.github} />
             <LocalBranchDialog branches={branches} />
             <WorktreeDialog worktrees={worktrees} />
             <RebaseDialog rebase={controller.rebase} />
@@ -159,23 +166,32 @@ function Shell({ api, controller, snapshot }: { api: IconImageApi; controller: A
             <RepositoryIdentityDialog editor={identity} repositories={workspace.repositories} api={api} />
             <ScriptDialog scripts={controller.scripts} workspace={workspace} />
             <TourGenerations tours={controller.tours} />
+            <GitHubOffer
+                github={controller.github}
+                onSignIn={() => {
+                    settingsController.openAccounts()
+                    void controller.github.signIn()
+                }}
+            />
             <Notices controller={controller} notice={notice} />
         </div>
     )
 }
 
 /**
- * A repository's Branch Graph and Workspace Columns. Every open repository keeps its own, hidden while another shows,
- * so switching back shows them as they were, scrolled where they were, without drawing them again.
+ * A repository's Branch Graph, Pull Requests Panel, and Workspace Columns. Every open repository keeps its own, hidden
+ * while another shows, so switching back shows them as they were, scrolled where they were, without drawing them again.
  */
-function RepositoryWork({ controller, repository, graphWidth, fileListView, showCommitAges }: {
+function RepositoryWork({ controller, repository, graphWidth, pullRequestsWidth, fileListView, showCommitAges }: {
     controller: AppController
     repository: AvailableOpenRepository
     graphWidth: number
+    pullRequestsWidth: number
     fileListView: FileListView
     showCommitAges: boolean
 }) {
     let snapshot = useRepositorySnapshot(controller.columns, repository.id)
+    let pullRequests = useRepositorySnapshot(controller.pullRequests, repository.id)
     // A repository that hasn't shown yet has nothing to draw.
     if (!snapshot)
         return null
@@ -188,6 +204,16 @@ function RepositoryWork({ controller, repository, graphWidth, fileListView, show
                     snapshot={snapshot}
                     width={graphWidth}
                     onResize={width => void controller.setGraphWidth(width)}
+                />
+            )}
+            {/* Signing out, or choosing a remote that isn't on GitHub, leaves nothing for the panel to show. */}
+            {pullRequests?.status == "ready" && pullRequests.panel.shown && (
+                <PullRequestsPanel
+                    pullRequests={controller.pullRequests}
+                    openLink={controller.inspection.openLink}
+                    snapshot={pullRequests}
+                    width={pullRequestsWidth}
+                    onResize={width => void controller.setPullRequestsWidth(width)}
                 />
             )}
             <main className="columns">
@@ -209,6 +235,8 @@ interface HeaderProps {
     onOpenLens(): void
     /** The open repository's Branch Graph, which shows beside its columns. */
     graph?: { shown: boolean; toggle(): void }
+    /** The open repository's Pull Requests Panel, which shows after its Branch Graph; absent unless its pull requests can be read. */
+    pullRequests?: { shown: boolean; toggle(): void }
     tabs: ReactNode
     /** The open repository's operations; absent when none is open. */
     actions?: { busy: boolean; fetch: { fetching: BackgroundFetch; repositoryId: string; remotes?: boolean }; undo(): void; redo(): void }
@@ -220,7 +248,7 @@ interface HeaderProps {
     onOpenSettings(): void
 }
 
-function Header({ onOpenLens, graph, tabs, actions, update, appearance, busy, onToggleAppearance, onOpenSettings }: HeaderProps) {
+function Header({ onOpenLens, graph, pullRequests, tabs, actions, update, appearance, busy, onToggleAppearance, onOpenSettings }: HeaderProps) {
     let appearanceLabel = appearance == "dark" ? "Switch to light appearance" : "Switch to dark appearance"
     return (
         <header className="header drag-region">
@@ -240,6 +268,19 @@ function Header({ onOpenLens, graph, tabs, actions, update, appearance, busy, on
                         <GraphIcon />
                     </ToggleButton>
                     <Tooltip>{graph.shown ? "Hide Branch Graph" : "Show Branch Graph"}</Tooltip>
+                </TooltipTrigger>
+            )}
+            {pullRequests && (
+                <TooltipTrigger>
+                    <ToggleButton
+                        variant="quiet"
+                        aria-label={pullRequests.shown ? "Hide Pull Requests" : "Show Pull Requests"}
+                        isSelected={pullRequests.shown}
+                        onChange={pullRequests.toggle}
+                    >
+                        <PullRequestIcon />
+                    </ToggleButton>
+                    <Tooltip>{pullRequests.shown ? "Hide Pull Requests" : "Show Pull Requests"}</Tooltip>
                 </TooltipTrigger>
             )}
             {tabs}

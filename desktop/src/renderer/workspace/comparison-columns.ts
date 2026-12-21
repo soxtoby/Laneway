@@ -59,6 +59,22 @@ function comparisonSide(ref: ComparisonRef, graph: BranchGraph, includeWorking =
     return { ref, label: refName(ref), worktreePath: worktree?.path, includeWorking }
 }
 
+/** A comparison between two commits that names each end itself, as a Pull Request Column's does. */
+export function commitComparisonNode(
+    id: string,
+    name: string,
+    description: string,
+    from: { objectId: string; label: string },
+    to: { objectId: string; label: string },
+): ComparisonColumnNode {
+    let side = (end: { objectId: string; label: string }): ComparisonSide => ({
+        ref: { kind: "commit", objectId: end.objectId },
+        label: end.label,
+        includeWorking: false,
+    })
+    return { kind: "comparison", id, name, description, from: side(from), to: side(to) }
+}
+
 export function includedWorktreePath(side: ComparisonSide) {
     return side.includeWorking ? side.worktreePath : undefined
 }

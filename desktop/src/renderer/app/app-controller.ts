@@ -10,6 +10,8 @@ import { type CommitComposer, createCommitComposer } from "../commits/commit-com
 import { createReword, type Reword } from "../commits/reword"
 import { orderedFiles } from "../inspection/file-list-view"
 import { createInspection, type Inspection } from "../inspection/inspection"
+import { createGitHub, type GitHub } from "../pull-requests/github"
+import { createPullRequests, type PullRequests } from "../pull-requests/pull-requests"
 import { createRepositoryChanges, type RepositoryChanges } from "../repositories/repository-changes"
 import { createRepositoryEntry, type RepositoryEntry } from "../repositories/repository-entry"
 import { createRepositoryIdentityEditor, type RepositoryIdentityEditor } from "../repositories/repository-identity"
@@ -49,6 +51,8 @@ export type AppSnapshot =
         showCommitAges: boolean
         /** The Branch Graph's width, once resized; its default otherwise. */
         graphWidth?: number
+        /** The Pull Requests Panel's width, once resized; its default otherwise. */
+        pullRequestsWidth?: number
         /** Node's name for the operating system, which names its file manager. */
         platform: string
         /** The version of a newer Laneway, downloaded and waiting to install. */
@@ -82,6 +86,10 @@ export interface AppController extends Store<AppSnapshot> {
     readonly lens: CommandLens
     /** Each repository's Tour Columns. */
     readonly tours: Tours
+    /** Laneway's sign-in to GitHub. */
+    readonly github: GitHub
+    /** Each repository's pull requests, read from GitHub once signed in. */
+    readonly pullRequests: PullRequests
     /** Resolving conflicts that rewrites deferred. */
     readonly conflicts: Conflicts
     readonly pull: PullLatest
@@ -102,6 +110,8 @@ export interface AppController extends Store<AppSnapshot> {
     setShowCommitAges(shown: boolean): Promise<void>
     /** Sizes the Branch Graph in every repository at once; a failed save only loses it for the next start. */
     setGraphWidth(width: number): Promise<void>
+    /** Sizes the Pull Requests Panel in every repository at once; a failed save only loses it for the next start. */
+    setPullRequestsWidth(width: number): Promise<void>
     /** Commits and stashes a column's worktree; an operation refreshes the column, and the Branch Graph when it changed. */
     composer(repositoryId: string, columnId: string, path: string, blocked: boolean): CommitComposer
     /** Rewords a commit on a local branch; `close` runs once it is rewritten. */
@@ -430,6 +440,8 @@ export function createAppController(api: Api): AppController {
         openSettings: () => settingsController.openTours(),
     })
     let lens = createCommandLens({ api, workspace: () => ready()?.workspace })
+    let github = createGitHub({ api, settingsChanged: settings => settingsController.load(settings) })
+    let pullRequests = createPullRequests({ api, columns, github })
 
     // The active repository's open columns' local branches; a column showing a remote branch has no stack to update.
     let openBranches = () =>
@@ -546,6 +558,8 @@ export function createAppController(api: Api): AppController {
         lens,
         comparisonPicker,
         tours,
+        github,
+        pullRequests,
         conflicts,
         pull,
         fetching,
@@ -558,6 +572,7 @@ export function createAppController(api: Api): AppController {
             try {
                 let state = await api.getState()
                 settingsController.load(state.settings)
+                github.load(state.github, state.settings.github?.signInPromptDismissed == true)
                 store.publish({
                     status: "ready",
                     appearance: state.appearance,
@@ -566,6 +581,7 @@ export function createAppController(api: Api): AppController {
                     fileListView: state.fileListView,
                     showCommitAges: state.showCommitAges,
                     graphWidth: state.graphWidth,
+                    pullRequestsWidth: state.pullRequestsWidth,
                     platform: state.platform,
                     readyUpdate: state.update,
                 })
@@ -614,6 +630,15 @@ export function createAppController(api: Api): AppController {
                 await api.setGraphWidth(width)
             } catch (error) {
                 notify({ code: "settings.graph-width.failed", message: errorMessage(error) })
+            }
+        },
+
+        async setPullRequestsWidth(width) {
+            update({ pullRequestsWidth: width })
+            try {
+                await api.setPullRequestsWidth(width)
+            } catch (error) {
+                notify({ code: "settings.pull-requests-width.failed", message: errorMessage(error) })
             }
         },
 
@@ -779,6 +804,7 @@ export function createAppController(api: Api): AppController {
             changes.dispose()
             publish.dispose()
             tours.dispose()
+            pullRequests.dispose()
             for (let stop of unsubscribe)
                 stop()
             store.clear()

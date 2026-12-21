@@ -1,8 +1,10 @@
-import type { BranchGraph, BranchGraphBranchNode, BranchGraphMarker } from "@laneway/shared"
+import type { BranchGraph, BranchGraphBranchNode, BranchGraphMarker, PullRequestSummary } from "@laneway/shared"
 import { type KeyboardEvent, type SyntheticEvent, useEffect, useEffectEvent, useMemo, useRef } from "react"
 import { Button as AriaButton, GridList, GridListItem, ListLayout, useDragAndDrop, Virtualizer } from "react-aria-components"
 import type { AppController } from "../app/app-controller"
-import { useSnapshot } from "../state/use-snapshot"
+import { branchPullRequest } from "../pull-requests/pull-requests"
+import { PullRequestStateIcon, pullRequestStateName } from "../pull-requests/pull-requests-panel"
+import { useScopedSnapshotValue, useSnapshot } from "../state/use-snapshot"
 import { canRebaseOnto, rebaseable } from "../sync/branch-rebase"
 import { ColumnDivider } from "../ui/column-divider"
 import { Hint } from "../ui/controls"
@@ -128,6 +130,7 @@ function GraphRows(
     { controller, repositoryId, graph, rows, view }: GraphPanelProps & { graph: BranchGraph; rows: GraphRowLayout[]; view: GraphView },
 ) {
     let { columns, branches, rebase, worktrees } = controller
+    let pullRequests = useScopedSnapshotValue(controller.pullRequests, snapshot => snapshot.branches)
     let identities = useMemo(() => workspaceGraph(graph), [graph])
     let items = useMemo(() => rows.map(row => ({ id: row.node.id, row })), [rows])
     let selected = identities.branches.find(branch => branch.id == view.selectedId)
@@ -271,7 +274,7 @@ function GraphRows(
                         else if (branch)
                             columns.open(branch.id)
                     }}
-                    dependencies={[identities, choosing, view.selectedId]}
+                    dependencies={[identities, choosing, view.selectedId, pullRequests]}
                 >
                     {({ row }) => {
                         let branch = row.node.kind == "branch" ? identities.branches.find(candidate => candidate.id == row.node.id) : undefined
@@ -289,6 +292,11 @@ function GraphRows(
                                     onMarker={marker => {
                                         columns.select(branch.id)
                                         columns.openStash(marker.objectId, branch.id)
+                                    }}
+                                    pullRequest={branchPullRequest(pullRequests, identities, branch)}
+                                    onPullRequest={pullRequest => {
+                                        columns.select(branch.id)
+                                        controller.pullRequests.open(pullRequest, branch.id)
                                     }}
                                     menu={() => (
                                         <>
@@ -330,9 +338,7 @@ function GraphRows(
                                                 <MenuItem onAction={() => void branches.delete(repositoryId, branch)}>Delete branch</MenuItem>
                                             )}
                                             <Separator />
-                                            <MenuItem
-                                                onAction={() => void copyText(branch.name)}
-                                            >
+                                            <MenuItem onAction={() => void copyText(branch.name)}>
                                                 Copy branch name
                                             </MenuItem>
                                             {branch.tags.map(tag => (
@@ -374,12 +380,15 @@ function GraphRows(
     )
 }
 
-function BranchRow({ row, branch, rebase, onMarker, menu }: {
+function BranchRow({ row, branch, rebase, onMarker, pullRequest, onPullRequest, menu }: {
     row: GraphRowLayout
     branch: BranchGraphBranchNode
     /** Its part in a rebase whose destination is being chosen. */
     rebase?: "source" | "target"
     onMarker(marker: BranchGraphMarker): void
+    /** The branch's pull request, whose marker opens its Pull Request Column. */
+    pullRequest?: PullRequestSummary
+    onPullRequest(pullRequest: PullRequestSummary): void
     menu(): React.ReactNode
 }) {
     let { row: rowRef, openMenu, actions } = useRowMenu({ label: `Actions for ${branch.name}`, items: menu })
@@ -429,6 +438,18 @@ function BranchRow({ row, branch, rebase, onMarker, menu }: {
                                     <Tooltip>{`Stash “${stashMessage(marker)}”`}</Tooltip>
                                 </TooltipTrigger>
                             ))}
+                            {pullRequest && (
+                                <TooltipTrigger>
+                                    <AriaButton
+                                        className="graph-marker pull-request"
+                                        aria-label={`Pull request #${pullRequest.number}`}
+                                        onPress={() => onPullRequest(pullRequest)}
+                                    >
+                                        <PullRequestStateIcon pullRequest={pullRequest} decorative />
+                                    </AriaButton>
+                                    <Tooltip>{`#${pullRequest.number} ${pullRequest.title} · ${pullRequestStateName(pullRequest)}`}</Tooltip>
+                                </TooltipTrigger>
+                            )}
                             {(branch.ahead > 0 || branch.behind > 0) && (
                                 <Hint text={divergenceHint(branch)}>
                                     <span className="graph-chip divergence">↑{branch.ahead} ↓{branch.behind}</span>

@@ -1,0 +1,37 @@
+---
+status: accepted
+owner: Simon Oxtoby
+type: security risk assessment
+---
+
+# Sign in to GitHub with Laneway's OAuth App, and keep the token in the main process
+
+Laneway's desktop app optionally signs in to GitHub, to show a repository's pull requests beside its branches. It signs in through Laneway's own OAuth App with OAuth's device flow, which needs no client secret, so nothing in the app's source or its builds is confidential. Only the main process holds the token, and it uses it for nothing but asking GitHub's API what a repository's pull requests are; the renderer gets the answers.
+
+The token is a `repo`-scope OAuth token for the person at the keyboard, kept on their computer with their GitHub login and name. Pull requests' titles, descriptions, and conversations, which can hold an organization's confidential code, are read as they're shown and never stored. GitHub receives the names of the repositories and branches asked about, and nothing else about the repositories Laneway has open.
+
+## Considered Options
+
+- A GitHub App with read-only permissions: reads a repository only once its owner or an administrator installs the app there, a personal account's included, and its tokens expire every eight hours.
+- OAuth's web flow: needs a client secret, which a desktop app can't keep.
+- A personal access token pasted into Settings: asks everyone to create, scope, and renew one.
+- The token `gh` or Git Credential Manager already holds: takes a credential granted to another app, with whatever scopes it has.
+- Fetching pull requests' commits with the token: Git already has credentials for the remote, and a token on a command line shows in the process list.
+- Asking GitHub from the renderer: a script injected into the page would read the token.
+
+## Controls
+
+- Keeping the token only as the operating system encrypts it for this user, and only in memory where it can't: another user of the computer, a backup, or a synced folder reading it from Laneway's settings.
+- Opening only GitHub's own page for the sign-in code, and asking only GitHub's own API: a tampered answer sending the code, or the token, somewhere else.
+- Ignoring the settings that point sign-in at another server or OAuth App in a packaged build: an environment variable redirecting a release's sign-in.
+- Forgetting the token as soon as GitHub rejects it or the person signs out: a revoked or stale credential staying on disk.
+- Fetching a pull request's commits only from a remote the repository already has, creating no refs: a pull request's details pointing Git at another server, or its commits appearing as branches.
+- Sanitizing descriptions and comments as Markdown, with pictures downloaded by the main process and links opened in the browser: a pull request's author running script in Laneway.
+
+## Accepted risks
+
+- The token can write to every repository its person can, though Laneway only reads: OAuth Apps have no read-only scope for private repositories, and the device flow shows the scope before it's granted.
+- Any program running as the person can decrypt the kept token: the same holds for Git's own stored credentials.
+- Signing out forgets the token but leaves it valid at GitHub: revoking it needs the OAuth App's secret, and the person can revoke Laneway in their GitHub settings.
+- Anyone can sign in to GitHub as "Laneway" with the public client ID from their own app: the device flow has no way to prove which app asks, and GitHub's page tells the person to enter only a code they asked for.
+- Fetching a pull request from a fork brings its commits into the repository's object store: they're unreachable and never checked out, and Git prunes them.

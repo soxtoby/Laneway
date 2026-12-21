@@ -1,5 +1,5 @@
 import { type AISettings, AISettingsSchema, type TourSettings, TourSettingsSchema } from "@laneway/shared"
-import type { Appearance, AuthorIdentitySettings, FileListView, RepositoryGraphSettings } from "@laneway/shared"
+import type { Appearance, AuthorIdentitySettings, FileListView, GitHubSettings, RepositoryGraphSettings } from "@laneway/shared"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { dirname, resolve } from "node:path"
@@ -10,6 +10,7 @@ export interface LanewaySettings {
     version: 1
     ai?: AISettings
     tours?: TourSettings
+    github?: GitHubSettings
     gitPath?: string
     virtualBranchPrefix?: string
     appearance?: Appearance
@@ -17,6 +18,8 @@ export interface LanewaySettings {
     showCommitAges?: boolean
     /** The Branch Graph's width in pixels, once resized. */
     graphWidth?: number
+    /** The Pull Requests Panel's width, once resized. */
+    pullRequestsWidth?: number
     authorIdentities?: AuthorIdentitySettings
     repositories?: Record<string, RepositoryGraphSettings>
 }
@@ -69,10 +72,17 @@ export async function readSettings(path = defaultSettingsPath()): Promise<Lanewa
             throw new Error("showCommitAges must be true or false.")
         if (record.graphWidth != undefined && !(typeof record.graphWidth == "number" && Number.isFinite(record.graphWidth) && record.graphWidth > 0))
             throw new Error("graphWidth must be a positive number.")
+        if (
+            record.pullRequestsWidth != undefined
+            && !(typeof record.pullRequestsWidth == "number" && Number.isFinite(record.pullRequestsWidth) && record.pullRequestsWidth > 0)
+        ) {
+            throw new Error("pullRequestsWidth must be a positive number.")
+        }
 
         let authorIdentities = parseAuthorIdentities(record.authorIdentities)
         let ai = AISettingsSchema.optional().parse(record.ai)
         let tours = TourSettingsSchema.optional().parse(record.tours)
+        let github = parseGitHub(record.github)
         let appearance = parseAppearance(record.appearance)
         let fileListView = parseFileListView(record.fileListView)
         let repositories = parseRepositories(record.repositories)
@@ -85,9 +95,11 @@ export async function readSettings(path = defaultSettingsPath()): Promise<Lanewa
             ...(fileListView ? { fileListView } : {}),
             ...(record.showCommitAges != undefined ? { showCommitAges: record.showCommitAges as boolean } : {}),
             ...(record.graphWidth != undefined ? { graphWidth: record.graphWidth as number } : {}),
+            ...(record.pullRequestsWidth != undefined ? { pullRequestsWidth: record.pullRequestsWidth as number } : {}),
             ...(authorIdentities ? { authorIdentities } : {}),
             ...(ai ? { ai } : {}),
             ...(tours ? { tours } : {}),
+            ...(github ? { github } : {}),
             ...(repositories ? { repositories } : {}),
         }
     } catch {
@@ -97,6 +109,19 @@ export async function readSettings(path = defaultSettingsPath()): Promise<Lanewa
             path,
         )
     }
+}
+
+function parseGitHub(value: unknown): GitHubSettings | undefined {
+    if (value == undefined)
+        return undefined
+    if (!value || typeof value != "object" || Array.isArray(value))
+        throw new Error("github must be an object.")
+
+    let { signInPromptDismissed } = value as Record<string, unknown>
+    if (signInPromptDismissed != undefined && typeof signInPromptDismissed != "boolean")
+        throw new Error("github.signInPromptDismissed must be true or false.")
+
+    return signInPromptDismissed ? { signInPromptDismissed: true } : undefined
 }
 
 function parseAppearance(value: unknown): Appearance | undefined {

@@ -10,6 +10,7 @@ import type { FetchRequest, PullProgress, PullRequest } from "@laneway/shared"
 import type { PublishProgress, PublishRequest } from "@laneway/shared"
 import type { RecoveryRequest } from "@laneway/shared"
 import type { HistoricalEditRequest } from "@laneway/shared"
+import type { BranchPullRequestsRequest, PullRequestCommitsRequest, PullRequestListRequest } from "@laneway/shared"
 import { contextBridge, ipcRenderer } from "electron"
 
 contextBridge.exposeInMainWorld("laneway", {
@@ -116,6 +117,19 @@ contextBridge.exposeInMainWorld("laneway", {
         ipcRenderer.on("repository:changed", handler)
         return () => ipcRenderer.off("repository:changed", handler)
     },
+    beginGitHubSignIn: () => ipcRenderer.invoke("github:sign-in"),
+    finishGitHubSignIn: () => ipcRenderer.invoke("github:sign-in-finish"),
+    cancelGitHubSignIn: () => ipcRenderer.invoke("github:sign-in-cancel"),
+    signOutOfGitHub: () => ipcRenderer.invoke("github:sign-out"),
+    readGitHubState: () => ipcRenderer.invoke("github:state"),
+    dismissGitHubSignInPrompt: () => ipcRenderer.invoke("github:dismiss-prompt"),
+    setPullRequestsWidth: (width: number) => ipcRenderer.invoke("github:panel-width", width),
+    providerRepository: (repositoryId: string, remote?: string) => ipcRenderer.invoke("github:repository", repositoryId, remote),
+    listPullRequests: (repositoryId: string, request: PullRequestListRequest) => ipcRenderer.invoke("github:pull-requests", repositoryId, request),
+    readPullRequest: (repositoryId: string, remote: string | undefined, number: number) =>
+        ipcRenderer.invoke("github:pull-request", repositoryId, remote, number),
+    branchPullRequests: (repositoryId: string, request: BranchPullRequestsRequest) => ipcRenderer.invoke("github:branch-pull-requests", repositoryId, request),
+    pullRequestCommits: (repositoryId: string, request: PullRequestCommitsRequest) => ipcRenderer.invoke("github:pull-request-commits", repositoryId, request),
     installUpdate: () => ipcRenderer.invoke("update:install"),
     onUpdateReady: (listener: (update: { version: string }) => void) => {
         let handler = (_event: Electron.IpcRendererEvent, update: { version: string }) => listener(update)

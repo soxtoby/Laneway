@@ -4,6 +4,8 @@
 
 ### Added
 
+- Sign in to GitHub in **Settings → Accounts** to see a repository's pull requests. **Show Pull Requests**, beside the Branch Graph's toggle, lists them with a search and filters for author and status, starting with open pull requests from everyone but you. Double-click one to open a column with its description, its comments, and the files it changes, which open as diffs like any column's; its header opens the pull request on GitHub. A branch with a pull request shows it in the Branch Graph and in its column's header, and either opens the pull request's column. Laneway offers the sign-in once each time it runs when a repository is on GitHub, until you choose **Don't ask again**.
+
 - Markdown `diff` and `patch` fences show added and removed lines, with syntax highlighting from patch filenames or a hint such as `diff ts`.
 
 - Render Mermaid flowcharts, state, sequence, class and ER diagrams in Markdown diffs. Hover or focus a node to trace its connections.

@@ -8,6 +8,7 @@ import { StashedChanges, WorkingChanges } from "../commits/working-changes"
 import { DiffScopeContext } from "../diffs/diff-panel"
 import { FileList } from "../inspection/file-list"
 import type { ColumnInspection } from "../inspection/inspection"
+import { PullRequestColumnBody } from "../pull-requests/pull-request-column"
 import { StashCardItems, StashColumnBody } from "../stashes/stash-column"
 import { ConflictControls } from "../sync/conflict-resolution"
 import type { ColumnView } from "../workspace/branch-workspace"
@@ -69,6 +70,23 @@ export function ColumnBody({ controller, repositoryId, graph, column, inspected,
                         inspected={inspected}
                         busy={busy || blocked}
                         view={view}
+                    />
+                </div>
+            </ColumnScopes>
+        )
+    }
+    if (column.kind == "pull-request") {
+        return (
+            <ColumnScopes controller={controller} repositoryId={repositoryId} graph={graph} column={column}>
+                <div className="column-body">
+                    <PullRequestColumnBody
+                        pullRequests={controller.pullRequests}
+                        inspection={controller.inspection}
+                        repositoryId={repositoryId}
+                        column={column}
+                        inspected={inspected}
+                        view={view}
+                        onSignIn={controller.settingsController.openAccounts}
                     />
                 </div>
             </ColumnScopes>

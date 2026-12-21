@@ -23,7 +23,7 @@ export interface SettingsSnapshot {
     action: SettingsAction
     primaryEmail: string
     secondaryEmails: string
-    initialTab: "git" | "tours"
+    initialTab: "git" | "tours" | "accounts"
     ai: ProviderDraft
     tours: ProviderDraft
 }
@@ -33,6 +33,8 @@ export interface SettingsController extends Store<SettingsSnapshot> {
     load(settings: SettingsState): void
     open(): void
     openTours(): void
+    /** Opens the settings at the accounts Laneway can sign in to. */
+    openAccounts(): void
     close(): void
     chooseExecutable(): Promise<void>
     useGitFromPath(): Promise<void>
@@ -65,7 +67,7 @@ export function createSettings({ api, notify }: { api: Api; notify(notice: Notic
         update({ [purpose]: { ...state()[purpose], ...changes } })
     }
 
-    function open(initialTab: "git" | "tours") {
+    function open(initialTab: SettingsSnapshot["initialTab"]) {
         let { authorIdentities, ai, tours } = state().settings
         update({
             isOpen: true,
@@ -123,6 +125,7 @@ export function createSettings({ api, notify }: { api: Api; notify(notice: Notic
 
         open: () => open("git"),
         openTours: () => open("tours"),
+        openAccounts: () => open("accounts"),
 
         close() {
             if (state().action == "idle") {

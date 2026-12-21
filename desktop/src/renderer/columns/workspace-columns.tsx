@@ -9,15 +9,17 @@ import { DiffColumn, minimumDiffColumnWidth } from "../inspection/diff-column"
 import { CommitDiffColumn, FileHistoryColumn, HostedDiffScope } from "../inspection/file-history"
 import { FileListViewMenu } from "../inspection/file-list"
 import { type AuxiliaryView, type ColumnInspection, type CommitDiffView, type FileHistoryView, hostedView, type Inspection, type InspectionSnapshot } from "../inspection/inspection"
+import { branchPullRequest } from "../pull-requests/pull-requests"
+import { PullRequestStateIcon } from "../pull-requests/pull-requests-panel"
 import { ScriptButton } from "../scripts/script-button"
-import { useRepositorySnapshot, useSnapshot } from "../state/use-snapshot"
+import { useRepositorySnapshot, useScopedSnapshotValue, useSnapshot } from "../state/use-snapshot"
 import { type Publish, publishBranches } from "../sync/publish"
 import { GenerateTourButton, TourColumn } from "../tours/tour-column"
 import { minimumTourColumnWidth, rowOrder, type TourColumnView, tourColumnWidth, type Tours, type ToursSnapshot } from "../tours/tours"
 import { ColumnDivider } from "../ui/column-divider"
 import { Hint, IconButton } from "../ui/controls"
 import { FailureText } from "../ui/failure-text"
-import { ArchiveIcon, BranchIcon, ChevronDownIcon, CloseIcon, CollapseColumnIcon, CompareIcon, ExpandColumnIcon, FolderIcon, MaximizeIcon, OpenColumnIcon, RestoreIcon, SearchIcon, SwapIcon, TourIcon, WarningIcon } from "../ui/icons"
+import { ArchiveIcon, BranchIcon, ChevronDownIcon, CloseIcon, CollapseColumnIcon, CompareIcon, ExpandColumnIcon, FolderIcon, GitHubIcon, MaximizeIcon, OpenColumnIcon, PullRequestIcon, RestoreIcon, SearchIcon, SwapIcon, TourIcon, WarningIcon } from "../ui/icons"
 import { Button } from "../ui/kit/Button"
 import { Menu, MenuItem, MenuTrigger, Text } from "../ui/kit/Menu"
 import { Tab, TabList, Tabs } from "../ui/kit/Tabs"
@@ -262,8 +264,11 @@ function ColumnFrame({ column, snapshot, inspected, graph, controller, fileListV
     let filterButton = useRef<HTMLButtonElement>(null)
     let filterInput = useRef<HTMLInputElement>(null)
     let filterable = column.kind != "recovery"
-    // A comparison's or a stash's one list, which only reads, opens in the diff column from the header.
-    let readOnlyList = column.kind == "comparison" ? "comparison" : column.kind == "stash" ? "stash" : undefined
+    // A comparison's, a pull request's, or a stash's one list, which only reads, opens in the diff column from the header.
+    let readOnlyList = column.kind == "comparison" || column.kind == "pull-request" ? "comparison" : column.kind == "stash" ? "stash" : undefined
+    let branchPullRequests = useScopedSnapshotValue(controller.pullRequests, pullRequests => pullRequests.branches)
+    let provider = useScopedSnapshotValue(controller.pullRequests, pullRequests => pullRequests.provider)
+    let pullRequest = column.kind == "branch" ? branchPullRequest(branchPullRequests, graph, column.branch) : undefined
     // A filter that is already open takes focus again; a new one focuses its field as it shows.
     let openFilter = () => {
         controller.inspection.openFilter(column.id)
@@ -409,6 +414,26 @@ function ColumnFrame({ column, snapshot, inspected, graph, controller, fileListV
                                             onShowCommitAges={shown => void controller.setShowCommitAges(shown)}
                                         />
                                     )}
+                                    {pullRequest && (
+                                        <IconButton
+                                            label={`Open pull request #${pullRequest.number}`}
+                                            onPress={() => controller.pullRequests.open(pullRequest, column.id)}
+                                        >
+                                            <PullRequestStateIcon pullRequest={pullRequest} decorative />
+                                        </IconButton>
+                                    )}
+                                    {column.kind == "pull-request" && (
+                                        <IconButton
+                                            label="Open on GitHub"
+                                            isDisabled={!provider}
+                                            onPress={() => {
+                                                if (provider)
+                                                    controller.inspection.openLink(`${provider.url}/pull/${column.number}`)
+                                            }}
+                                        >
+                                            <GitHubIcon />
+                                        </IconButton>
+                                    )}
                                     {column.kind == "comparison" && (
                                         <>
                                             <IconButton label="Swap sides" onPress={() => columns.swapComparison(column.id)}>
@@ -496,7 +521,7 @@ function ColumnFrame({ column, snapshot, inspected, graph, controller, fileListV
     )
 }
 
-/** The column's kind as an icon: a worktree's folder, a branch, a recovery, a comparison, or a stash. */
+/** The column's kind as an icon: a worktree's folder, a branch, a recovery, a comparison, a stash, or a pull request. */
 export function ColumnKind({ column, plain }: { column: ColumnView; plain?: boolean }) {
     let Icon = column.identity == "branch"
         ? BranchIcon
@@ -506,6 +531,8 @@ export function ColumnKind({ column, plain }: { column: ColumnView; plain?: bool
         ? CompareIcon
         : column.identity == "stash"
         ? ArchiveIcon
+        : column.identity == "pull-request"
+        ? PullRequestIcon
         : FolderIcon
     let icon = (
         <span className="column-kind" data-identity={column.identity}>
@@ -953,6 +980,8 @@ function workingSummary(column: ColumnView, inspected?: ColumnInspection) {
         return "Comparison"
     if (column.kind == "stash")
         return "Stash"
+    if (column.kind == "pull-request")
+        return "Pull request"
     if (!column.worktree)
         return "Branch"
     if (column.worktree.missing)

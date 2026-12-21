@@ -4781,3 +4781,438 @@ body:has(.tour-generations) .react-aria-ToastRegion {
     flex-wrap: wrap;
     gap: var(--spacing-1);
 }
+
+/* Pull requests, read from the repository's provider: the panel beside the Branch Graph, each pull request's column,
+   and the markers and buttons that open one. */
+
+.pull-request-state {
+    flex: 0 0 auto;
+    width: var(--spacing-4);
+    height: var(--spacing-4);
+    color: var(--pull-request-open);
+
+    &[data-state="draft"] {
+        color: var(--pull-request-draft);
+    }
+
+    &[data-state="merged"] {
+        color: var(--pull-request-merged);
+    }
+
+    &[data-state="closed"] {
+        color: var(--pull-request-closed);
+    }
+}
+
+.pull-requests-panel {
+    flex: 0 0 auto;
+    max-width: 50%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    margin: var(--spacing-2) 0 var(--spacing-2) var(--spacing-2);
+    overflow: hidden;
+    border: 0.5px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    background: var(--gray-50);
+
+    /* After the Branch Graph, its divider is the gap between them. */
+    .graph-divider + & {
+        margin-inline-start: 0;
+    }
+}
+
+.pull-requests-filters {
+    flex: 0 0 auto;
+    display: grid;
+    /* The author filter's names are the longer ones. */
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: var(--spacing-2);
+    padding: var(--spacing-2);
+    border-bottom: 1px solid var(--border-color);
+
+    .react-aria-SearchField {
+        grid-column: 1 / -1;
+    }
+
+    .react-aria-Select {
+        width: 100%;
+        min-width: 0;
+    }
+}
+
+.pull-requests-list {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-1);
+    padding: var(--spacing-1);
+    overflow: auto;
+}
+
+.pull-request-rows {
+    display: flex;
+    flex-direction: column;
+    outline: none;
+}
+
+/* Two lines: the title, then its number, author, and branch. */
+.dense-row.pull-request-row {
+    height: 44px;
+}
+
+.pull-request-row-content {
+    grid-template-columns: var(--spacing-4) minmax(0, 1fr) auto auto;
+    padding-inline: var(--spacing-2) var(--spacing-1);
+}
+
+.pull-request-row-copy {
+    min-width: 0;
+    display: grid;
+    gap: 1px;
+}
+
+.pull-request-row-title {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pull-request-row-details {
+    min-width: 0;
+    display: flex;
+    gap: var(--spacing-2);
+    color: var(--text-color-placeholder);
+    font-size: var(--font-size-sm);
+    white-space: nowrap;
+
+    > * {
+        flex: 0 0 auto;
+    }
+}
+
+.pull-request-row-details > .pull-request-row-branch {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--font-family-mono);
+    text-overflow: ellipsis;
+}
+
+.react-aria-Button.pull-requests-more {
+    flex: 0 0 auto;
+    align-self: center;
+}
+
+.column-kind[data-identity="pull-request"] {
+    color: var(--pull-request-open);
+}
+
+.graph-marker.pull-request {
+    border-color: var(--border-color);
+    background: var(--tray-background);
+
+    &[data-hovered] {
+        background: var(--highlight-hover);
+    }
+
+    > .pull-request-state {
+        width: 12px;
+        height: 12px;
+    }
+}
+
+.pull-request-column {
+    display: grid;
+    /* Its cards and list take the column's width, so long names wrap or ellipsize instead of widening the column. */
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--spacing-2);
+
+    p {
+        margin: 0;
+    }
+}
+
+.pull-request-summary,
+.pull-request-description,
+.pull-request-notice {
+    display: grid;
+    gap: var(--spacing-2);
+    padding: var(--spacing-2) var(--spacing-3);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--gray-50);
+}
+
+.pull-request-notice {
+    justify-items: start;
+    overflow-wrap: anywhere;
+
+    &[role="alert"] {
+        border-color: var(--warning-border);
+        background: var(--warning-background);
+    }
+
+    .react-aria-Button {
+        height: var(--spacing-7);
+    }
+}
+
+.pull-request-summary-title {
+    display: flex;
+    align-items: start;
+    gap: var(--spacing-2);
+    min-width: 0;
+
+    > .pull-request-state {
+        margin-top: 2px;
+    }
+
+    strong {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+}
+
+.pull-request-summary-origin {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-1) var(--spacing-2);
+    color: var(--text-color-placeholder);
+    font-size: var(--font-size-sm);
+    overflow-wrap: anywhere;
+}
+
+.pull-request-summary-branches {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-1);
+    font-family: var(--font-family-mono);
+    font-size: var(--font-size-sm);
+    overflow-wrap: anywhere;
+
+    > svg {
+        flex: 0 0 auto;
+        width: var(--spacing-3);
+        height: var(--spacing-3);
+        color: var(--identity-branch);
+    }
+}
+
+.pull-request-summary-into {
+    color: var(--text-color-placeholder);
+    font-family: var(--font-family);
+}
+
+.pull-request-chip {
+    flex: 0 0 auto;
+    padding: 0 var(--spacing-1);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    color: var(--text-color);
+    font-size: var(--font-size-sm);
+    font-weight: 600;
+    white-space: nowrap;
+
+    &[data-state="open"],
+    &[data-review="approved"] {
+        color: var(--pull-request-open);
+    }
+
+    &[data-state="merged"] {
+        color: var(--pull-request-merged);
+    }
+
+    &[data-state="closed"],
+    &[data-review="changes-requested"] {
+        color: var(--pull-request-closed);
+    }
+
+    &[data-state="draft"] {
+        color: var(--pull-request-draft);
+    }
+}
+
+/* Rendered Markdown keeps its own edge for a diff's marks, which a description or comment has none of. */
+.pull-request-column .markdown-diff {
+    padding: 0;
+
+    > .markdown-cell {
+        padding: 0;
+        border: 0;
+    }
+}
+
+.pull-request-empty,
+.pull-request-progress {
+    padding-inline: var(--spacing-3);
+    color: var(--text-color-placeholder);
+    font-size: var(--font-size-sm);
+}
+
+.pull-request-description > .pull-request-empty {
+    padding: 0;
+}
+
+.react-aria-Disclosure.pull-request-comments {
+    width: auto;
+    min-width: 0;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--gray-50);
+
+    .disclosure-button {
+        font: inherit;
+        font-weight: 600;
+    }
+}
+
+.pull-request-discussion {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--spacing-2);
+    margin: 0;
+    padding: 0 var(--spacing-2) var(--spacing-2);
+    list-style: none;
+}
+
+.pull-request-comment,
+.pull-request-thread {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--spacing-2);
+    padding: var(--spacing-2) var(--spacing-3);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--tray-background);
+}
+
+.pull-request-thread > .pull-request-comment-body + .pull-request-comment-body {
+    padding-top: var(--spacing-2);
+    border-top: 1px solid var(--border-color);
+}
+
+.pull-request-thread-place {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-1) var(--spacing-2);
+}
+
+.pull-request-thread-path {
+    min-width: 0;
+    color: var(--text-color-placeholder);
+    font-family: var(--font-family-mono);
+    font-size: var(--font-size-sm);
+    overflow-wrap: anywhere;
+}
+
+.pull-request-comment-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--spacing-1);
+}
+
+.pull-request-comment-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacing-1) var(--spacing-2);
+}
+
+/* The offer to sign in to GitHub, at the window's corner, above any tours being generated and below the toasts. */
+.github-offer {
+    position: fixed;
+    z-index: 20;
+    right: var(--spacing-4);
+    bottom: var(--spacing-4);
+    width: min(320px, calc(100vw - 2 * var(--spacing-4)));
+    box-sizing: border-box;
+    display: grid;
+    gap: var(--spacing-2);
+    padding: var(--spacing-2) var(--spacing-2) var(--spacing-2) var(--spacing-3);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    background: var(--overlay-background);
+    box-shadow: var(--popover-shadow);
+    anchor-name: --github-offer;
+}
+
+body:has(.tour-generations) .github-offer {
+    bottom: calc(anchor(--tour-generations top) + var(--spacing-2));
+}
+
+body:has(.github-offer) .react-aria-ToastRegion {
+    bottom: calc(anchor(--github-offer top) + var(--spacing-2));
+}
+
+.github-offer-header {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+
+    > svg {
+        flex: 0 0 auto;
+        width: var(--spacing-4);
+        height: var(--spacing-4);
+    }
+}
+
+.github-offer-title {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.github-offer-text {
+    margin: 0;
+    color: var(--text-color-placeholder);
+}
+
+.github-offer-actions {
+    display: flex;
+    justify-content: end;
+    gap: var(--spacing-2);
+
+    .react-aria-Button {
+        height: var(--spacing-7);
+    }
+}
+
+/* Settings: the accounts Laneway can sign in to. */
+.account-settings {
+    display: grid;
+    gap: var(--spacing-3);
+
+    p {
+        margin: 0;
+    }
+}
+
+.account-heading {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+
+    > svg {
+        width: var(--spacing-4);
+        height: var(--spacing-4);
+    }
+}
+
+.account-code {
+    font-family: var(--font-family-mono);
+    font-size: var(--font-size-lg);
+    letter-spacing: 0.08em;
+    user-select: text;
+}
+
+.account-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--spacing-2);
+}

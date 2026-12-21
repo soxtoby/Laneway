@@ -79,6 +79,12 @@
     --identity-branch: oklch(from var(--blue) var(--lightness-1000) c h);
     --identity-recovery: oklch(from var(--orange) var(--lightness-1000) c h);
 
+    /* Pull request states, in GitHub's hues: open green, merged purple, closed red, and drafts grey. */
+    --pull-request-open: oklch(from var(--green) var(--lightness-1000) c h);
+    --pull-request-merged: oklch(from var(--purple) var(--lightness-1000) c h);
+    --pull-request-closed: oklch(from var(--red) var(--lightness-1000) c h);
+    --pull-request-draft: var(--text-color-placeholder);
+
     /* File status marks. */
     --status-modified: var(--tint-1100);
     --status-added: oklch(from var(--green) var(--lightness-1100) c h);

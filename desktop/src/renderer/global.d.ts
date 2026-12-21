@@ -10,6 +10,7 @@ import type { PublishActionResult, PublishProgress, PublishRequest } from "@lane
 import type { RecoveryActionResult, RecoveryRequest } from "@laneway/shared"
 import type { HistoricalEditActionResult, HistoricalEditRequest } from "@laneway/shared"
 import type { GitLockfileRemovalResult } from "@laneway/shared"
+import type { BranchPullRequestsRequest, GitHubSignInResult, GitHubSignInStart, GitHubState, ProviderRepository, ProviderResult, PullRequestCommits, PullRequestCommitsRequest, PullRequestDetails, PullRequestListRequest, PullRequestPage, PullRequestSummary } from "@laneway/shared"
 
 interface EngineStatusReady {
     state: "ready"
@@ -27,12 +28,16 @@ interface EngineStatusError {
 interface AppState {
     workspace: Workspace
     settings: SettingsState
+    /** Whether Laneway is signed in to GitHub, and as whom. */
+    github: GitHubState
     engine: EngineStatusReady | EngineStatusError
     appearance: Appearance
     fileListView: FileListView
     showCommitAges: boolean
     /** The Branch Graph's width, once resized. */
     graphWidth?: number
+    /** The Pull Requests Panel's width, once resized; its default otherwise. */
+    pullRequestsWidth?: number
     /** Node's name for the operating system, which names its file manager. */
     platform: string
     /** The version of a newer Laneway, downloaded and waiting to install. */
@@ -154,6 +159,25 @@ declare global {
             onEntryProgress(listener: (progress: EntryProgress) => void): () => void
             /** Fires after HEAD, refs, or worktree registrations change on disk, from any tool. */
             onRepositoryChanged(listener: (change: { repositoryId: string }) => void): () => void
+            /** Asks GitHub for the code that signs Laneway in once its user enters it on GitHub's page. */
+            beginGitHubSignIn(): Promise<GitHubSignInStart>
+            /** Settles once the code was entered, turned down, expired, or the sign-in was cancelled. */
+            finishGitHubSignIn(): Promise<GitHubSignInResult>
+            cancelGitHubSignIn(): Promise<void>
+            /** Forgets the sign-in on this computer. */
+            signOutOfGitHub(): Promise<GitHubState>
+            readGitHubState(): Promise<GitHubState>
+            /** Never offers to sign in to GitHub again. */
+            dismissGitHubSignInPrompt(): Promise<SettingsState>
+            setPullRequestsWidth(width: number): Promise<number>
+            /** The repository on GitHub that a remote names, or else `origin`; nothing for a remote elsewhere. */
+            providerRepository(repositoryId: string, remote?: string): Promise<ProviderRepository | undefined>
+            listPullRequests(repositoryId: string, request: PullRequestListRequest): Promise<ProviderResult<PullRequestPage>>
+            readPullRequest(repositoryId: string, remote: string | undefined, number: number): Promise<ProviderResult<PullRequestDetails>>
+            /** The pull request of each branch that has one, by the branch's name on GitHub. */
+            branchPullRequests(repositoryId: string, request: BranchPullRequestsRequest): Promise<ProviderResult<Record<string, PullRequestSummary>>>
+            /** The commits a pull request's diff runs between, fetched from the remote when the repository lacks them. */
+            pullRequestCommits(repositoryId: string, request: PullRequestCommitsRequest): Promise<ProviderResult<PullRequestCommits>>
             /** Quits, installs the downloaded update, and starts the new version. */
             installUpdate(): Promise<void>
             /** Fires once a newer Laneway has downloaded. */

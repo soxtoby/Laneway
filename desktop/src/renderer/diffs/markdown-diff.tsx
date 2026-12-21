@@ -2,7 +2,7 @@ import type { DiffRow } from "@laneway/markdown-diff"
 import type { DiffLayout, FileDiffPage, FileVersion, RemoteImageResult } from "@laneway/shared"
 import type { ElementContent } from "hast"
 import { type Components, toJsxRuntime } from "hast-util-to-jsx-runtime"
-import { type ComponentProps, type ComponentType, createContext, Fragment, type ReactNode, useContext, useEffect, useEffectEvent, useRef, useState } from "react"
+import { type ComponentProps, type ComponentType, createContext, Fragment, type ReactNode, useContext, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react"
 import { jsx, jsxs } from "react/jsx-runtime"
 import { Hint } from "../ui/controls"
 import { BrokenPictureIcon, CautionIcon, DangerIcon, ImportantIcon, NoteIcon, TipIcon, WarningIcon } from "../ui/icons"
@@ -29,6 +29,9 @@ export interface MarkdownReader {
     resolveLink?(href: string): string | undefined
 }
 
+/** What Markdown that belongs to no file reads: the pictures it shows from the web, and where its links go. */
+export type MarkdownDocumentReader = Pick<MarkdownReader, "readRemoteImage" | "openLink">
+
 interface MarkdownDiffProps {
     page: FileDiffPage
     layout: DiffLayout
@@ -45,7 +48,8 @@ type Side = "old" | "new"
 
 let sides = ["deletions", "additions"] as const
 
-let MarkdownContext = createContext<{ page?: FileDiffPage; reader?: MarkdownReader }>({})
+// A document that belongs to no file has no page, and reads nothing from the repository.
+let MarkdownContext = createContext<{ page?: FileDiffPage; reader?: MarkdownDocumentReader & Partial<MarkdownReader> }>({})
 
 // Unchanged blocks kept beside each change while a diff doesn't show its whole file.
 let context = 1
@@ -148,6 +152,43 @@ export function MarkdownDiff({ page, layout, reader }: MarkdownDiffProps) {
                         </>
                     )
                     : items.flatMap(item => item.kind == "gap" ? [gap(item)] : markdownCells(item.row, false).map(each => cell(item, each)))}
+            </div>
+        </MarkdownContext>
+    )
+}
+
+type RenderDocument = (source: string) => ElementContent[]
+
+let renderDocument: RenderDocument | undefined
+let documentLoading: Promise<void> | undefined
+let documentWatchers = new Set<() => void>()
+
+// The engine and its parsers load with the first document shown rather than with the app.
+function watchDocumentRenderer(changed: () => void) {
+    documentWatchers.add(changed)
+    documentLoading ??= import("@laneway/markdown-diff").then(engine => {
+        renderDocument = engine.renderMarkdown
+        for (let notify of documentWatchers)
+            notify()
+    }, () => {})
+    return () => void documentWatchers.delete(changed)
+}
+
+let documentRenderer = () => renderDocument
+
+/**
+ * Markdown that belongs to no file, such as a pull request's description, as it renders. Its pictures come from the
+ * web alone, and its links open in the system's apps. Until its parser has loaded, and should it fail to load, it shows
+ * as its text.
+ */
+export function MarkdownDocument({ source, reader, label }: { source: string; reader: MarkdownDocumentReader; label: string }) {
+    let parse = useSyncExternalStore(watchDocumentRenderer, documentRenderer, documentRenderer)
+    return (
+        <MarkdownContext value={{ reader }}>
+            <div className="markdown-diff" aria-label={label} data-layout="unified" data-whole onPointerDown={holdSelection}>
+                <div className="markdown-cell" data-change="unchanged" data-source={parse ? undefined : true}>
+                    {parse ? render(parse(source), "new") : source}
+                </div>
             </div>
         </MarkdownContext>
     )
@@ -258,12 +299,14 @@ function MarkdownLink({ href, children, ...props }: ComponentProps<"a">) {
 function MarkdownPicture({ src, alt, "data-side": side, ...props }: ComponentProps<"img"> & { "data-side"?: Side }) {
     let { page, reader } = useContext(MarkdownContext)
     let version = side ?? "new"
-    let documentPath = page && (version == "old" ? oldDocumentPath(page) : page.file.path)
-    let source = typeof src == "string" && documentPath != undefined ? pictureSource(src, version, documentPath) : undefined
-    let key = source && page && pictureKey(page, source)
+    let documentPath = page ? version == "old" ? oldDocumentPath(page) : page.file.path : ""
+    let found = typeof src == "string" ? pictureSource(src, version, documentPath) : undefined
+    // A document that belongs to no file has no repository to read a picture from.
+    let source = page || found?.kind == "web" ? found : undefined
+    let key = source && pictureKey(page, source)
     let picture = usePicture(
         key,
-        () => source && page && reader ? loadPicture(reader, page, source) : Promise.reject(new Error("This picture can't be shown.")),
+        () => source && reader ? loadPicture(reader, page, source) : Promise.reject(new Error("This picture can't be shown.")),
     )
 
     if (picture?.state == "ready")
@@ -281,12 +324,12 @@ function MarkdownPicture({ src, alt, "data-side": side, ...props }: ComponentPro
 }
 
 // Working Changes move on, so their pictures read again with each new version of the diff.
-function pictureKey(page: FileDiffPage, source: PictureSource) {
-    let version = page.source.kind == "working" ? page.version : undefined
-    return source.kind == "web" ? `web:${source.url}` : JSON.stringify([page.source, page.view, version, source.side, source.path])
+function pictureKey(page: FileDiffPage | undefined, source: PictureSource) {
+    let version = page?.source.kind == "working" ? page.version : undefined
+    return source.kind == "web" ? `web:${source.url}` : JSON.stringify([page?.source, page?.view, version, source.side, source.path])
 }
 
-async function loadPicture(reader: MarkdownReader, page: FileDiffPage, source: PictureSource) {
+async function loadPicture(reader: MarkdownDocumentReader & Partial<MarkdownReader>, page: FileDiffPage | undefined, source: PictureSource) {
     if (source.kind == "web") {
         let result = await reader.readRemoteImage(source.url)
         if (!result.ok)
@@ -294,6 +337,8 @@ async function loadPicture(reader: MarkdownReader, page: FileDiffPage, source: P
         return result
     }
 
+    if (!page || !reader.readMarkdownPicture)
+        throw new Error("This picture can't be shown.")
     let content = await reader.readMarkdownPicture(page, source.side, source.path)
     if (content.state == "missing")
         throw new Error(`This version doesn't have ${source.path}.`)

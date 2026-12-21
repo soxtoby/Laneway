@@ -1,8 +1,10 @@
 import { type AIChoice, providerNames } from "@laneway/shared"
 import { useId } from "react"
+import type { GitHub } from "../pull-requests/github"
 import { useSnapshot } from "../state/use-snapshot"
 import { Hint } from "../ui/controls"
 import { DialogHeader } from "../ui/dialog-header"
+import { GitHubIcon } from "../ui/icons"
 import { Button } from "../ui/kit/Button"
 import { Dialog, Heading } from "../ui/kit/Dialog"
 import { Modal } from "../ui/kit/Modal"
@@ -11,7 +13,7 @@ import { Tab, TabList, TabPanel, TabPanels, Tabs } from "../ui/kit/Tabs"
 import { TextArea, TextField } from "../ui/kit/TextField"
 import type { Purpose, SettingsController } from "./settings"
 
-export function SettingsDialog({ controller }: { controller: SettingsController }) {
+export function SettingsDialog({ controller, github }: { controller: SettingsController; github: GitHub }) {
     let { isOpen, action, initialTab } = useSnapshot(controller)
     return (
         <Modal className="react-aria-Modal settings-modal" isOpen={isOpen} onOpenChange={open => open || controller.close()}>
@@ -31,6 +33,7 @@ export function SettingsDialog({ controller }: { controller: SettingsController 
                         <Tab id="git">Git</Tab>
                         <Tab id="ai">AI</Tab>
                         <Tab id="tours">Tours</Tab>
+                        <Tab id="accounts">Accounts</Tab>
                     </TabList>
                     <TabPanels>
                         <TabPanel id="git" shouldForceMount>
@@ -41,6 +44,9 @@ export function SettingsDialog({ controller }: { controller: SettingsController 
                         </TabPanel>
                         <TabPanel id="tours" shouldForceMount>
                             <AIPanel controller={controller} purpose="tours" />
+                        </TabPanel>
+                        <TabPanel id="accounts" shouldForceMount>
+                            <AccountsPanel controller={controller} github={github} />
                         </TabPanel>
                     </TabPanels>
                 </Tabs>
@@ -208,6 +214,66 @@ function GitPanel({ controller }: { controller: SettingsController }) {
                 <Button variant="quiet" isDisabled={pending} onPress={controller.close}>Close</Button>
                 <Button variant="secondary" isDisabled={pending} onPress={() => void controller.useGitFromPath()}>Use Git from PATH</Button>
                 <Button variant="accent" isDisabled={pending} onPress={() => void controller.chooseExecutable()}>Choose executable</Button>
+            </div>
+        </>
+    )
+}
+
+/** The providers Laneway can sign in to, which is GitHub alone for now. Signing in is optional. */
+function AccountsPanel({ controller, github }: { controller: SettingsController; github: GitHub }) {
+    let { state, signIn, error } = useSnapshot(github)
+    let headingId = useId()
+    return (
+        <>
+            <section className="account-settings" aria-labelledby={headingId}>
+                <h3 id={headingId} className="identity-heading account-heading">
+                    <GitHubIcon />
+                    GitHub
+                </h3>
+                <p className="ai-description">
+                    Sign in to list a repository's pull requests, open them in columns, and mark the branches that have one. Everything else works without it.
+                </p>
+                {state.status == "unavailable" && <p className="ai-description">This build of Laneway can't sign in to GitHub.</p>}
+                {state.status == "signed-in" && (
+                    <>
+                        <dl className="settings-facts">
+                            <Fact label="Signed in as" value={state.account.name ? `${state.account.name} (${state.account.login})` : state.account.login} />
+                        </dl>
+                        {!state.kept && <p className="ai-description">This computer can't encrypt the sign-in, so it lasts until Laneway closes.</p>}
+                        <p className="ai-description">
+                            Signing out forgets the sign-in on this computer. To withdraw Laneway's access, revoke it in GitHub's settings.
+                        </p>
+                        <div className="account-actions">
+                            <Button variant="secondary" onPress={() => void github.signOut()}>Sign out</Button>
+                        </div>
+                    </>
+                )}
+                {state.status == "signed-out" && !signIn && (
+                    <>
+                        <p className="ai-description">
+                            GitHub will ask to give Laneway access to your repositories, private ones included. Laneway only reads pull requests with it.
+                        </p>
+                        <div className="account-actions">
+                            <Button variant="accent" onPress={() => void github.signIn()}>Sign in to GitHub</Button>
+                        </div>
+                    </>
+                )}
+                {signIn && !signIn.code && <p className="ai-description" role="status">Asking GitHub for a code…</p>}
+                {signIn?.code && (
+                    <>
+                        <p role="status">
+                            Enter <strong className="account-code">{signIn.code}</strong> on GitHub to sign in. Laneway is waiting for GitHub.
+                        </p>
+                        <div className="account-actions">
+                            <Button variant="accent" onPress={() => void github.enterCode()}>Copy code and open GitHub</Button>
+                            <Button variant="quiet" onPress={github.cancelSignIn}>Cancel</Button>
+                        </div>
+                    </>
+                )}
+                {error && <p role="alert" className="settings-error">{error}</p>}
+            </section>
+            <div className="dialog-actions">
+                <Button variant="secondary" onPress={controller.close}>Close</Button>
             </div>
         </>
     )

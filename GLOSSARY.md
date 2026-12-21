@@ -33,11 +33,11 @@ The global keyboard-first search and navigation surface. Selecting a branch loca
 _Avoid_: Command palette, branch switcher
 
 **Workspace Column**:
-A resizable view of an Active Stack ending at one branch, a Branch Comparison Column, or a Stash Column. A stack column may be branch-only, or worktree-backed with Working Changes, and is named for its branch, or, backed by a detached worktree, for the worktree's directory. Every Registered Worktree retains a column that can be collapsed in place; branch-only, comparison, and stash columns can be closed. Removing a worktree removes its column. Collapsing preserves column order and expanded width.
+A resizable view of an Active Stack ending at one branch, a Branch Comparison Column, a Stash Column, or a Pull Request Column. A stack column may be branch-only, or worktree-backed with Working Changes, and is named for its branch, or, backed by a detached worktree, for the worktree's directory. Every Registered Worktree retains a column that can be collapsed in place; branch-only, comparison, stash, and pull request columns can be closed. Removing a worktree removes its column. Collapsing preserves column order and expanded width.
 _Avoid_: Worktree column
 
 **Workspace State**:
-The persisted presentation of repositories and Workspace Columns, including their order, size, collapse state, focus, each column's unified or side-by-side diff preference, and the version of each repository's Working Changes when it was last left, so changes already seen stay seen. Laneway restores it after restart but does not restore broken-out diffs, focused inspection, selected files, selected changes, or scroll positions; Git facts are always recomputed.
+The persisted presentation of repositories and Workspace Columns, including their order, size, collapse state, focus, the Pull Requests Panel's width, each column's unified or side-by-side diff preference, and the version of each repository's Working Changes when it was last left, so changes already seen stay seen. Laneway restores it after restart but does not restore broken-out diffs, focused inspection, selected files, selected changes, or scroll positions; Git facts are always recomputed.
 _Avoid_: Repository cache, persisted Git state
 
 **Open Repository**:
@@ -150,7 +150,7 @@ One line of work combining its local and upstream tips while exposing their dive
 _Avoid_: Local branch node, remote branch node
 
 **Branch Marker**:
-Non-structural state attached to a branch in the graph, including pull-request state, ordinary stashes, and kept Historical Working Changes labelled with their historical base. A stash belongs to the branch it was made on until a Stash Move gives it to another. Pressing a stash's marker opens its Stash Column. Unassigned stashes, which belong to no branch or to one the graph leaves out, list below the graph.
+Non-structural state attached to a branch in the graph, including pull-request state, ordinary stashes, and kept Historical Working Changes labelled with their historical base. A stash belongs to the branch it was made on until a Stash Move gives it to another. Pressing a stash's marker opens its Stash Column, and pressing a pull request's opens its Pull Request Column. Unassigned stashes, which belong to no branch or to one the graph leaves out, list below the graph.
 _Avoid_: Branch node, decoration
 
 **Stash Column**:
@@ -238,7 +238,7 @@ Inline resolution within a Workspace Column. Conflicted files in a commit expand
 _Avoid_: Conflict modal
 
 **Provider Overlay**:
-Optional hosted metadata and actions attached to local Git evidence. It refreshes explicitly and by polling, exposes cache freshness, and may be unavailable or unauthenticated without preventing local Laneway use.
+Optional hosted metadata and actions attached to local Git evidence. It refreshes explicitly and by polling, exposes cache freshness, and may be unavailable or unauthenticated without preventing local Laneway use. GitHub is the only provider: signing in under Settings' Accounts is optional, and its token stays in the main process ([ADR 0045](docs/adr/0045-sign-in-to-github-with-laneways-oauth-app-and-keep-the-token-in-the-main-process.md)). A repository on GitHub offers the sign-in once each time Laneway runs, until told not to ask again.
 _Avoid_: Hosted source of truth
 
 **Provider Repository**:
@@ -248,6 +248,14 @@ _Avoid_: Remote repository
 **Review**:
 A provider-hosted review of proposed changes, represented independently from the local branches and immutable patchset commits it references.
 _Avoid_: Pull-request branch
+
+**Pull Requests Panel**:
+A resizable list of the Provider Repository's pull requests, between the Branch Graph and the Workspace Columns, toggled beside the graph's toggle once signed in. It searches as GitHub does, and filters by author, at first everyone but the person signed in, and by state, at first open. Opening a pull request opens its Pull Request Column.
+_Avoid_: PR sidebar, Reviews panel
+
+**Pull Request Column**:
+A read-only Workspace Column showing one pull request: its state, description, a conversation that expands, and the files it changes, from where its branch left its base to its head. Its files open in a diff column like any Workspace Column's. Its commits are fetched from the repository's own remote without creating refs. It opens from the Pull Requests Panel, a branch's pull-request Branch Marker, or its branch's column, and its header opens the pull request on GitHub. It is identified by the pull request's number and persists in Workspace State.
+_Avoid_: Review column, PR tab
 
 **Review Comment**:
 A provider-hosted discussion item attached to a Review and its original diff context; it becomes outdated rather than silently moving when the patchset changes.

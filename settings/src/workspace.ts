@@ -295,6 +295,10 @@ function parseColumn(value: unknown, restoring = false): WorkspaceColumn | undef
         return nonEmptyString(record.objectId) && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(record.objectId)
             ? { kind: "stash", ...presentation, objectId: record.objectId }
             : undefined
+    } else if (record.kind == "pull-request") {
+        return typeof record.number == "number" && Number.isSafeInteger(record.number) && record.number > 0 && typeof record.title == "string"
+            ? { kind: "pull-request", ...presentation, number: record.number, title: record.title }
+            : undefined
     } else if (!nonEmptyString(record.lastSeenObjectId))
         return undefined
     else if (record.kind == "branch" && nonEmptyString(record.ref)) {
