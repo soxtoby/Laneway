@@ -71,6 +71,7 @@
 
 ### Fixed
 
+- Repositories open when `.git\worktrees` holds a leftover folder from a removed worktree, such as one with only a Git LFS cache. Laneway ignores it, as Git does, instead of failing with "no such file or directory … gitdir".
 - If a commit or amend fails, the AI-generated title and message stay in the form so you can edit them or retry without generating them again.
 - Generating a tour uses local Git LFS files and leaves missing ones as pointers, so a failed download no longer blocks checkout.
 - Generate tours when the repository and the system temporary folder are on different drives.

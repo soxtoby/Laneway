@@ -213,8 +213,14 @@ export async function readRegisteredWorktrees(repository: RepositoryGit): Promis
     if (await pathExists(join(common, "worktrees"))) {
         for (let entry of await readdir(join(common, "worktrees"))) {
             let admin = join(common, "worktrees", entry)
-            let link = await readFile(join(admin, "gitdir"), "utf8")
-            adminPaths.set(normalize(dirname(resolve(admin, link.trim()))), admin)
+            // Git ignores and prunes a folder without a gitdir file, such as a removed worktree's leftover Git LFS cache.
+            let link = await readFile(join(admin, "gitdir"), "utf8").catch(error => {
+                if ((error as NodeJS.ErrnoException).code != "ENOENT")
+                    throw error
+                return undefined
+            })
+            if (link != undefined)
+                adminPaths.set(normalize(dirname(resolve(admin, link.trim()))), admin)
         }
     }
 

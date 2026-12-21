@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { resolve } from "node:path"
-import { connectRepository, GitError, inferCloneDirectoryName, initializeRepository, isLikelyCloneSource, openRepository, parseGitVersion, readChangedWorktrees, redactGitText, selectGit, startCloneRepository } from "../src/index"
+import { connectRepository, GitError, inferCloneDirectoryName, initializeRepository, isLikelyCloneSource, openRepository, parseGitVersion, readChangedWorktrees, readRegisteredWorktrees, redactGitText, selectGit, startCloneRepository } from "../src/index"
 
 let temporaryDirectories: string[] = []
 
@@ -98,6 +98,20 @@ describe("system Git", () => {
         expect(unchanged).toEqual(first)
         expect(editedAgain.count).toBe(1)
         expect(editedAgain.version == first.version).toBe(false)
+    })
+
+    test("readRegisteredWorktrees with a leftover worktree folder that has no gitdir file lists only the registered worktrees", async () => {
+        let repository = await committedRepository("laneway leftover registration ")
+        let linked = await temporaryDirectory("laneway linked ")
+        expect(runGit(repository, "worktree", "add", "--detach", linked).exitCode).toBe(0)
+        // Git LFS can leave its cache behind in a removed worktree's folder, which Git ignores and prunes.
+        let leftover = resolve(repository, ".git", "worktrees", "leftover", "lfs", "objects")
+        await mkdir(leftover, { recursive: true })
+        await writeFile(resolve(leftover, "object"), "cached\n")
+
+        let result = await readRegisteredWorktrees(await openRepository(repository))
+
+        expect(result.map(worktree => worktree.path)).toEqual([repository, linked])
     })
 
     test.if(process.platform == "win32")("sees untracked files beyond the Windows path limit", async () => {
