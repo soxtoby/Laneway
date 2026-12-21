@@ -238,7 +238,7 @@ Inline resolution within a Workspace Column. Conflicted files in a commit expand
 _Avoid_: Conflict modal
 
 **Provider Overlay**:
-Optional hosted metadata and actions attached to local Git evidence. It refreshes explicitly and by polling, exposes cache freshness, and may be unavailable or unauthenticated without preventing local Laneway use. GitHub is the only provider: signing in under Settings' Accounts is optional, and its token stays in the main process ([ADR 0045](docs/adr/0045-sign-in-to-github-with-laneways-oauth-app-and-keep-the-token-in-the-main-process.md)). A repository on GitHub offers the sign-in once each time Laneway runs, until told not to ask again.
+Optional hosted metadata and actions attached to local Git evidence. It refreshes explicitly and by polling, exposes cache freshness, and may be unavailable or unauthenticated without preventing local Laneway use. GitHub is the only provider: signing in under Settings' Accounts is optional, and its token stays in the main process ([ADR 0045](docs/adr/0045-sign-in-to-github-with-laneways-oauth-app-and-keep-the-token-in-the-main-process.md)). A repository on GitHub offers the sign-in once each time Laneway runs, until told not to ask again. Once signed in, a pull request's and a comment's author show their GitHub picture beside their name, and a commit whose author's email GitHub knows shows that person's picture in place of their initials.
 _Avoid_: Hosted source of truth
 
 **Provider Repository**:

@@ -1,8 +1,8 @@
 import { redactGitText, type RepositoryGit } from "@laneway/git"
-import type { BranchPullRequestsRequest, ProviderRepository, ProviderResult, PullRequestCommits, PullRequestCommitsRequest, PullRequestDetails, PullRequestListRequest, PullRequestPage, PullRequestSummary } from "@laneway/shared"
+import type { BranchPullRequestsRequest, CommitAuthors, CommitAuthorsRequest, ProviderRepository, ProviderResult, PullRequestCommits, PullRequestCommitsRequest, PullRequestDetails, PullRequestListRequest, PullRequestPage, PullRequestSummary } from "@laneway/shared"
 import { webRepository } from "../tour/remote"
 import { type GitHubAccount, githubClientId, type GitHubEndpoints } from "./github-account"
-import { branchPullRequests, GitHubError, type GitHubFetch, type GitHubQuery, graphql, listPullRequests, readPullRequest } from "./github-api"
+import { branchPullRequests, commitAuthors, GitHubError, type GitHubFetch, type GitHubQuery, graphql, listPullRequests, readPullRequest } from "./github-api"
 
 /** GitHub itself, unless a development run names a stand-in for it, as the tests do. A packaged Laneway only asks GitHub. */
 export function githubEndpoints(packaged: boolean, environment: NodeJS.ProcessEnv): GitHubEndpoints {
@@ -52,6 +52,61 @@ export class GitHub {
 
     branchPullRequests(repositoryId: string, request: BranchPullRequestsRequest): Promise<ProviderResult<Record<string, PullRequestSummary>>> {
         return this.ask(repositoryId, request.remote, (query, repository) => branchPullRequests(query, repository, request.branches))
+    }
+
+    /**
+     * Who on GitHub wrote each commit. GitHub tells an author from a commit it holds, so a commit that was never
+     * pushed is answered for by one its author did push, the latest the remote's branches reach.
+     */
+    async commitAuthors(repositoryId: string, request: CommitAuthorsRequest): Promise<ProviderResult<CommitAuthors>> {
+        let read = (objectIds: string[]) => this.ask(repositoryId, request.remote, (query, repository) => commitAuthors(query, repository, objectIds))
+        let held = await read(request.objectIds)
+        let unheld = held.ok ? [...request.unpushed ?? [], ...request.objectIds.filter(objectId => !(objectId in held.value))] : []
+        if (!held.ok || !unheld.length)
+            return held
+        let pushed = await this.pushedBySameAuthor(repositoryId, request.remote, unheld).catch(() => new Map<string, string>())
+        let authors = pushed.size ? await read([...new Set(pushed.values())]) : undefined
+        if (!authors?.ok)
+            return held
+        for (let [objectId, standIn] of pushed) {
+            if (standIn in authors.value)
+                held.value[objectId] = authors.value[standIn]!
+        }
+        return held
+    }
+
+    /** For each commit, a commit its author wrote that the remote's branches reach, where there is one. */
+    private async pushedBySameAuthor(repositoryId: string, requested: string | undefined, objectIds: string[]) {
+        let found = new Map<string, string>()
+        let git = this.repositories.worktreeRepository(repositoryId)
+        let main = git.descriptor.mainWorktree
+        let remote = await configuredRemote(git, requested)
+        let listed = remote ? await git.run(main, ["log", "--no-walk=unsorted", "--ignore-missing", "--format=%H %aE", ...objectIds, "--"]) : undefined
+        if (!remote || !listed || listed.exitCode != 0)
+            return found
+        let emails = new Map<string, string[]>()
+        for (let line of listed.stdout.toString().split("\n")) {
+            let [objectId, email] = line.trim().split(" ")
+            if (objectId && email)
+                emails.set(email.toLowerCase(), [...emails.get(email.toLowerCase()) ?? [], objectId])
+        }
+        for (let [email, commits] of emails) {
+            // The whole address, as an author line holds it between its brackets.
+            let latest = await git.run(main, [
+                "log",
+                "-1",
+                "--format=%H",
+                "--fixed-strings",
+                "--regexp-ignore-case",
+                `--author=<${email}>`,
+                `--remotes=${remote}`,
+                "--",
+            ])
+            let standIn = latest.exitCode == 0 ? latest.stdout.toString().trim() : ""
+            if (standIn)
+                commits.forEach(objectId => found.set(objectId, standIn))
+        }
+        return found
     }
 
     /**

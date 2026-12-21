@@ -1,7 +1,8 @@
-import type { ProviderAccount, ProviderError, ProviderRepository, PullRequestAuthor, PullRequestComment, PullRequestDetails, PullRequestDiscussion, PullRequestListRequest, PullRequestPage, PullRequestSummary } from "@laneway/shared"
+import type { CommitAuthors, ProviderAccount, ProviderError, ProviderRepository, ProviderUser, PullRequestComment, PullRequestDetails, PullRequestDiscussion, PullRequestListRequest, PullRequestPage, PullRequestSummary } from "@laneway/shared"
 
 // What Laneway reads from GitHub, over its GraphQL API: who signed in, a repository's pull requests, one pull request
-// with its conversation, and the pull requests of the branches the Branch Graph shows. It only reads.
+// with its conversation, the pull requests of the branches the Branch Graph shows, and whose commits are whose. It
+// only reads.
 
 export type GitHubFetch = (url: string, init: RequestInit) => Promise<Response>
 
@@ -57,7 +58,7 @@ function rateLimited(response: Response) {
 
 export async function readViewer(query: GitHubQuery): Promise<ProviderAccount> {
     let { viewer } = await query<{ viewer: { login: string; name?: string | null; avatarUrl?: string | null } }>(
-        "query { viewer { login name avatarUrl } }",
+        `query { viewer { login name ${avatar} } }`,
         {},
     )
     return { login: viewer.login, ...viewer.name ? { name: viewer.name } : {}, ...viewer.avatarUrl ? { avatarUrl: viewer.avatarUrl } : {} }
@@ -67,6 +68,9 @@ interface Author {
     login: string
     avatarUrl?: string | null
 }
+
+// Pictures show as badges a few lines tall, so GitHub is asked for them small: enough for a dense display.
+let avatar = "avatarUrl(size: 64)"
 
 interface PullRequestNode {
     number: number
@@ -97,7 +101,7 @@ interface CommentNode {
 
 let summary = `fragment summary on PullRequest {
     number title url state isDraft createdAt updatedAt headRefName headRefOid baseRefName baseRefOid isCrossRepository reviewDecision
-    author { login avatarUrl }
+    author { login ${avatar} }
     repository { nameWithOwner }
     totalCommentsCount
 }`
@@ -154,7 +158,7 @@ export async function readPullRequest(query: GitHubQuery, repository: ProviderRe
     type Details = PullRequestNode & { body: string; comments: Connection<CommentNode>; reviews: Connection<Review>; reviewThreads: Connection<Thread> }
     let answer = await query<{ repository?: { pullRequest?: Details | null } | null }>(
         `${summary}
-        fragment comment on Comment { id body createdAt author { login avatarUrl } }
+        fragment comment on Comment { id body createdAt author { login ${avatar} } }
         query($owner: String!, $name: String!, $number: Int!) {
             repository(owner: $owner, name: $name) {
                 pullRequest(number: $number) {
@@ -242,6 +246,34 @@ export async function branchPullRequests(query: GitHubQuery, repository: Provide
     return found
 }
 
+let commitsPerQuery = 40
+
+/**
+ * Who on GitHub wrote each commit, which GitHub tells from the commit's author email: `null` for a commit whose
+ * author it knows no user for, and nothing for a commit the repository doesn't hold there.
+ */
+export async function commitAuthors(query: GitHubQuery, repository: ProviderRepository, objectIds: string[]) {
+    let found: CommitAuthors = {}
+    for (let start = 0; start < objectIds.length; start += commitsPerQuery) {
+        let chunk = objectIds.slice(start, start + commitsPerQuery)
+        let answer = await query<{ repository?: Record<string, { author?: { user?: Author | null } | null } | null> | null }>(
+            `query($owner: String!, $name: String!, ${chunk.map((_, index) => `$c${index}: GitObjectID!`).join(", ")}) {
+                repository(owner: $owner, name: $name) {
+                    ${chunk.map((_, index) => `c${index}: object(oid: $c${index}) { ... on Commit { author { user { login ${avatar} } } } }`).join("\n")}
+                }
+            }`,
+            { owner: repository.owner, name: repository.name, ...Object.fromEntries(chunk.map((objectId, index) => [`c${index}`, objectId])) },
+        )
+        chunk.forEach((objectId, index) => {
+            let commit = answer.repository?.[`c${index}`]
+            // An object that isn't a commit answers with nothing in it.
+            if (commit && "author" in commit)
+                found[objectId] = person(commit.author?.user) ?? null
+        })
+    }
+    return found
+}
+
 function summarize(node: PullRequestNode): PullRequestSummary {
     let decisions = { APPROVED: "approved", CHANGES_REQUESTED: "changes-requested", REVIEW_REQUIRED: "review-required" } as const
     let author = person(node.author)
@@ -269,6 +301,6 @@ function comment(node: CommentNode): PullRequestComment {
     return { id: node.id, ...author ? { author } : {}, body: node.body, createdAt: node.createdAt, url: node.url }
 }
 
-function person(author?: Author | null): PullRequestAuthor | undefined {
+function person(author?: Author | null): ProviderUser | undefined {
     return author ? { login: author.login, ...author.avatarUrl ? { avatarUrl: author.avatarUrl } : {} } : undefined
 }

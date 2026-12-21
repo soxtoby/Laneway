@@ -24,6 +24,7 @@ import { FetchButton } from "../sync/pull-control"
 import { PullDialog } from "../sync/pull-dialog"
 import { RebaseDialog } from "../sync/rebase-dialog"
 import { TourGenerations } from "../tours/tour-generation"
+import { AvatarsContext } from "../ui/avatar"
 import { CommitAgesShown } from "../ui/commit-age"
 import { ContextMenuHost } from "../ui/context-menu"
 import { GitLockfileRemoval } from "../ui/failure-text"
@@ -49,9 +50,11 @@ export function App({ api, controller }: { api: IconImageApi; controller: AppCon
     return (
         <FileScriptsScope value={controller.scripts}>
             <GitLockfileRemoval value={controller.removeGitLockfiles}>
-                <ContextMenuHost>
-                    <Shell api={api} controller={controller} snapshot={snapshot} />
-                </ContextMenuHost>
+                <AvatarsContext value={controller.avatars}>
+                    <ContextMenuHost>
+                        <Shell api={api} controller={controller} snapshot={snapshot} />
+                    </ContextMenuHost>
+                </AvatarsContext>
             </GitLockfileRemoval>
         </FileScriptsScope>
     )

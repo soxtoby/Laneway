@@ -4,6 +4,7 @@ import { MarkdownDocument, type MarkdownDocumentReader } from "../diffs/markdown
 import { FileList } from "../inspection/file-list"
 import type { ColumnInspection, Inspection } from "../inspection/inspection"
 import { useRepositorySnapshot } from "../state/use-snapshot"
+import { Avatar, loginInitial } from "../ui/avatar"
 import { CommitAge } from "../ui/commit-age"
 import { Hint } from "../ui/controls"
 import { baseName } from "../ui/file-paths"
@@ -12,7 +13,7 @@ import { Button } from "../ui/kit/Button"
 import { Disclosure, DisclosureHeader, DisclosurePanel } from "../ui/kit/Disclosure"
 import type { ColumnView } from "../workspace/branch-workspace"
 import type { PullRequests } from "./pull-requests"
-import { PullRequestStateIcon, pullRequestStateName } from "./pull-requests-panel"
+import { Author, PullRequestStateIcon, pullRequestStateName } from "./pull-requests-panel"
 
 let reviews: Record<NonNullable<PullRequestComment["review"]>, string> = {
     approved: "Approved",
@@ -89,7 +90,8 @@ export function PullRequestColumnBody({ pullRequests, inspection, repositoryId, 
                                 {pullRequestStateName(details)}
                             </span>
                             {details.reviewDecision && <span className="pull-request-chip">{decisions[details.reviewDecision]}</span>}
-                            <span>{details.author ? `${details.author.login} · ` : ""}#{details.number}</span>
+                            {details.author && <Author user={details.author} />}
+                            <span>#{details.number}</span>
                             <CommitAge authoredAt={Date.parse(details.updatedAt) / 1000} verb="Updated" />
                         </p>
                         <p className="pull-request-summary-branches">
@@ -189,6 +191,7 @@ function DiscussionEntry({ entry, reader, shows, onShow }: { entry: PullRequestD
                                 isDisabled={!shown}
                                 onPress={() => onShow(thread)}
                             >
+                                {comment.author && <Avatar aria-hidden url={comment.author.avatarUrl} initials={loginInitial(comment.author.login)} />}
                                 <strong>{author}</strong>
                                 <span className="pull-request-thread-text">{excerpt(comment.body)}</span>
                                 {index == 0 && (
@@ -230,7 +233,7 @@ function Comment({ comment, reader }: { comment: PullRequestComment; reader: Mar
     return (
         <article className="pull-request-comment-body" aria-label={`Comment by ${author}`}>
             <header className="pull-request-comment-header">
-                <strong>{author}</strong>
+                {comment.author ? <Author user={comment.author} strong /> : <strong>{author}</strong>}
                 {comment.review && <span className="pull-request-chip" data-review={comment.review}>{reviews[comment.review]}</span>}
                 <CommitAge authoredAt={Date.parse(comment.createdAt) / 1000} verb="Written" />
             </header>

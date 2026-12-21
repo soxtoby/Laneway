@@ -27,6 +27,7 @@ The token is a `repo`-scope OAuth token for the person at the keyboard, kept on 
 - Forgetting the token as soon as GitHub rejects it or the person signs out: a revoked or stale credential staying on disk.
 - Fetching a pull request's commits only from a remote the repository already has, creating no refs: a pull request's details pointing Git at another server, or its commits appearing as branches.
 - Sanitizing descriptions and comments as Markdown, with pictures downloaded by the main process and links opened in the browser: a pull request's author running script in Laneway.
+- Asking who wrote a commit by the commit's ID, and only for commits that were pushed: an author's email, or a commit that was never pushed, reaching GitHub.
 
 ## Accepted risks
 

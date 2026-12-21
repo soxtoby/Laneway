@@ -131,7 +131,8 @@ describe("React pull requests", () => {
         let diffColumn = () => app.controller.inspection.snapshot().auxiliary["pull-request:7"]?.find(view => view.kind == "diff")
 
         let ask = button(column, "Comment by hubot on src/file.txt:1")
-        expect(ask.textContent).toBe("hubotWhy three gears? See the spec.file.txt:1")
+        // The author's initial stands in for a picture that hasn't been downloaded.
+        expect(ask.textContent).toBe("HhubotWhy three gears? See the spec.file.txt:1")
         await app.act(() => press(ask))
         await settle(app)
 
@@ -155,6 +156,100 @@ describe("React pull requests", () => {
         expect(diffColumn()?.focus?.line).toBeUndefined()
         // The pull request no longer changes this file, so its comment has nowhere to go.
         expect(button(column, "Comment by hubot on gone.txt:1").hasAttribute("disabled")).toBe(true)
+    })
+
+    test("authors show their pictures beside their names, downloaded once each, and their initial where there is none", async () => {
+        let { api, details, said } = scenario()
+        let hubot = { login: "hubot", avatarUrl: "https://avatars.example/hubot?s=64" }
+        details.author = hubot
+        details.discussion = [{ kind: "comment", comment: { ...said("first", "Thanks."), author: hubot } }, {
+            kind: "comment",
+            comment: { ...said("second", "Welcome."), author: { login: "monalisa" } },
+        }, {
+            kind: "thread",
+            thread: {
+                id: "thread",
+                path: "src/file.txt",
+                line: 1,
+                side: "new",
+                resolved: false,
+                outdated: false,
+                comments: [{ ...said("line", "Why?"), author: hubot }],
+            },
+        }]
+        let downloaded: string[] = []
+        api.readRemoteImage = async url => {
+            downloaded.push(url)
+            return { ok: true, bytes: new Uint8Array([137, 80, 78, 71]), mimeType: "image/png" }
+        }
+        let app = await startReactApp(api)
+        await settle(app)
+        await app.act(() => press(button(document.body, "Show Pull Requests")))
+        await settle(app)
+        await app.act(() => doubleClick(rows()[0]!.querySelector<HTMLElement>(".pull-request-row-title")!))
+        await settle(app)
+        let column = pullRequestColumn()!
+        await app.act(() => press(button(column, "3 comments")))
+        await settle(app)
+
+        let pictures = (within: Element) =>
+            [...within.querySelectorAll<HTMLElement>(".avatar")].map(avatar => avatar.querySelector("img")?.src.slice(0, 5) ?? avatar.textContent)
+        expect(pictures(column.querySelector(".pull-request-summary")!)).toEqual(["blob:"])
+        expect(pictures(column.querySelector(".pull-request-discussion")!)).toEqual(["blob:", "M", "blob:"])
+        expect(downloaded).toEqual(["https://avatars.example/hubot?s=64"])
+    })
+
+    test("a commit by someone GitHub knows shows their picture, as do their commits that were never pushed", async () => {
+        let { api, graph } = scenario()
+        graph.authorIdentities = { primary: "developer@example.test", secondary: [] }
+        let commit = (digit: string, subject: string, authorName: string, authorEmail: string, remote: boolean) => ({
+            objectId: digit.repeat(40),
+            parentIds: ["1".repeat(40)],
+            subject,
+            authorName,
+            authorEmail,
+            authoredAt: 1788566400,
+            remote,
+        })
+        api.readBranchHistory = async (_repositoryId, request) => ({
+            ok: true,
+            page: {
+                branchRef: request.branchRef,
+                tip: request.tip,
+                baseTips: request.baseTips,
+                commits: [
+                    commit("4", "Not pushed", "Alex Rivera", "alex@example.test", false),
+                    commit("5", "Pushed", "Alex Rivera", "alex@example.test", true),
+                    commit("6", "A stranger's", "Sam Doe", "sam@example.test", true),
+                    commit("7", "Mine", "Developer", "developer@example.test", true),
+                ],
+            },
+        })
+        let asked: string[][] = []
+        api.commitAuthors = async (_repositoryId, { objectIds }) => {
+            asked.push(objectIds)
+            return { ok: true, value: { ["5".repeat(40)]: { login: "arivera", avatarUrl: "https://avatars.example/arivera?s=64" }, ["6".repeat(40)]: null } }
+        }
+        api.readRemoteImage = async () => ({ ok: true, bytes: new Uint8Array([137, 80, 78, 71]), mimeType: "image/png" })
+        let app = await startReactApp(api)
+        await settle(app)
+
+        let badges = [...document.querySelectorAll<HTMLElement>(".commit-trail .trail-commit")].map(row => {
+            let badge = row.querySelector<HTMLElement>(".commit-author")
+            return [
+                row.querySelector(".commit-subject")?.textContent,
+                badge?.querySelector("img")?.src.slice(0, 5) ?? badge?.textContent,
+                badge?.getAttribute("aria-description"),
+            ]
+        })
+        expect(badges).toEqual([
+            ["Not pushed", "blob:", "Alex Rivera <alex@example.test>\narivera on GitHub"],
+            ["Pushed", "blob:", "Alex Rivera <alex@example.test>\narivera on GitHub"],
+            ["A stranger's", "SD", "Sam Doe <sam@example.test>"],
+            ["Mine", undefined, undefined],
+        ])
+        // One pushed commit of each author's says who they are; the developer's own aren't asked about.
+        expect(asked).toEqual([["5".repeat(40), "6".repeat(40)]])
     })
 
     test("a branch with a pull request shows its marker on the Branch Graph and a button in its column's header, which open its column", async () => {

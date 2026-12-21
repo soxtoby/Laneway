@@ -10,7 +10,7 @@ import type { FetchRequest, PullProgress, PullRequest } from "@laneway/shared"
 import type { PublishProgress, PublishRequest } from "@laneway/shared"
 import type { RecoveryRequest } from "@laneway/shared"
 import type { HistoricalEditRequest } from "@laneway/shared"
-import type { BranchPullRequestsRequest, PullRequestCommitsRequest, PullRequestListRequest } from "@laneway/shared"
+import type { BranchPullRequestsRequest, CommitAuthorsRequest, PullRequestCommitsRequest, PullRequestListRequest } from "@laneway/shared"
 import { contextBridge, ipcRenderer } from "electron"
 
 contextBridge.exposeInMainWorld("laneway", {
@@ -130,6 +130,7 @@ contextBridge.exposeInMainWorld("laneway", {
         ipcRenderer.invoke("github:pull-request", repositoryId, remote, number),
     branchPullRequests: (repositoryId: string, request: BranchPullRequestsRequest) => ipcRenderer.invoke("github:branch-pull-requests", repositoryId, request),
     pullRequestCommits: (repositoryId: string, request: PullRequestCommitsRequest) => ipcRenderer.invoke("github:pull-request-commits", repositoryId, request),
+    commitAuthors: (repositoryId: string, request: CommitAuthorsRequest) => ipcRenderer.invoke("github:commit-authors", repositoryId, request),
     installUpdate: () => ipcRenderer.invoke("update:install"),
     onUpdateReady: (listener: (update: { version: string }) => void) => {
         let handler = (_event: Electron.IpcRendererEvent, update: { version: string }) => listener(update)

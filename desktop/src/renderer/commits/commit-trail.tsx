@@ -1,6 +1,6 @@
-import type { BranchGraph, BranchGraphBranchNode, BranchHistoryCommit, ComparisonRef, FileListView } from "@laneway/shared"
+import type { BranchGraph, BranchGraphBranchNode, BranchHistoryCommit, ComparisonRef, FileListView, ProviderUser } from "@laneway/shared"
 import clsx from "clsx"
-import { useState } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import { movableBase, moveIntoBaseLabel } from "../branch-graph/local-branches"
 import { RemovedCommits } from "../changes/removed-commits"
@@ -15,6 +15,7 @@ import { offersPublish, type Publish, publishRef } from "../sync/publish"
 import { PublishButton } from "../sync/publish-control"
 import { PullButton } from "../sync/pull-control"
 import { incoming, type PullLatest } from "../sync/pull-latest"
+import { Avatar } from "../ui/avatar"
 import { CommitAge } from "../ui/commit-age"
 import { CommitCopyItems, commitMessage, parentLabel } from "../ui/commit-menu"
 import { Hint, IconButton, MoreMenu } from "../ui/controls"
@@ -33,9 +34,20 @@ import { comparisonCommit } from "../workspace/comparison-columns"
 import { authoredBy, authorInitials } from "./commit-authors"
 import type { Reword } from "./reword"
 
+/** Who the repository's provider says commits' authors are there. */
+export interface CommitAuthorUsers {
+    subscribe(listener: () => void): () => void
+    /** The provider's user for an author's email, once it is known. */
+    user(email: string): ProviderUser | undefined
+    /** Finds out who wrote a commit, where the provider can say. */
+    ask(repositoryId: string, remote: string | undefined, commit: BranchHistoryCommit): void
+}
+
 export interface CommitTrailProps {
     column: Extract<ColumnView, { kind: "branch" }>
     graph: BranchGraph
+    /** Whose picture a commit's author badge shows. */
+    users: CommitAuthorUsers
     inspected?: ColumnInspection
     inspection: Inspection
     /** The column's worktree, which copied paths start from. */
@@ -327,6 +339,15 @@ function TrailCommit(props: StackBranchProps & { commit: BranchHistoryCommit; pr
     let scope = useTransferScope()
     let canChange = scope && !branch.remoteOnly && !commit.conflictId && commit.parentIds.length <= 1
     let canMerge = previous && previous.objectId == commit.parentIds[0] && previous.parentIds.length <= 1 && !previous.conflictId
+    // The developer's own commits stay plain, so other people's stand out.
+    let { users, repositoryId } = props
+    let { selectedRemote } = props.graph
+    let others = !authoredBy(props.graph.authorIdentities, commit.authorEmail)
+    let user = useSyncExternalStore(users.subscribe, () => others ? users.user(commit.authorEmail) : undefined)
+    useEffect(() => {
+        if (others)
+            users.ask(repositoryId, selectedRemote, commit)
+    }, [users, repositoryId, selectedRemote, commit, others])
     let act = (action: keyof typeof commitActionLabels) =>
         void scope?.composition.actOnCommit(scope.repositoryId, {
             action,
@@ -421,12 +442,15 @@ function TrailCommit(props: StackBranchProps & { commit: BranchHistoryCommit; pr
                             </span>
                         </Hint>
                     )}
-                    {/* The developer's own commits stay plain, so other people's stand out. */}
-                    {!authoredBy(props.graph.authorIdentities, commit.authorEmail) && (
-                        <Hint text={`${commit.authorName} <${commit.authorEmail}>`}>
-                            <span className="commit-author" role="img" aria-label={`Authored by ${commit.authorName}`}>
-                                {authorInitials(commit.authorName, commit.authorEmail)}
-                            </span>
+                    {others && (
+                        <Hint text={`${commit.authorName} <${commit.authorEmail}>${user ? `\n${user.login} on GitHub` : ""}`}>
+                            <Avatar
+                                className="commit-author"
+                                role="img"
+                                aria-label={`Authored by ${commit.authorName}`}
+                                url={user?.avatarUrl}
+                                initials={authorInitials(commit.authorName, commit.authorEmail)}
+                            />
                         </Hint>
                     )}
                 </AriaButton>

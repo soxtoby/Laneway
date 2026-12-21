@@ -240,6 +240,7 @@ export function fakeLaneway(overrides: Partial<Window["laneway"]> = {}): Window[
         readPullRequest: async () => ({ ok: false, error: { code: "signed-out", message: "Not signed in to GitHub" } }),
         branchPullRequests: async () => ({ ok: true, value: {} }),
         pullRequestCommits: async () => ({ ok: false, error: { code: "signed-out", message: "Not signed in to GitHub" } }),
+        commitAuthors: async () => ({ ok: true, value: {} }),
         setFileListView: async view => view,
         setShowCommitAges: async shown => shown,
         setGraphWidth: async width => width,

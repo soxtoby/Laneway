@@ -146,6 +146,7 @@ export function ColumnBody({ controller, repositoryId, graph, column, inspected,
                     <CommitTrail
                         column={column}
                         graph={graph}
+                        users={controller.commitUsers}
                         inspected={inspected}
                         inspection={inspection}
                         root={path}

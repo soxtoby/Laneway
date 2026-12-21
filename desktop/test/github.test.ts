@@ -240,6 +240,56 @@ test("GitHub gives a branch its open pull request, and a merged one only while t
     expect(asked.at(-1)!.variables).toMatchObject({ owner: "octo", name: "widgets", b0: "open", b3: "fork" })
 })
 
+test("GitHub says who wrote the commits it holds: its user for each author, nobody for an author it doesn't know, and nothing for a commit it lacks", async () => {
+    let { sut } = await gitHub("https://github.com/octo/widgets.git")
+    let [known, unknown, missing, blob] = ["a", "b", "c", "d"].map(digit => digit.repeat(40))
+    answer = () => ({
+        repository: {
+            c0: { author: { user: { login: "hubot", avatarUrl: "https://avatars.example/hubot?s=64" } } },
+            c1: { author: { user: null } },
+            c2: null,
+            // An object that isn't a commit.
+            c3: {},
+        },
+    })
+
+    let result = await sut.commitAuthors("repo", { objectIds: [known!, unknown!, missing!, blob!] })
+
+    expect(result).toEqual({ ok: true, value: { [known!]: { login: "hubot", avatarUrl: "https://avatars.example/hubot?s=64" }, [unknown!]: null } })
+    expect(asked.at(-1)!.variables).toEqual({ owner: "octo", name: "widgets", c0: known, c1: unknown, c2: missing, c3: blob })
+    // The commits name their authors; no email is sent.
+    expect(asked.at(-1)!.query).toContain("author { user { login avatarUrl(size: 64) } }")
+})
+
+test("GitHub answers for a commit that was never pushed with one its author did push", async () => {
+    let { sut, root } = await gitHub("https://github.com/octo/widgets.git")
+    let authored = (name: string, email: string, subject: string) => {
+        git(root, "-c", `user.name=${name}`, "-c", `user.email=${email}`, "commit", "-q", "--allow-empty", "-m", subject)
+        return git(root, "rev-parse", "HEAD")
+    }
+    let pushed = authored("Alex Rivera", "Alex@Example.test", "Pushed")
+    git(root, "update-ref", "refs/remotes/origin/main", pushed)
+    let rewritten = authored("Alex Rivera", "alex@example.test", "Pushed once, then rewritten")
+    let local = authored("Alex Rivera", "alex@example.test", "Not pushed")
+    let stranger = authored("Sam Doe", "sam@example.test", "A stranger's, not pushed")
+    let alex = { login: "arivera", avatarUrl: "https://avatars.example/arivera?s=64" }
+    // GitHub holds only what was pushed.
+    answer = (_query, variables) => ({
+        repository: Object.fromEntries(
+            Object.entries(variables).filter(([name]) => /^c\d+$/.test(name)).map((
+                [name, objectId],
+            ) => [name, objectId == pushed ? { author: { user: alex } } : null]),
+        ),
+    })
+    asked = []
+
+    let result = await sut.commitAuthors("repo", { objectIds: [rewritten], unpushed: [local, stranger] })
+
+    expect(result).toEqual({ ok: true, value: { [rewritten]: alex, [local]: alex } })
+    // GitHub is never asked about a commit that wasn't pushed.
+    expect(asked.map(request => Object.values(request.variables).slice(2))).toEqual([[rewritten], [pushed]])
+})
+
 test("GitHub signs out once GitHub no longer accepts the sign-in", async () => {
     let { sut } = await gitHub("https://github.com/octo/widgets.git")
     answer = () => new Response("{}", { status: 401 })

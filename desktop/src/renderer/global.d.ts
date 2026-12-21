@@ -10,7 +10,7 @@ import type { PublishActionResult, PublishProgress, PublishRequest } from "@lane
 import type { RecoveryActionResult, RecoveryRequest } from "@laneway/shared"
 import type { HistoricalEditActionResult, HistoricalEditRequest } from "@laneway/shared"
 import type { GitLockfileRemovalResult } from "@laneway/shared"
-import type { BranchPullRequestsRequest, GitHubSignInResult, GitHubSignInStart, GitHubState, ProviderRepository, ProviderResult, PullRequestCommits, PullRequestCommitsRequest, PullRequestDetails, PullRequestListRequest, PullRequestPage, PullRequestSummary } from "@laneway/shared"
+import type { BranchPullRequestsRequest, CommitAuthors, CommitAuthorsRequest, GitHubSignInResult, GitHubSignInStart, GitHubState, ProviderRepository, ProviderResult, PullRequestCommits, PullRequestCommitsRequest, PullRequestDetails, PullRequestListRequest, PullRequestPage, PullRequestSummary } from "@laneway/shared"
 
 interface EngineStatusReady {
     state: "ready"
@@ -178,6 +178,8 @@ declare global {
             branchPullRequests(repositoryId: string, request: BranchPullRequestsRequest): Promise<ProviderResult<Record<string, PullRequestSummary>>>
             /** The commits a pull request's diff runs between, fetched from the remote when the repository lacks them. */
             pullRequestCommits(repositoryId: string, request: PullRequestCommitsRequest): Promise<ProviderResult<PullRequestCommits>>
+            /** Who on GitHub wrote commits its remote holds, which GitHub tells from their authors' emails. */
+            commitAuthors(repositoryId: string, request: CommitAuthorsRequest): Promise<ProviderResult<CommitAuthors>>
             /** Quits, installs the downloaded update, and starts the new version. */
             installUpdate(): Promise<void>
             /** Fires once a newer Laneway has downloaded. */

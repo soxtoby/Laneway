@@ -1,5 +1,6 @@
-import type { PullRequestAuthorFilter, PullRequestStateFilter, PullRequestSummary } from "@laneway/shared"
+import type { ProviderUser, PullRequestAuthorFilter, PullRequestStateFilter, PullRequestSummary } from "@laneway/shared"
 import { GridList } from "react-aria-components"
+import { Avatar, loginInitial } from "../ui/avatar"
 import { ColumnDivider } from "../ui/column-divider"
 import { CommitAge } from "../ui/commit-age"
 import { Hint, IconButton } from "../ui/controls"
@@ -170,7 +171,7 @@ function PullRequestRow({ pullRequest, pullRequests, openLink }: {
                         </Hint>
                         <span className="pull-request-row-details">
                             <span>#{number}</span>
-                            {author && <span>{author.login}</span>}
+                            {author && <Author user={author} />}
                             <Hint text={headRef}>
                                 <span className="pull-request-row-branch">{headRef}</span>
                             </Hint>
@@ -181,6 +182,16 @@ function PullRequestRow({ pullRequest, pullRequests, openLink }: {
                 </div>
             )}
         </DenseRow>
+    )
+}
+
+/** Someone on GitHub: their picture beside their login. */
+export function Author({ user, strong }: { user: ProviderUser; strong?: boolean }) {
+    return (
+        <span className="pull-request-author">
+            <Avatar aria-hidden url={user.avatarUrl} initials={loginInitial(user.login)} />
+            {strong ? <strong>{user.login}</strong> : user.login}
+        </span>
     )
 }
 

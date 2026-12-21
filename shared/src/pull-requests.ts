@@ -40,8 +40,10 @@ export interface ProviderRepository {
 
 export type PullRequestState = "open" | "merged" | "closed"
 
-export interface PullRequestAuthor {
+/** Someone on the provider: a pull request's or comment's author, or the user a commit's author is there. */
+export interface ProviderUser {
     login: string
+    /** Their picture, at the size a badge shows it. */
     avatarUrl?: string
 }
 
@@ -53,7 +55,7 @@ export interface PullRequestSummary {
     state: PullRequestState
     draft: boolean
     /** Absent once its author's account is gone. */
-    author?: PullRequestAuthor
+    author?: ProviderUser
     /** The branch it proposes, as its repository names it. */
     headRef: string
     headObjectId: string
@@ -71,7 +73,7 @@ export interface PullRequestSummary {
 /** One thing said on a pull request: a comment, a review's summary, or a comment on a line of its diff. */
 export interface PullRequestComment {
     id: string
-    author?: PullRequestAuthor
+    author?: ProviderUser
     /** GitHub Flavored Markdown. */
     body: string
     createdAt: string
@@ -141,6 +143,21 @@ export let PullRequestCommitsRequestSchema = z.object({
     baseObjectId: objectId,
 })
 export type PullRequestCommitsRequest = z.infer<typeof PullRequestCommitsRequestSchema>
+
+export let CommitAuthorsRequestSchema = z.object({
+    remote: z.string().min(1).optional(),
+    /** Commits the provider can hold, having been pushed. */
+    objectIds: z.array(objectId).max(100),
+    /** Commits that were never pushed, which the provider isn't asked about: a pushed commit of each one's author answers for it. */
+    unpushed: z.array(objectId).max(100).optional(),
+})
+export type CommitAuthorsRequest = z.infer<typeof CommitAuthorsRequestSchema>
+
+/**
+ * The provider's user behind each commit's author, by commit: `null` where the provider holds the commit but knows no
+ * user by its author's email, and nothing for a commit it doesn't hold.
+ */
+export type CommitAuthors = Record<string, ProviderUser | null>
 
 /** The commits a pull request's diff runs between, here in the repository: from where it left its base to its head. */
 export interface PullRequestCommits {

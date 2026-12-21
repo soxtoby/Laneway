@@ -1,4 +1,4 @@
-import { BranchPullRequestsRequestSchema, PullRequestCommitsRequestSchema, PullRequestListRequestSchema } from "@laneway/shared"
+import { BranchPullRequestsRequestSchema, CommitAuthorsRequestSchema, PullRequestCommitsRequestSchema, PullRequestListRequestSchema } from "@laneway/shared"
 import { ipcMain } from "electron"
 import type { GitHub } from "../github"
 import type { OpenRepositories } from "../repositories"
@@ -42,6 +42,11 @@ export function registerGitHubHandlers(github: GitHub, repositories: OpenReposit
     ipcMain.handle(
         "github:branch-pull-requests",
         (_event, repositoryId: string, request: unknown) => github.branchPullRequests(repositoryId, BranchPullRequestsRequestSchema.parse(request)),
+    )
+
+    ipcMain.handle(
+        "github:commit-authors",
+        (_event, repositoryId: string, request: unknown) => github.commitAuthors(repositoryId, CommitAuthorsRequestSchema.parse(request)),
     )
 
     ipcMain.handle(

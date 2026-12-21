@@ -10,6 +10,7 @@ import { type CommitComposer, createCommitComposer } from "../commits/commit-com
 import { createReword, type Reword } from "../commits/reword"
 import { orderedFiles } from "../inspection/file-list-view"
 import { createInspection, type Inspection } from "../inspection/inspection"
+import { type CommitUsers, createCommitUsers } from "../pull-requests/commit-users"
 import { createGitHub, type GitHub } from "../pull-requests/github"
 import { createPullRequests, type PullRequests } from "../pull-requests/pull-requests"
 import { createRepositoryChanges, type RepositoryChanges } from "../repositories/repository-changes"
@@ -26,6 +27,7 @@ import { type Conflicts, createConflicts } from "../sync/conflicts"
 import { createPublish, type Publish } from "../sync/publish"
 import { createPullLatest, type PullLatest } from "../sync/pull-latest"
 import { createTours, type Tours } from "../tours/tours"
+import { type Avatars, createAvatars } from "../ui/avatar"
 import { copyText } from "../ui/file-paths"
 import { type BranchWorkspace, createBranchWorkspace } from "../workspace/branch-workspace"
 import { createHistoryFeedback } from "../workspace/history-feedback"
@@ -90,6 +92,10 @@ export interface AppController extends Store<AppSnapshot> {
     readonly github: GitHub
     /** Each repository's pull requests, read from GitHub once signed in. */
     readonly pullRequests: PullRequests
+    /** Who on GitHub wrote the commits that show. */
+    readonly commitUsers: CommitUsers
+    /** The pictures of people on GitHub. */
+    readonly avatars: Avatars
     /** Resolving conflicts that rewrites deferred. */
     readonly conflicts: Conflicts
     readonly pull: PullLatest
@@ -442,6 +448,8 @@ export function createAppController(api: Api): AppController {
     let lens = createCommandLens({ api, workspace: () => ready()?.workspace })
     let github = createGitHub({ api, settingsChanged: settings => settingsController.load(settings) })
     let pullRequests = createPullRequests({ api, columns, github })
+    let commitUsers = createCommitUsers({ api, github, pullRequests })
+    let avatars = createAvatars(url => api.readRemoteImage(url))
 
     // The active repository's open columns' local branches; a column showing a remote branch has no stack to update.
     let openBranches = () =>
@@ -560,6 +568,8 @@ export function createAppController(api: Api): AppController {
         tours,
         github,
         pullRequests,
+        commitUsers,
+        avatars,
         conflicts,
         pull,
         fetching,
@@ -804,6 +814,8 @@ export function createAppController(api: Api): AppController {
             changes.dispose()
             publish.dispose()
             tours.dispose()
+            commitUsers.dispose()
+            avatars.dispose()
             pullRequests.dispose()
             for (let stop of unsubscribe)
                 stop()

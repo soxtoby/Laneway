@@ -27,7 +27,7 @@ let rendererModules = {
         "test-files",
     ],
     inspection: ["diff-column", "diff-readers", "file-history", "file-list", "file-list-view", "file-tree", "inspection"],
-    "pull-requests": ["github", "github-offer", "pull-request-column", "pull-requests", "pull-requests-panel"],
+    "pull-requests": ["commit-users", "github", "github-offer", "pull-request-column", "pull-requests", "pull-requests-panel"],
     repositories: [
         "icon-choice",
         "icon-pickers",
@@ -60,6 +60,7 @@ let rendererModules = {
     ],
     tours: ["tour-column", "tour-generation", "tours"],
     ui: [
+        "avatar",
         "column-divider",
         "commit-age",
         "commit-menu",
