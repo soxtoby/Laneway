@@ -864,6 +864,81 @@
     }
 }
 
+.markdown-diagram {
+    --bg: var(--gray-50);
+    --_text: var(--text-color);
+    --_text-sec: var(--text-color);
+    --_text-muted: var(--text-color-placeholder);
+    --_text-faint: var(--gray-500);
+    --_line: var(--tour-edge);
+    --_arrow: var(--gray-600);
+    --_node-fill: var(--bg);
+    --_node-stroke: var(--border-color);
+    --_group-fill: var(--bg);
+    --_group-hdr: var(--gray-100);
+    --_inner-stroke: var(--border-color);
+    --_key-badge: var(--gray-200);
+
+    overflow: auto;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg);
+    font-family: var(--font-family-mono);
+
+    svg {
+        display: block;
+        margin: auto;
+    }
+
+    .dim {
+        opacity: 0.3;
+    }
+
+    [data-id] {
+        cursor: pointer;
+    }
+
+    [data-shape="rectangle"] > rect {
+        rx: 6px;
+    }
+
+    .active {
+        --_node-stroke: var(--tour-active);
+        --_node-fill: var(--tour-active-wash);
+        --_line: var(--tour-active);
+    }
+
+    /* Mask the line behind the text without drawing a box around the label. */
+    .edge-label rect,
+    svg:has(> .er-relationship) > rect:has(+ text) {
+        stroke: none;
+    }
+
+    .edge-label text {
+        fill: var(--text-color-placeholder);
+        font-weight: 400;
+    }
+
+    .edge.active,
+    .message.active > :is(line, path) {
+        stroke-width: 1.6;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+        .edge.active[data-arrow-end="true"][data-arrow-start="false"],
+        .message.active > :is(line, path) {
+            stroke-dasharray: 4 2;
+            animation: diagram-flow 0.7s linear infinite;
+        }
+    }
+}
+
+@keyframes diagram-flow {
+    to {
+        stroke-dashoffset: -12;
+    }
+}
+
 .markdown-picture {
     display: inline-flex;
     align-items: center;

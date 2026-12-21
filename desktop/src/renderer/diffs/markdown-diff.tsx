@@ -13,6 +13,7 @@ import { imageMimeType } from "./image-files"
 import { type MarkdownVersions, oldDocumentPath, type RenderedMarkdown, renderMarkdown } from "./markdown-files"
 import { type PictureSource, pictureSource, usePicture } from "./markdown-pictures"
 import { markdownCells, markMarkdown } from "./markdown-search"
+import { MarkdownPre, mermaidSource } from "./mermaid"
 
 /** What a rendered Markdown diff reads: the document's versions, the pictures it shows, and where its links go. */
 export interface MarkdownReader {
@@ -203,6 +204,7 @@ function collapse(rows: DiffRow[], expanded: ReadonlySet<number>, activeBlock?: 
 }
 
 let components: Partial<Components> = {
+    pre: MarkdownPre,
     a: MarkdownLink,
     div: MarkdownDiv,
     p: MarkdownParagraph,
@@ -222,6 +224,8 @@ function sided(node: ElementContent, side: Side): ElementContent {
         return node
     let own = node.properties.dataDiff == "removed" ? "old" : side
     let properties = { ...node.properties, title: undefined, ...node.tagName == "img" ? { dataSide: own } : {} }
+    if (node.tagName == "pre")
+        Object.assign(properties, { dataMermaid: mermaidSource(node.children[0], side == "old") })
     return { ...node, properties, children: node.children.map(child => sided(child, own)) }
 }
 

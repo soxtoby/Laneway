@@ -18,7 +18,7 @@ app.on("browser-window-created", (_event, window) => {
         try {
             let page = script => window.webContents.executeJavaScript(script)
             let pause = ms => new Promise(resolve => setTimeout(resolve, ms))
-            await page(`(async () => {
+            let failure = await page(`(async () => {
                 const wait = async (predicate, what) => {
                     for (let i = 0; i < 300; i++) {
                         const result = predicate();
@@ -30,7 +30,25 @@ app.on("browser-window-created", (_event, window) => {
                 (await wait(() => document.querySelector('[aria-label="Open guide.md in diff column"]'), 'the row of guide.md')).click();
                 await wait(() => document.querySelector('.diff-column .markdown-diff [data-diff]'), 'the rendered diff of guide.md');
                 await wait(() => [...document.querySelectorAll('.diff-column .markdown-cell')].some(cell => cell.textContent.includes('Notes paragraph')), 'the rendered diff of notes.md');
-            })()`)
+                const svg = await wait(() => document.querySelector('.diff-column [aria-label="Mermaid diagram"]'), 'Mermaid diagram');
+                const node = svg.querySelector('[data-id="A"]');
+                const code = svg.closest('.markdown-cell').querySelector('pre');
+                if (svg.querySelector('[data-id="Old"]') || !code?.textContent.includes('A-->Old') || !code.textContent.includes('A-->|new|B-->C'))
+                    throw new Error('Expected the new diagram and both versions of the source');
+                const edge = svg.querySelector('.edge[data-from="A"]');
+                if (getComputedStyle(edge).strokeWidth != '1.6px' || getComputedStyle(svg.querySelector('.edge-label rect')).stroke != 'none')
+                    throw new Error('Expected a compact arrow and borderless label');
+                node.focus({ preventScroll: true });
+                if (!svg.getBoundingClientRect().width || !edge.classList.contains('active') || getComputedStyle(svg.querySelector('[data-id="C"]')).opacity != '0.3')
+                    throw new Error('Expected focus to trace A to B and dim C');
+                if (matchMedia('(prefers-reduced-motion: no-preference)').matches && !edge.getAnimations().length)
+                    throw new Error('Expected animated flow');
+                node.blur();
+                if (edge.classList.contains('active') || svg.querySelector('style, [style], a, script'))
+                    throw new Error('Expected an inactive diagram without embedded styles or links');
+            })().catch(String)`)
+            if (failure)
+                throw new Error(failure)
 
             // The point just inside the start or end of the text of the first rendered block on `side` holding `text`.
             let point = (text, edge, side) =>

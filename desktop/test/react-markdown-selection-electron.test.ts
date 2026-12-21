@@ -18,11 +18,14 @@ test(
             git("config", "commit.gpgsign", "false")
             let guide = (middle: string) => `# Guide\n\nFirst kept paragraph.\n\n${middle} middle paragraph.\n\nLast kept paragraph.\n`
             await writeFile(join(directory, "repository", "guide.md"), guide("Old"))
-            await writeFile(join(directory, "repository", "notes.md"), "Notes paragraph, first draft.\n")
+            await writeFile(join(directory, "repository", "notes.md"), "Notes paragraph, first draft.\n\n~~~mermaid\nflowchart LR\nA-->Old\n~~~\n")
             git("add", ".")
             git("commit", "-q", "-m", "Add the guide")
             await writeFile(join(directory, "repository", "guide.md"), guide("New"))
-            await writeFile(join(directory, "repository", "notes.md"), "Notes paragraph, second draft.\n")
+            await writeFile(
+                join(directory, "repository", "notes.md"),
+                "Notes paragraph, second draft.\n\n~~~mermaid\nflowchart LR\nA-->|new|B-->C\nlinkStyle 0 stroke:#25a048,stroke-width:4px\n~~~\n",
+            )
             await writeFile(
                 join(directory, "workspace.json"),
                 JSON.stringify({

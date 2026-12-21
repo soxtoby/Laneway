@@ -4,6 +4,8 @@
 
 ### Added
 
+- Render Mermaid flowcharts, state, sequence, class and ER diagrams in Markdown diffs. Hover or focus a node to trace its connections.
+
 - As you scroll through a code diff, the first lines of enclosing classes, functions, and conditions stay pinned above the code, even when unchanged and folded away. Click a header to jump to its line.
 
 - **Open or generate tour** in a diff column opens a guided review with screenshots, focused diffs and a code map. A tour without screenshots says why on its overview. While a tour generates, a small card shows what the agent is thinking and saying, which you can hide, and **Cancel** stops it. The agent approves its own tool use in Claude's Auto mode or Codex's Auto review, so Laneway asks you only about requests the agent passes on. Laneway reopens the saved tour for the same diff, even after a restart. Use **Regenerate tour** to replace it. A tour stays on this computer. Choose your model in **Settings → Tours**.
