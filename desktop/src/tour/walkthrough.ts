@@ -1,4 +1,4 @@
-import { z } from "zod"
+import { type FromSchema, type Parsed, readJson } from "./json-schema"
 import { drawMarks } from "./marks"
 import { decodePng, encodePng, pngText } from "./png"
 
@@ -10,36 +10,58 @@ import { decodePng, encodePng, pngText } from "./png"
 export let walkthroughKeyword = "laneway-walkthrough"
 export let walkthroughVersion = 1
 
-let id = z.string().regex(/^[A-Za-z0-9][\w.-]*$/, "Use letters, digits, '_', '-' and '.', starting with a letter or digit")
-let text = z.string().trim().min(1)
+let id = { type: "string", pattern: String.raw`^[A-Za-z0-9][\w.-]*$` } as const
+let text = { type: "string", minLength: 1 } as const
 
-let hotspot = z.strictObject({
-    x: z.number().nonnegative(),
-    y: z.number().nonnegative(),
-    w: z.number().positive(),
-    h: z.number().positive(),
-    label: text.meta({ description: "What it does, as its note says" }),
-    to: id.nullish().meta({ description: "The screen it leads to; without one, its note only says what it does" }),
-}).meta({ description: "A clickable area, in the screenshot's pixels" })
+let hotspot = {
+    type: "object",
+    description: "A clickable area, in the screenshot's pixels",
+    properties: {
+        x: { type: "number", minimum: 0 },
+        y: { type: "number", minimum: 0 },
+        w: { type: "number", exclusiveMinimum: 0 },
+        h: { type: "number", exclusiveMinimum: 0 },
+        label: { ...text, description: "What it does, as its note says" },
+        to: { description: "The screen it leads to; without one, its note only says what it does", anyOf: [id, { type: "null" }] },
+    },
+    required: ["x", "y", "w", "h", "label"],
+    additionalProperties: false,
+} as const
 
-let screen = z.strictObject({
-    id,
-    title: text,
-    image: z.string().regex(/^screens\/[\w.-]+\.png$/).meta({ description: "A PNG in screens/ beside the file, such as screens/menu.png" }),
-    col: z.number().nonnegative().meta({ description: "Its step down the flow of screens, from 0" }),
-    row: z.number().nonnegative().meta({ description: "Its place across that step, from 0" }),
-    entry: text.optional().meta({ description: "How a user arrives at it" }),
-    hotspots: z.array(hotspot).optional(),
-})
+let screen = {
+    type: "object",
+    properties: {
+        id,
+        title: text,
+        image: { type: "string", pattern: String.raw`^screens/[\w.-]+\.png$`, description: "A PNG in screens/ beside the file, such as screens/menu.png" },
+        col: { type: "number", minimum: 0, description: "Its step down the flow of screens, from 0" },
+        row: { type: "number", minimum: 0, description: "Its place across that step, from 0" },
+        entry: { ...text, description: "How a user arrives at it" },
+        hotspots: { type: "array", items: hotspot },
+    },
+    required: ["id", "title", "image", "col", "row"],
+    additionalProperties: false,
+} as const
+
+/** The JSON Schema of the fields a walkthrough is written from. */
+export let walkthroughSchema = {
+    $schema: "https://json-schema.org/draft/2020-12/schema",
+    title: "Screenshot walkthrough source",
+    type: "object",
+    properties: {
+        overview: {
+            type: "object",
+            properties: { walkIntro: { ...text, description: "How to walk through the app, such as who to sign in as" } },
+            additionalProperties: {},
+        },
+        screens: { type: "array", minItems: 1, items: screen },
+    },
+    required: ["screens"],
+    additionalProperties: {},
+} as const
 
 /** What a walkthrough is written from. */
-export let WalkthroughSource = z.looseObject({
-    overview: z.looseObject({ walkIntro: text.optional().meta({ description: "How to walk through the app, such as who to sign in as" }) }).optional(),
-    screens: z.array(screen).min(1),
-}).meta({ title: "Screenshot walkthrough source" })
-export type WalkthroughSource = z.infer<typeof WalkthroughSource>
-
-export type Parsed<T> = { ok: true; value: T } | { ok: false; problems: string[] }
+export type WalkthroughSource = FromSchema<typeof walkthroughSchema>
 
 // A tour holds its screens with more than a walkthrough shows of them. Laneway writes a generated tour's walkthrough from the tour.
 let tourOnly = ["short", "requests", "path"]
@@ -52,20 +74,7 @@ export function parseWalkthroughSource(input: unknown): Parsed<WalkthroughSource
         )
         input = { ...input as object, screens: walked }
     }
-    let result = WalkthroughSource.safeParse(input)
-    return result.success ? { ok: true, value: result.data } : {
-        ok: false,
-        problems: result.error.issues.map(issue => `${issuePath(issue.path)}: ${issue.message}`),
-    }
-}
-
-/** The JSON Schema of the fields a walkthrough is written from. */
-export function walkthroughSchema() {
-    return z.toJSONSchema(WalkthroughSource, { target: "draft-2020-12" })
-}
-
-function issuePath(path: PropertyKey[]) {
-    return path.reduce<string>((text, part) => typeof part == "number" ? `${text}[${part}]` : text ? `${text}.${String(part)}` : String(part), "") || "(top)"
+    return readJson(walkthroughSchema, input)
 }
 
 export interface Area {
@@ -102,11 +111,6 @@ let caption = new RegExp(String.raw`^\*\*(${numberPattern})\s*[·:–—-]\s*(.+
 let note = new RegExp(String.raw`^\s*[-*+]\s+\*\*([A-Z])\*\*\s+(.+?)(?:\s*(?:→|->|=>)\s*\*\*(${numberPattern})\*\*)?\s*$`)
 let picture = /!\[[^\]]*\]\(\s*<?([^)\s>]+)|<img\b[^>]*\bsrc=["']([^"']+)["']/i
 
-let areas = z.object({
-    version: z.literal(walkthroughVersion),
-    areas: z.record(z.string().regex(/^[A-Z]$/), z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() })),
-})
-
 /** Writes a walkthrough from a tour's screens. `read` gives a screenshot's bytes, by its path in the source. */
 export function writeWalkthrough(source: WalkthroughSource, read: (image: string) => Uint8Array): Parsed<Walkthrough> {
     let problems = sourceProblems(source)
@@ -133,10 +137,28 @@ export function readWalkthrough(markdown: string): WalkthroughScreen[] {
 export function screenshotAreas(bytes: Uint8Array): Record<string, Area> | undefined {
     let text = pngText(bytes, walkthroughKeyword)
     try {
-        return text == undefined ? undefined : areas.safeParse(JSON.parse(text)).data?.areas
+        return text == undefined ? undefined : heldAreas(JSON.parse(text))
     } catch {
         return undefined
     }
+}
+
+function heldAreas(held: unknown) {
+    if (!isRecord(held) || held.version !== walkthroughVersion || !isRecord(held.areas))
+        return undefined
+    let given = Object.entries(held.areas)
+    let areas = given.flatMap(([letter, area]) =>
+        /^[A-Z]$/.test(letter) && isArea(area) ? [[letter, { x: area.x, y: area.y, w: area.w, h: area.h }] as const] : []
+    )
+    return areas.length == given.length ? Object.fromEntries(areas) : undefined
+}
+
+function isArea(value: unknown): value is Area {
+    return isRecord(value) && ["x", "y", "w", "h"].every(side => Number.isFinite(value[side]))
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value == "object" && value != null && !Array.isArray(value)
 }
 
 /** Each screen's number, by its id: its step down the flow, then its place across that step when it isn't the first. */

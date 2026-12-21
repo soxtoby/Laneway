@@ -110,6 +110,10 @@ describe("screenshot-walkthrough", () => {
         expect(imported.length > 0 && imported.every(name => name!.startsWith("node:"))).toBe(true)
     })
 
+    test("carries no library, only Laneway's own code", () => {
+        expect(readFileSync(bundle, "utf8")).not.toContain("node_modules")
+    })
+
     test("on an unknown command, prints how to use it and fails", () => {
         let result = run("publish")
 

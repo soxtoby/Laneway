@@ -1,15 +1,14 @@
 // Bundles the walkthrough tool into one file that runs on Node alone, beside the skill that ships it: bun run build:skill. The
 // bundle is committed, so installing the skill installs the tool; a test fails when the committed bundle isn't what
 // this source builds.
-import { readFileSync, writeFileSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { writeFileSync } from "node:fs"
+import { resolve } from "node:path"
 
 let desktop = resolve(import.meta.dir, "..")
 export let skillTool = resolve(desktop, "../skills/screenshot-walkthrough/screenshot-walkthrough.mjs")
 
-/** The bundle's text: the tool, and the licence of the library it carries. */
+/** The bundle's text. */
 export async function buildTool() {
-    let zod = readFileSync(resolve(dirname(Bun.resolveSync("zod/package.json", desktop)), "LICENSE"), "utf8").trim()
     // Bun writes the paths in its comments from the working directory, so the bundle is built from the repository's
     // root, wherever this runs.
     let working = process.cwd()
@@ -20,7 +19,7 @@ export async function buildTool() {
             entrypoints: [resolve(desktop, "src/tour/walkthrough-main.ts")],
             target: "node",
             format: "esm",
-            banner: `#!/usr/bin/env node\n// screenshot-walkthrough, from Laneway's desktop app. It carries zod, under this licence:\n/*\n${zod}\n*/`,
+            banner: "#!/usr/bin/env node\n// screenshot-walkthrough, from Laneway's desktop app.",
         })
     } finally {
         process.chdir(working)

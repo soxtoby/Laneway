@@ -8,6 +8,8 @@ The format and both tools are in `desktop/src/tour/`, which imports nothing of E
 
 `bun run build:skill` bundles the walkthrough tool into `skills/screenshot-walkthrough/screenshot-walkthrough.mjs`, one file that runs on Node 20 or later and nothing else, beside the skill that ships it ([ADR 0036](adr/0036-ship-the-tour-authoring-skill-from-this-repository.md)). The bundle is committed, and a test fails when it isn't what the source builds, so run it and commit the bundle with any change to what it's built from.
 
+The bundle is installed with the skill, so it carries no library: the walkthrough's fields are a JSON Schema in `walkthrough.ts`, which `json-schema.ts` reads a source against. The tour format, which only the desktop app bundles, keeps zod.
+
 An author's agent writes a walkthrough with the skill, installed pinned to a release: `npx skills add soxtoby/Laneway@v<version> --skill screenshot-walkthrough`.
 
 ```sh

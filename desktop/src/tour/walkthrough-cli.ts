@@ -30,7 +30,7 @@ export function main(args: string[]) {
         return command || values.help ? 0 : 2
     }
     if (command == "schema" && positionals.length == 1) {
-        console.log(JSON.stringify(walkthroughSchema(), undefined, 2))
+        console.log(JSON.stringify(walkthroughSchema, undefined, 2))
         return 0
     }
     if (command == "write" && target && positionals.length == 2)
