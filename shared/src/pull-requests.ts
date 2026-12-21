@@ -86,6 +86,8 @@ export interface PullRequestThread {
     path: string
     /** The line it's on, or was on before the diff moved on from it. */
     line?: number
+    /** The side of the diff that line is on, while the diff still holds it: none once the thread is outdated. */
+    side?: "old" | "new"
     resolved: boolean
     outdated: boolean
     comments: PullRequestComment[]

@@ -4,8 +4,8 @@ let { join } = require("node:path")
 let { pathToFileURL } = require("node:url")
 
 // Opens guide.md's rendered diff in the built app's diff column and drags across it with the window's own pointer
-// input, unified and then side by side, reporting what each drag selected; react-markdown-selection-electron.test.ts
-// checks the report.
+// input, unified and then side by side, reporting what each drag selected, then clicks the summary of a folded section
+// in notes.md; react-markdown-selection-electron.test.ts checks the report.
 let [directory, productionMain] = process.argv.slice(2)
 app.setPath("userData", join(directory, "profile"))
 // The diffs draw, and pointer moves arrive, on animation frames, which a hidden window would hold.
@@ -106,7 +106,20 @@ app.on("browser-window-created", (_event, window) => {
             // Pressed straight after, the new side's blocks sit inside the old side's selection in the page.
             let newAfterOld = await across(["First kept", "start", "additions"], ["Last kept", "end", "additions"])
             let oldIntoNew = await across(["First kept", "start", "deletions"], ["Last kept", "end", "additions"])
-            writeFileSync(join(directory, "result.json"), JSON.stringify({ unified, intoNextFile, old, newAfterOld, oldIntoNew }))
+            await page("getSelection().removeAllRanges()")
+            let folded = "document.querySelector('.diff-column .markdown-cell details')"
+            let summary = await page(`(() => {
+                const summary = ${folded}.querySelector('summary');
+                summary.scrollIntoView({ block: 'center' });
+                const rect = summary.getBoundingClientRect();
+                return { open: ${folded}.open, x: Math.round(rect.left + rect.width / 2), y: Math.round(rect.top + rect.height / 2) };
+            })()`)
+            window.webContents.sendInputEvent({ type: "mouseMove", x: summary.x, y: summary.y })
+            window.webContents.sendInputEvent({ type: "mouseDown", x: summary.x, y: summary.y, button: "left", clickCount: 1 })
+            window.webContents.sendInputEvent({ type: "mouseUp", x: summary.x, y: summary.y, button: "left", clickCount: 1 })
+            await pause(100)
+            let section = { startsFolded: !summary.open, opensOnClick: await page(`${folded}.open`) }
+            writeFileSync(join(directory, "result.json"), JSON.stringify({ unified, intoNextFile, old, newAfterOld, oldIntoNew, section }))
             app.quit()
         } catch (error) {
             writeFileSync(join(directory, "result.json"), JSON.stringify({ error: String(error) }))

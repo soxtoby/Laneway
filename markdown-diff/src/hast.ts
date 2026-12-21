@@ -41,8 +41,21 @@ let handlers: Handlers = {
 
 /** A block as HTML elements: embedded HTML parsed in place, and everything sanitized as GitHub would. */
 export function toHastContent(block: RootContent): ElementContent[] {
-    let tree = toHast(block, { allowDangerousHtml: true, handlers })
-    let root: Root = tree.type == "root" ? tree : { type: "root", children: [tree as ElementContent] }
+    return toHastDocument([block])
+}
+
+/**
+ * A document's blocks as HTML elements, parsed together, so HTML that one block opens holds the blocks up to the one
+ * that closes it, as a `<details>` holds what it folds away.
+ */
+export function toHastDocument(blocks: RootContent[]): ElementContent[] {
+    let root: Root = {
+        type: "root",
+        children: blocks.flatMap(block => {
+            let tree = toHast(block, { allowDangerousHtml: true, handlers })
+            return tree.type == "root" ? tree.children : [tree as ElementContent]
+        }),
+    }
     if (!hasRaw(root))
         return (sanitize(root, schema) as Root).children as ElementContent[]
 

@@ -98,6 +98,8 @@ export function holdReadLine(host: Element, y: number) {
 // Rendered lines are 24px tall, unless they wrap; only those near the scrolling column's viewport are drawn.
 let lineHeight = 24
 let renderedLines = 80
+// How long a line the eye is drawn to stays marked.
+let revealMs = 1800
 
 /**
  * Pierre's Highlights, which runs as WebAssembly, tokenizes many times faster than Shiki's regular expressions; Shiki
@@ -166,7 +168,7 @@ let diffCSS = `:host { --diffs-font-family: var(--font-family-mono); --diffs-fon
     [data-link] { text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; }
     [data-link]:hover { text-decoration-style: solid; text-decoration-thickness: 1.5px; }
     [data-line-annotation] { grid-column: 1 / -1; }
-    [data-revealed] { animation: diff-revealed 1.8s ease-out; }
+    [data-revealed] { animation: diff-revealed ${revealMs}ms ease-out; }
     mark[data-search] { background: color-mix(in oklab, var(--diff-mark) 35%, transparent); color: inherit; }
     mark[data-current] { background: var(--highlight-background); color: var(--highlight-foreground); outline: 1px solid var(--text-color); }
     @keyframes diff-revealed { from { background-color: color-mix(in oklab, var(--diff-mark) 35%, transparent); } }`
@@ -214,6 +216,8 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
     let placed: HeldLine | undefined
     // The annotations Pierre was last given.
     let annotated = ""
+    // The line the eye was last drawn to, and when.
+    let revealed: { line: number; side: "additions" | "deletions"; at: number } | undefined
     // Scrolling moves the drawn lines only for a diff near the view; the observer notices one coming near.
     let scroll = () => {
         if (near)
@@ -439,6 +443,13 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         rendered = key
         drawn = content
         decorate(true)
+        // Lines are drawn again as the column scrolls to them and as their highlighting finishes, so the one the eye
+        // was drawn to picks its mark up where it had got to.
+        let since = revealed ? performance.now() - revealed.at : revealMs
+        if (revealed && since < revealMs)
+            mark(lineElement(revealed.line, revealed.side), since)
+        else
+            revealed = undefined
         if (wrap)
             measureRows(first)
         measureScrollbar()
@@ -943,8 +954,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
     // that isn't drawn is scrolled toward by its row, counted from the page, then found where it's drawn.
     function reveal(line: number, side: "additions" | "deletions", topPx?: number) {
         near = true
-        let find = () =>
-            [...shadow.querySelectorAll<HTMLElement>(`[data-line="${line}"][data-line-type]`)].find(element => isOldSide(element) == (side == "deletions"))
+        let find = () => lineElement(line, side)
         for (let attempt = 0; attempt < 4; attempt++) {
             render()
             let element = find()
@@ -958,11 +968,16 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
                     continue
                 }
                 element.scrollIntoView({ block: "center" })
-                // Drawn again, the row restarts the animation that draws the eye to it.
-                element.removeAttribute("data-revealed")
-                void element.offsetWidth
-                element.setAttribute("data-revealed", "")
-                return element
+                // The lines the scroll brings in are drawn and, where they wrap, measured, which moves this one: it is
+                // put in the middle again among them.
+                let top = element.getBoundingClientRect().top
+                render()
+                let settled = find() ?? element
+                if (attempt < 3 && Math.abs(settled.getBoundingClientRect().top - top) >= 1)
+                    continue
+                revealed = { line, side, at: performance.now() }
+                mark(settled)
+                return settled
             }
             let row = rowOf(line, side)
             if (!scrollContainer || row == undefined)
@@ -971,6 +986,20 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             scrollContainer.scrollTop += host.getBoundingClientRect().top + rowsHeight(0, row) - (topPx ?? view.top + view.height / 2)
         }
         return find()
+    }
+
+    function lineElement(line: number, side: "additions" | "deletions") {
+        return [...shadow.querySelectorAll<HTMLElement>(`[data-line="${line}"][data-line-type]`)].find(element => isOldSide(element) == (side == "deletions"))
+    }
+
+    // Starts the animation that draws the eye to a row, or carries it on from `sinceMs` in.
+    function mark(element: HTMLElement | undefined, sinceMs = 0) {
+        if (!element)
+            return
+        element.removeAttribute("data-revealed")
+        void element.offsetWidth
+        element.style.animationDelay = `${-sinceMs}ms`
+        element.setAttribute("data-revealed", "")
     }
 
     // Pierre's row mapping accounts for split replacements, expanded context, and different old/new line numbers.
@@ -988,6 +1017,9 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
     async function navigate(location: DiffLocation, signal: AbortSignal, topPx?: number) {
         let page = props.page
         render()
+        // Unified draws an unchanged line once, as the new file's, so a place on its old side is the line it became.
+        if (props.layout == "unified" && location.side == "deletions" && !index?.lines.has(`deletion:${location.line}`))
+            location = { ...location, line: currentLine(page.lines, location.line), side: "additions" }
         if (rowOf(location.line, location.side) == undefined && props.readContext && diff?.isPartial) {
             let files = await readContext(signal)
             signal.throwIfAborted()

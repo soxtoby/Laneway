@@ -40,12 +40,16 @@ export function createDiffNavigation(
     read: (path: string, more: boolean) => void,
     show: (target: DiffLocation) => void,
     readMarkdown?: (page: FileDiffPage, signal: AbortSignal) => Promise<MarkdownVersions>,
+    /** Told the file of a place asked for from outside the bar that its diff couldn't show. */
+    lost?: (path: string) => void,
 ) {
     let state: DiffNavigationState = { query: "", line: "", matches: [], index: -1, loading: false }
     let files: NavigationFile[] = []
     let listeners = new Set<() => void>()
     let pendingLine: number | undefined
     let pendingStep: 1 | -1 | undefined
+    // A place asked for from outside the bar: it waits for its file to be listed, and its target goes when it's given up.
+    let placed = false
     let serial = 0
     let origin: string | undefined
     let documents = new WeakMap<FileDiffPage, DocumentRead>()
@@ -65,13 +69,14 @@ export function createDiffNavigation(
                     || file.rendered != previous.rendered
             })
             files = next
-            if (changed && state.mode)
+            if (changed && (state.mode || pendingLine != undefined))
                 refresh()
         },
         open(mode: "find" | "line", current: { path: string; side: DiffSide } | undefined) {
             origin = current?.path
             pendingLine = undefined
             pendingStep = undefined
+            placed = false
             publish({ mode, current: current && { path: current.path, side: current.side }, error: undefined, target: undefined, index: -1 })
             if (mode == "find")
                 refresh()
@@ -79,6 +84,7 @@ export function createDiffNavigation(
         close() {
             pendingLine = undefined
             pendingStep = undefined
+            placed = false
             requests.abort()
             requests = new AbortController()
             documents = new WeakMap()
@@ -98,9 +104,31 @@ export function createDiffNavigation(
             else if (!state.current)
                 publish({ error: "Choose a file first." })
             else {
+                placed = false
                 pendingLine = line
                 refresh()
             }
+        },
+        /**
+         * Shows a line of a file without opening the bar, as a comment on it asks, once the file is listed and read
+         * whole. Nothing gives the place up: one still waited for is dropped, and one already shown stops being the
+         * target, so its diff doesn't go back to it.
+         */
+        goTo(place: Pick<DiffLocation, "path" | "line" | "side"> | undefined) {
+            if (!place) {
+                if (!placed)
+                    return
+                placed = false
+                pendingLine = undefined
+                if (state.mode != "find")
+                    publish({ target: undefined })
+                return
+            }
+            placed = true
+            pendingStep = undefined
+            pendingLine = place.line
+            publish({ current: { path: place.path, side: place.side }, error: undefined })
+            refresh()
         },
         next(direction: 1 | -1) {
             if (!state.query || state.loading)
@@ -111,8 +139,17 @@ export function createDiffNavigation(
             refresh()
         },
         failed(targetSerial: number, message: string) {
-            if (state.target?.serial == targetSerial)
+            if (state.target?.serial != targetSerial)
+                return
+            // With no bar to say so in, a place that can't show gives way to its file.
+            if (placed && !state.mode) {
+                let { path } = state.target
+                placed = false
+                publish({ target: undefined })
+                lost?.(path)
+            } else {
                 publish({ error: message })
+            }
         },
     }
 
@@ -143,6 +180,9 @@ export function createDiffNavigation(
             requested.filter(file => !file.loading && !file.error && (!file.page || !rendered(file) && file.page.nextOffset != undefined))
                 .forEach(file => read(file.path, !!file.page))
         } else if (pendingLine != undefined && state.current) {
+            // A place asked for as its diff column opens comes before the column's files are listed.
+            if (placed && !requested.length)
+                return
             let line = pendingLine
             pendingLine = undefined
             if (!errors.length && requested.length)

@@ -148,6 +148,7 @@ export async function readPullRequest(query: GitHubQuery, repository: ProviderRe
         path: string
         line?: number | null
         originalLine?: number | null
+        diffSide: "LEFT" | "RIGHT"
         comments: Connection<CommentNode>
     }
     type Details = PullRequestNode & { body: string; comments: Connection<CommentNode>; reviews: Connection<Review>; reviewThreads: Connection<Thread> }
@@ -163,7 +164,7 @@ export async function readPullRequest(query: GitHubQuery, repository: ProviderRe
                     reviews(first: 100) { pageInfo { hasNextPage } nodes { ...comment url state submittedAt } }
                     reviewThreads(first: 100) {
                         pageInfo { hasNextPage }
-                        nodes { id isResolved isOutdated path line originalLine comments(first: 50) { pageInfo { hasNextPage } nodes { ...comment url } } }
+                        nodes { id isResolved isOutdated path line originalLine diffSide comments(first: 50) { pageInfo { hasNextPage } nodes { ...comment url } } }
                     }
                 }
             }
@@ -189,7 +190,9 @@ export async function readPullRequest(query: GitHubQuery, repository: ProviderRe
         ...present(found.reviewThreads.nodes).flatMap(node => {
             let comments = present(node.comments.nodes).map(comment)
             let line = node.line ?? node.originalLine
-            let thread = { id: node.id, path: node.path, ...line ? { line } : {}, resolved: node.isResolved, outdated: node.isOutdated, comments }
+            // A line the diff has moved on from is in an older commit's file, so it names no place in this diff.
+            let side = node.line ? { side: node.diffSide == "LEFT" ? "old" as const : "new" as const } : {}
+            let thread = { id: node.id, path: node.path, ...line ? { line } : {}, ...side, resolved: node.isResolved, outdated: node.isOutdated, comments }
             return comments.length ? [{ at: comments[0]!.createdAt, entry: { kind: "thread" as const, thread } }] : []
         }),
     ]

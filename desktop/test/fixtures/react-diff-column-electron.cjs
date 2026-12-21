@@ -109,11 +109,15 @@ app.on("browser-window-created", (_event, window) => {
                 key(document.activeElement, 'g', { ctrlKey: true });
                 const line = await wait(() => document.querySelector('input[aria-label="Line number"]'), 'go-to-line field');
                 const oldSide = line.placeholder == 'Old line number';
-                type(line, '200');
+                // Scrolling to a line out of view draws other lines, which are drawn again once highlighted: the line keeps
+                // its mark through both.
+                type(line, '185');
                 line.closest('form').dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true }));
-                const destination = await wait(() => host(named(last)).shadowRoot.querySelector('[data-deletions] [data-line="200"][data-revealed]'), 'old line 200');
-                await pause(150);
-                const went = oldSide && visible(destination) && destination.textContent.includes('before 199');
+                const marked = () => host(named(last)).shadowRoot.querySelector('[data-deletions] [data-line="185"][data-revealed]');
+                await wait(marked, 'old line 185');
+                await pause(300);
+                const destination = marked();
+                const went = oldSide && !!destination && visible(destination) && destination.textContent.includes('before 184');
                 return { opened, uncovered: true, scrolled: true, glided, navigation: { searched, went } };
             })()`)
             writeFileSync(join(directory, "result.json"), JSON.stringify(result))

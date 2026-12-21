@@ -1,6 +1,6 @@
 import type { ElementContent } from "hast"
 import { type BlockRow, diffBlocks } from "./blocks"
-import { toHastContent } from "./hast"
+import { toHastContent, toHastDocument } from "./hast"
 import type { DiffChange } from "./nodes"
 import { parseMarkdown } from "./parse"
 
@@ -38,9 +38,13 @@ export function diffMarkdown(oldSource: string | undefined, newSource: string | 
     return { rows: rows.map(toDiffRow) }
 }
 
-/** One GitHub Flavored Markdown document as it renders, as hast: the blocks a diff shows, without marks of change. */
+/**
+ * One GitHub Flavored Markdown document as it renders, as hast: the blocks a diff shows, without marks of change.
+ * Embedded HTML spans blocks as it does on GitHub, so a `<details>` holds the blocks down to its closing tag; a diff
+ * renders each block alone, to line it up with the other version's.
+ */
 export function renderMarkdown(source: string): ElementContent[] {
-    return parseMarkdown(source).flatMap(toHastContent)
+    return toHastDocument(parseMarkdown(source))
 }
 
 function parse(source: string | undefined) {

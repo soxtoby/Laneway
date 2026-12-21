@@ -1,7 +1,7 @@
 import type { PointerEvent } from "react"
 
 // What a press acts on rather than selecting from.
-let controls = "a[href], button, input, select, textarea, [contenteditable], [role=button]"
+let controls = "a[href], button, input, select, textarea, summary, [contenteditable], [role=button]"
 
 /**
  * An `onPointerDown` that keeps a selection made with the pointer within the element it's on, as a shadow root keeps

@@ -248,6 +248,40 @@ test("renderMarkdown renders one document's blocks unmarked, sanitized as a diff
     )
 })
 
+test("renderMarkdown folds the blocks between a section's tags into the section, as GitHub does", () => {
+    let document = [
+        "<details>",
+        "<summary>Steps</summary>",
+        "",
+        "Run **both**:",
+        "",
+        "```",
+        "bun test",
+        "```",
+        "",
+        "<details open><summary>Why</summary>",
+        "",
+        "It fails otherwise.",
+        "",
+        "</details>",
+        "</details>",
+        "",
+        "After.",
+        "",
+        "<details><summary>One line</summary>Folded</details>",
+        "",
+    ].join("\n")
+
+    let html = toHtml({ type: "root", children: renderMarkdown(document) }).replace(/\n/g, "")
+
+    expect(html).toBe(
+        "<details><summary>Steps</summary><p>Run <strong>both</strong>:</p><pre><code>bun test</code></pre>"
+            + "<details open><summary>Why</summary><p>It fails otherwise.</p></details></details>"
+            + "<p>After.</p>"
+            + "<details><summary>One line</summary>Folded</details>",
+    )
+})
+
 function rows(oldSource: string | undefined, newSource: string | undefined) {
     return diffMarkdown(oldSource, newSource).rows.map(html)
 }

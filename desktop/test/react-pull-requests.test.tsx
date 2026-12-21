@@ -87,7 +87,74 @@ describe("React pull requests", () => {
 
         expect(button(column, "2 comments").getAttribute("aria-expanded")).toBe("true")
         expect(column.querySelector("[aria-label='Comment by hubot']")?.textContent).toContain("Looks good")
-        expect(column.textContent).toContain("src/file.txt:3")
+        // A section a comment folds away holds the blocks down to its closing tag, as it does on GitHub.
+        let folded = column.querySelector<HTMLDetailsElement>("[aria-label='Comment by hubot'] details")
+        expect(folded?.open).toBe(false)
+        expect(folded?.querySelector("summary")?.textContent).toBe("Test log")
+        expect(folded?.querySelector("strong")?.textContent).toBe("green")
+
+        // Reading the pull request again leaves a section as its reader left it.
+        folded!.open = true
+        await app.act(() => press(button(document.body, "Refresh pull requests")))
+        await settle(app)
+
+        expect(folded!.isConnected && folded!.open).toBe(true)
+        expect(button(column, "Comment by hubot on src/file.txt:3").textContent).toContain("Why three?")
+    })
+
+    test("a comment on the diff is one line that opens its line in the diff column, or only its file once the diff has moved on from the line", async () => {
+        let { api, details, said } = scenario()
+        let thread = (id: string, path: string, place: { line: number; side?: "old" | "new" }, ...comments: ReturnType<typeof said>[]) => ({
+            kind: "thread" as const,
+            thread: { id, path, ...place, resolved: false, outdated: !place.side, comments },
+        })
+        details.discussion = [
+            thread(
+                "current",
+                "src/file.txt",
+                { line: 1, side: "old" },
+                said("ask", "Why **three** `gears`?\n\nSee [the spec](https://example.com/spec)."),
+                said("answer", "One each."),
+            ),
+            thread("past-the-end", "src/file.txt", { line: 30, side: "new" }, said("beyond", "And this?")),
+            thread("moved-on", "other.txt", { line: 9 }, said("stale", "Rename this.")),
+            thread("gone", "gone.txt", { line: 1, side: "new" }, said("lost", "Why delete it?")),
+        ]
+        let app = await startReactApp(api)
+        await settle(app)
+        await app.act(() => press(button(document.body, "Show Pull Requests")))
+        await settle(app)
+        await app.act(() => doubleClick(rows()[0]!.querySelector<HTMLElement>(".pull-request-row-title")!))
+        await settle(app)
+        let column = pullRequestColumn()!
+        await app.act(() => press(button(column, "5 comments")))
+        let diffColumn = () => app.controller.inspection.snapshot().auxiliary["pull-request:7"]?.find(view => view.kind == "diff")
+
+        let ask = button(column, "Comment by hubot on src/file.txt:1")
+        expect(ask.textContent).toBe("hubotWhy three gears? See the spec.file.txt:1")
+        await app.act(() => press(ask))
+        await settle(app)
+
+        expect(diffColumn()?.focus).toMatchObject({ path: "src/file.txt", line: 1, side: "deletions" })
+        let marked = () => document.querySelector(".diff-column .pierre-diff")?.shadowRoot?.querySelector("[data-line='1'][data-revealed]")
+        for (let attempt = 0; attempt < 200 && !marked(); attempt++)
+            await app.act(() => new Promise(resolve => setTimeout(resolve, 10)))
+        expect(marked()?.getAttribute("data-line-type")).toBe("change-deletion")
+
+        // A line the file's diff doesn't have gives way to the file.
+        await app.act(() => press(button(column, "Comment by hubot on src/file.txt:30")))
+        for (let attempt = 0; attempt < 200 && diffColumn()?.focus?.line != undefined; attempt++)
+            await app.act(() => new Promise(resolve => setTimeout(resolve, 10)))
+        expect(diffColumn()?.focus).toMatchObject({ path: "src/file.txt" })
+        expect(diffColumn()?.focus?.line).toBeUndefined()
+
+        await app.act(() => press(button(column, "Comment by hubot on other.txt:9")))
+        await settle(app)
+
+        expect(diffColumn()?.focus?.path).toBe("other.txt")
+        expect(diffColumn()?.focus?.line).toBeUndefined()
+        // The pull request no longer changes this file, so its comment has nowhere to go.
+        expect(button(column, "Comment by hubot on gone.txt:1").hasAttribute("disabled")).toBe(true)
     })
 
     test("a branch with a pull request shows its marker on the Branch Graph and a button in its column's header, which open its column", async () => {
@@ -249,9 +316,12 @@ function scenario(options: { github?: GitHubState; offerDismissed?: boolean; nex
     let details: PullRequestDetails = {
         ...summary,
         body: "Adds gears to the widget.",
-        discussion: [{ kind: "comment", comment: { ...said("review", "Looks good"), review: "approved" } }, {
+        discussion: [{
+            kind: "comment",
+            comment: { ...said("review", "Looks good\n\n<details>\n<summary>Test log</summary>\n\nAll **green**.\n\n</details>\n"), review: "approved" },
+        }, {
             kind: "thread",
-            thread: { id: "thread", path: "src/file.txt", line: 3, resolved: false, outdated: false, comments: [said("line", "Why three?")] },
+            thread: { id: "thread", path: "src/file.txt", line: 3, side: "new", resolved: false, outdated: false, comments: [said("line", "Why three?")] },
         }],
         discussionTruncated: false,
     }
@@ -290,9 +360,10 @@ function scenario(options: { github?: GitHubState; offerDismissed?: boolean; nex
                 value: { pullRequests: [summary], total: options.next ? 60 : 1, ...options.next && !request.after ? { next: options.next } : {} },
             }
         },
-        readPullRequest: async () => ({ ok: true, value: details }),
+        // Each read answers with a copy, as GitHub does.
+        readPullRequest: async () => ({ ok: true, value: structuredClone(details) }),
         branchPullRequests: async () => ({ ok: true, value: { "feature/laneway": summary } }),
         pullRequestCommits: async () => ({ ok: true, value: { fromObjectId: main!.tip, toObjectId: feature!.tip } }),
     })
-    return { api, graph, saved: inspected.saved, listed, sources, opened, copied, details, dismissed: () => dismissals }
+    return { api, graph, saved: inspected.saved, listed, sources, opened, copied, details, said, dismissed: () => dismissals }
 }

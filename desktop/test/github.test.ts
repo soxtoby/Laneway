@@ -182,7 +182,17 @@ test("GitHub reads a pull request's conversation in the order it was started, le
                     isOutdated: false,
                     path: "src/gears.ts",
                     line: 12,
+                    diffSide: "LEFT",
                     comments: page([said("first", "2026-01-02T00:00:00Z"), said("reply", "2026-01-05T00:00:00Z")]),
+                }, {
+                    id: "moved-on",
+                    isResolved: false,
+                    isOutdated: true,
+                    path: "src/gears.ts",
+                    line: null,
+                    originalLine: 4,
+                    diffSide: "RIGHT",
+                    comments: page([said("stale", "2026-01-06T00:00:00Z")]),
                 }]),
             },
         },
@@ -196,12 +206,17 @@ test("GitHub reads a pull request's conversation in the order it was started, le
             number: 7,
             body: "Adds **gears**.",
             discussionTruncated: false,
-            discussion: [{ kind: "thread", thread: { path: "src/gears.ts", line: 12, resolved: true, comments: [{ id: "first" }, { id: "reply" }] } }, {
-                kind: "comment",
-                comment: { id: "comment", author: { login: "hubot" } },
-            }, { kind: "comment", comment: { id: "approval", review: "approved" } }],
+            discussion: [
+                { kind: "thread", thread: { path: "src/gears.ts", line: 12, side: "old", resolved: true, comments: [{ id: "first" }, { id: "reply" }] } },
+                { kind: "comment", comment: { id: "comment", author: { login: "hubot" } } },
+                { kind: "comment", comment: { id: "approval", review: "approved" } },
+                { kind: "thread", thread: { path: "src/gears.ts", line: 4, outdated: true, comments: [{ id: "stale" }] } },
+            ],
         },
     })
+    // The line of a thread the diff has moved on from is in an older commit's file, so it has no side to go to.
+    let outdated = result.ok ? result.value.discussion.at(-1) : undefined
+    expect(outdated?.kind == "thread" && "side" in outdated.thread).toBe(false)
 })
 
 test("GitHub gives a branch its open pull request, and a merged one only while the branch is still at its head", async () => {

@@ -690,6 +690,31 @@
         color: var(--text-color-placeholder);
     }
 
+    /* A section folds under its summary, as on GitHub, and keeps the browser's own marker. */
+    details {
+        margin: 0 0 0.75em;
+
+        > :last-child {
+            margin-bottom: 0;
+        }
+    }
+
+    summary {
+        cursor: pointer;
+
+        /* A heading in a summary stays on the marker's line. */
+        :is(h1, h2, h3, h4, h5, h6) {
+            display: inline-block;
+            margin: 0;
+            padding-bottom: 0;
+            border-bottom: 0;
+        }
+    }
+
+    details[open] > summary {
+        margin-bottom: 0.5em;
+    }
+
     /* Callouts edge and title themselves in their kind's colour, as GitHub's alerts do; kinds of their own in grey. */
     [data-callout] {
         --callout-color: var(--markdown-callout-other);

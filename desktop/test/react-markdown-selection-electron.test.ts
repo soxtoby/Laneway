@@ -6,7 +6,7 @@ import { tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
 
 test(
-    "rendered Markdown in the diff column selects with the pointer, within its file, and side by side within the side it starts on",
+    "rendered Markdown in the diff column selects with the pointer, within its file, and side by side within the side it starts on, and opens a folded section on a click",
     async () => {
         let directory = await mkdtemp(join(tmpdir(), "laneway-react-markdown-selection-"))
         let root = resolve(import.meta.dir, "../..")
@@ -26,6 +26,7 @@ test(
                 join(directory, "repository", "notes.md"),
                 [
                     "Notes paragraph, second draft.",
+                    "<details><summary>Folded notes</summary>Shown once opened.</details>",
                     "~~~mermaid\nflowchart LR\nA-->|new|B-->C\nlinkStyle 0 stroke:#25a048,stroke-width:4px\n~~~",
                     "~~~diff\n--- a/app.ts\n+++ b/app.ts\n@@ -1 +1 @@\n-const a = 1\n+const a = 2\n~~~",
                     "~~~diff python\n-print(False)\n+print(True)\n~~~",
@@ -77,7 +78,9 @@ test(
 
             // Each drag runs from guide.md's first kept paragraph to its last, or on into notes.md, below it; the old side
             // has the old middle paragraph, and the new side the new one.
-            let { unified, intoNextFile, old, newAfterOld, oldIntoNew } = JSON.parse(result) as Record<string, string>
+            let { unified, intoNextFile, old, newAfterOld, oldIntoNew, section } = JSON.parse(result) as Record<string, string> & {
+                section: { startsFolded: boolean; opensOnClick: boolean }
+            }
             expect(unified).toContain("First kept paragraph")
             expect(unified).toContain("Last kept paragraph")
             expect(intoNextFile).toContain("Last kept paragraph")
@@ -85,6 +88,8 @@ test(
             expect(sides(old)).toEqual({ firsts: 1, old: true, new: false, last: true })
             expect(sides(newAfterOld)).toEqual({ firsts: 1, old: false, new: true, last: true })
             expect(sides(oldIntoNew)).toEqual({ firsts: 1, old: true, new: false, last: true })
+            // A press on a summary acts on it, where a press on text beside it starts a selection.
+            expect(section).toEqual({ startsFolded: true, opensOnClick: true })
         } finally {
             if (!resolve(directory).startsWith(resolve(tmpdir()) + sep))
                 throw new Error("Invalid fixture path")

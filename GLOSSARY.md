@@ -254,7 +254,7 @@ A resizable list of the Provider Repository's pull requests, between the Branch 
 _Avoid_: PR sidebar, Reviews panel
 
 **Pull Request Column**:
-A read-only Workspace Column showing one pull request: its state, description, a conversation that expands, and the files it changes, from where its branch left its base to its head. Its files open in a diff column like any Workspace Column's. Its commits are fetched from the repository's own remote without creating refs. It opens from the Pull Requests Panel, a branch's pull-request Branch Marker, or its branch's column, and its header opens the pull request on GitHub. It is identified by the pull request's number and persists in Workspace State.
+A read-only Workspace Column showing one pull request: its state, description, a conversation that expands, and the files it changes, from where its branch left its base to its head. Its files open in a diff column like any Workspace Column's. A comment made on a line of a file shows as one line of the conversation, with its file and line, and pressing it opens that line in the diff column: the file alone once the pull request's diff has moved on from the line, and nothing once it no longer changes the file. Its commits are fetched from the repository's own remote without creating refs. It opens from the Pull Requests Panel, a branch's pull-request Branch Marker, or its branch's column, and its header opens the pull request on GitHub. It is identified by the pull request's number and persists in Workspace State.
 _Avoid_: Review column, PR tab
 
 **Review Comment**:

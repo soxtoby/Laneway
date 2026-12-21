@@ -121,6 +121,56 @@ describe("DiffNavigation", () => {
         expect(shown).toHaveLength(1)
     })
 
+    test("going to a place asked for from outside, waits for its file to be listed and read whole, and opens no bar", () => {
+        let read: string[] = []
+        let shown: DiffLocation[] = []
+        let sut = createDiffNavigation((path, more) => read.push(`${path}:${more}`), target => shown.push(target))
+
+        sut.goTo({ path: "a.ts", line: 9, side: "deletions" })
+        sut.update([{ path: "a.ts", loading: true }])
+        sut.update([{ path: "a.ts", page: { ...page("a.ts"), nextOffset: 4 }, loading: false }])
+        expect(read).toEqual(["a.ts:true"])
+        expect(shown).toEqual([])
+        sut.update([{ path: "a.ts", page: page("a.ts"), loading: false }])
+
+        expect(shown).toEqual([{ path: "a.ts", line: 9, side: "deletions" }])
+        expect(sut.snapshot()).toMatchObject({ target: { path: "a.ts", line: 9, side: "deletions" } })
+        expect(sut.snapshot().mode).toBeUndefined()
+    })
+
+    test("a place given up before its file arrives, or once it has shown, is forgotten", () => {
+        let shown: DiffLocation[] = []
+        let sut = createDiffNavigation(() => {}, target => shown.push(target))
+
+        sut.goTo({ path: "a.ts", line: 9, side: "additions" })
+        sut.goTo(undefined)
+        sut.update([{ path: "a.ts", page: page("a.ts"), loading: false }])
+        expect(shown).toEqual([])
+
+        sut.goTo({ path: "a.ts", line: 11, side: "additions" })
+        expect(sut.snapshot().target?.line).toBe(11)
+        sut.goTo(undefined)
+        expect(sut.snapshot().target).toBeUndefined()
+    })
+
+    test("a place its diff can't show, gives way to its file, where a line gone to from the bar says why", () => {
+        let lost: string[] = []
+        let sut = createDiffNavigation(() => {}, () => {}, undefined, path => lost.push(path))
+        sut.update([{ path: "a.ts", page: page("a.ts"), loading: false }])
+
+        sut.goTo({ path: "a.ts", line: 900, side: "additions" })
+        sut.failed(sut.snapshot().target!.serial, "Line 900 is outside this file.")
+        expect(lost).toEqual(["a.ts"])
+        expect(sut.snapshot()).toMatchObject({ target: undefined, error: undefined })
+
+        sut.open("line", { path: "a.ts", side: "additions" })
+        sut.setLine("900")
+        sut.go()
+        sut.failed(sut.snapshot().target!.serial, "Line 900 is outside this file.")
+        expect(lost).toHaveLength(1)
+        expect(sut.snapshot().error).toBe("Line 900 is outside this file.")
+    })
+
     test("failed reads and files removed from the column, reports incomplete results and drops stale matches", () => {
         let sut = createDiffNavigation(() => {}, () => {})
         sut.update([{ path: "a.ts", page: page("a.ts"), loading: false }, { path: "b.ts", loading: false, error: "Unavailable" }])

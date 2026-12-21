@@ -98,6 +98,35 @@ describe("DiffLines", () => {
         expect(sut.snapshot().error).toContain("outside this file's old side (9 lines)")
     })
 
+    test("navigating to an unchanged line by its old number in a unified diff, reveals the line it became", async () => {
+        let sut = createDiffNavigation(() => {}, () => {})
+        let moved: FileDiffPage = {
+            ...page,
+            lines: [{ id: 0, kind: "hunk", text: "@@ -1,2 +1,3 @@", hunk: 0 }, { id: 1, kind: "addition", text: "first", newLine: 1, hunk: 0 }, {
+                id: 2,
+                kind: "context",
+                text: "second",
+                oldLine: 1,
+                newLine: 2,
+                hunk: 0,
+            }, { id: 3, kind: "context", text: "third", oldLine: 2, newLine: 3, hunk: 0 }],
+        }
+        let view = await renderReact(
+            <DiffNavigationContext value={sut}>
+                <DiffLines page={moved} layout="unified" wrap={false} showWhitespace={false} selected={[]} select={() => {}} />
+            </DiffNavigationContext>,
+        )
+        unmount = view.unmount
+        let shadow = view.container.querySelector(".pierre-diff")!.shadowRoot!
+        sut.update([{ path: moved.file.path, page: moved, loading: false }])
+
+        await view.act(() => sut.goTo({ path: moved.file.path, line: 2, side: "deletions" }))
+
+        for (let attempt = 0; attempt < 200 && !shadow.querySelector("[data-revealed]"); attempt++)
+            await view.act(() => new Promise(resolve => setTimeout(resolve, 10)))
+        expect(shadow.querySelector("[data-line='3'][data-revealed]")?.textContent?.trim()).toBe("third")
+    })
+
     test("on an annotation, draws a row after its line that shows the host's element", async () => {
         let { view, shadow } = await draw({ annotations: [{ side: "additions", lineNumber: 3, content: <span id="gap">5 lines hidden</span> }] })
 

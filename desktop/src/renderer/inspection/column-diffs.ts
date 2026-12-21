@@ -1,5 +1,6 @@
 import type { ChangedFile, DiffLine, DiffView, FileDiffPage, FileImagePage, FileVersion, RemoteImageResult } from "@laneway/shared"
 import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
+import type { DiffSide } from "../diffs/diff-navigation"
 import { type ImageDiffMode, rememberImageMode } from "../diffs/image-files"
 import { type MarkdownVersions, type MarkdownView, rememberMarkdownView } from "../diffs/markdown-files"
 import type { TestView } from "../diffs/test-files"
@@ -31,10 +32,19 @@ export interface DiffColumnView {
     subject?: string
     /** Files folded down to their toolbar. */
     collapsed: string[]
-    /** The file it scrolls to; `serial` rises each time a file is chosen, so choosing one again scrolls to it again. */
-    focus?: { path: string; serial: number }
+    /**
+     * The file it scrolls to, and the line in it when a place was asked for; `serial` rises each time a file is chosen,
+     * so choosing one again scrolls to it again.
+     */
+    focus?: { path: string; serial: number } & Partial<DiffPlace>
     /** Whether its diffs show their files whole rather than only around the changes. */
     entireFiles: boolean
+}
+
+/** A line of a file's diff: on its new side, or on its old side, where a removed line is. */
+export interface DiffPlace {
+    line: number
+    side: DiffSide
 }
 
 /** A diff column as the diffs keep it, in the auxiliary columns beside its owner. */
@@ -51,6 +61,8 @@ export interface DiffColumnState<Column> {
     /** Generated files whose diffs were asked for; the others' are left unread. */
     shownGenerated: Set<string>
     focus?: string
+    /** The line of `focus` asked for with it. */
+    place?: DiffPlace
     serial: number
     /** The file at the top of its files: the one chosen, until the user scrolls it to another. */
     shown?: string
@@ -92,9 +104,10 @@ export interface ColumnDiffs {
     showInDiffColumn(columnId: string, group: string, path: string, open?: boolean): void
     /**
      * Scrolls the column's diff column to a file, opening one there if it has none, and focuses it with `focus`. A
-     * generated file's diff, which a diff column otherwise leaves until it is asked for, shows too.
+     * generated file's diff, which a diff column otherwise leaves until it is asked for, shows too. With `place`, it
+     * goes on to that line once the file has been read.
      */
-    openFileDiff(columnId: string, group: string, path: string, focus?: boolean): void
+    openFileDiff(columnId: string, group: string, path: string, focus?: boolean, place?: DiffPlace): void
     /** Opens the diff column on the Working Changes, staged first. */
     openWorkingDiffColumn(columnId: string): void
     /** Folds a diff column's files down to their toolbars, or unfolds them. */
@@ -253,11 +266,13 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
         subject: string | undefined,
         focus: boolean,
         opened = false,
+        place?: DiffPlace,
     ) {
         let current = state.diffColumn
         if (current?.group == group) {
             if (path) {
                 current.focus = path
+                current.place = place
                 current.shown = path
                 current.serial++
                 if (opened && fileKind(path) == "generated")
@@ -283,6 +298,7 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
             collapsed: new Set(),
             shownGenerated: new Set(opened && path ? [path] : []),
             focus: path,
+            place,
             serial: (current?.serial ?? 0) + 1,
             shown: path,
             entireFiles: current?.entireFiles ?? false,
@@ -408,10 +424,10 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
                 void showDiffColumn(state, group, path, undefined, false)
         },
 
-        openFileDiff(columnId, group, path, focus = false) {
+        openFileDiff(columnId, group, path, focus = false, place) {
             let state = columnState(columnId)
             if (state)
-                void showDiffColumn(state, group, path, undefined, focus, true)
+                void showDiffColumn(state, group, path, undefined, focus, true, place)
         },
 
         openWorkingDiffColumn(columnId) {
@@ -626,7 +642,7 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
                 group: column.group,
                 subject: column.subject,
                 collapsed: [...column.collapsed],
-                focus: column.focus ? { path: column.focus, serial: column.serial } : undefined,
+                focus: column.focus ? { path: column.focus, serial: column.serial, ...column.place } : undefined,
                 entireFiles: column.entireFiles,
             }
         },

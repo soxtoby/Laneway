@@ -1,9 +1,12 @@
-import type { FileListView, PullRequestComment, PullRequestDetails, PullRequestDiscussion } from "@laneway/shared"
+import type { FileListView, PullRequestComment, PullRequestDetails, PullRequestDiscussion, PullRequestThread } from "@laneway/shared"
+import { Button as AriaButton } from "react-aria-components"
 import { MarkdownDocument, type MarkdownDocumentReader } from "../diffs/markdown-diff"
 import { FileList } from "../inspection/file-list"
 import type { ColumnInspection, Inspection } from "../inspection/inspection"
 import { useRepositorySnapshot } from "../state/use-snapshot"
 import { CommitAge } from "../ui/commit-age"
+import { Hint } from "../ui/controls"
+import { baseName } from "../ui/file-paths"
 import { BranchIcon } from "../ui/icons"
 import { Button } from "../ui/kit/Button"
 import { Disclosure, DisclosureHeader, DisclosurePanel } from "../ui/kit/Disclosure"
@@ -42,6 +45,16 @@ export function PullRequestColumnBody({ pullRequests, inspection, repositoryId, 
     let snapshot = useRepositorySnapshot(pullRequests, repositoryId)
     let entry = snapshot?.open[column.number]
     let details = entry?.details
+    // A comment on a file goes to its line where the diff still holds it, and otherwise to its file.
+    let changed = column.comparison ? inspected?.files.comparison?.inventory?.files : undefined
+    let showThread = (thread: PullRequestThread) =>
+        inspection.openFileDiff(
+            column.id,
+            "comparison",
+            thread.path,
+            false,
+            thread.line && thread.side ? { line: thread.line, side: thread.side == "old" ? "deletions" : "additions" } : undefined,
+        )
     return (
         <section className="pull-request-column" aria-label={column.description}>
             {snapshot?.status == "signed-out" && (
@@ -91,7 +104,7 @@ export function PullRequestColumnBody({ pullRequests, inspection, repositoryId, 
                             ? <MarkdownDocument source={details.body} reader={inspection} label="Pull request description" />
                             : <p className="pull-request-empty">No description.</p>}
                     </section>
-                    <Discussion details={details} reader={inspection} />
+                    <Discussion details={details} reader={inspection} shows={path => !!changed?.some(file => file.path == path)} onShow={showThread} />
                 </>
             )}
             {entry?.filesError && (
@@ -120,8 +133,18 @@ export function PullRequestColumnBody({ pullRequests, inspection, repositoryId, 
     )
 }
 
-/** A pull request's conversation: its comments, reviews, and the threads on its diff, oldest first, shown when asked for. */
-function Discussion({ details, reader }: { details: PullRequestDetails; reader: MarkdownDocumentReader }) {
+interface ThreadPlaces {
+    /** Whether the pull request's files, once listed, hold this one. */
+    shows(path: string): boolean
+    /** Shows a thread's place in the diff column. */
+    onShow(thread: PullRequestThread): void
+}
+
+/**
+ * A pull request's conversation, oldest first, shown when asked for: its comments and reviews as they read, and each
+ * comment on its diff as one line that goes to the code it's about.
+ */
+function Discussion({ details, reader, ...places }: { details: PullRequestDetails; reader: MarkdownDocumentReader } & ThreadPlaces) {
     let count = details.discussion.reduce((total, entry) => total + (entry.kind == "thread" ? entry.thread.comments.length : 1), 0)
     if (count == 0)
         return <p className="pull-request-empty">No comments.</p>
@@ -132,7 +155,7 @@ function Discussion({ details, reader }: { details: PullRequestDetails; reader: 
                 {details.discussionTruncated && <p className="pull-request-empty">GitHub holds more of this conversation than shows here.</p>}
                 <ol className="pull-request-discussion">
                     {details.discussion.map(entry => (
-                        <DiscussionEntry key={entry.kind == "thread" ? entry.thread.id : entry.comment.id} entry={entry} reader={reader} />
+                        <DiscussionEntry key={entry.kind == "thread" ? entry.thread.id : entry.comment.id} entry={entry} reader={reader} {...places} />
                     ))}
                 </ol>
             </DisclosurePanel>
@@ -140,7 +163,7 @@ function Discussion({ details, reader }: { details: PullRequestDetails; reader: 
     )
 }
 
-function DiscussionEntry({ entry, reader }: { entry: PullRequestDiscussion; reader: MarkdownDocumentReader }) {
+function DiscussionEntry({ entry, reader, shows, onShow }: { entry: PullRequestDiscussion; reader: MarkdownDocumentReader } & ThreadPlaces) {
     if (entry.kind == "comment") {
         return (
             <li className="pull-request-comment">
@@ -149,16 +172,57 @@ function DiscussionEntry({ entry, reader }: { entry: PullRequestDiscussion; read
         )
     }
     let { thread } = entry
+    let place = thread.line ? `${thread.path}:${thread.line}` : thread.path
+    let shown = shows(thread.path)
     return (
-        <li className="pull-request-thread" data-resolved={thread.resolved || undefined}>
-            <p className="pull-request-thread-place">
-                <span className="pull-request-thread-path">{thread.line ? `${thread.path}:${thread.line}` : thread.path}</span>
-                {thread.resolved && <span className="pull-request-chip">Resolved</span>}
-                {thread.outdated && <span className="pull-request-chip">Outdated</span>}
-            </p>
-            {thread.comments.map(comment => <Comment key={comment.id} comment={comment} reader={reader} />)}
+        <li className="pull-request-thread">
+            {thread.comments.map((comment, index) => {
+                let author = comment.author?.login ?? "Someone"
+                return (
+                    // The hint holds the comment as it was written, which the line only starts.
+                    <Hint key={comment.id} text={clip(comment.body.trim(), 1200)} forControl>
+                        <span className="pull-request-thread-row">
+                            <AriaButton
+                                className="pull-request-thread-comment"
+                                aria-label={`Comment by ${author} on ${place}`}
+                                data-reply={index > 0 || undefined}
+                                isDisabled={!shown}
+                                onPress={() => onShow(thread)}
+                            >
+                                <strong>{author}</strong>
+                                <span className="pull-request-thread-text">{excerpt(comment.body)}</span>
+                                {index == 0 && (
+                                    <>
+                                        {thread.resolved && <span className="pull-request-chip">Resolved</span>}
+                                        {thread.outdated && <span className="pull-request-chip">Outdated</span>}
+                                        <span className="pull-request-thread-place">
+                                            {thread.line ? `${baseName(thread.path)}:${thread.line}` : baseName(thread.path)}
+                                        </span>
+                                    </>
+                                )}
+                            </AriaButton>
+                        </span>
+                    </Hint>
+                )
+            })}
         </li>
     )
+}
+
+/** A comment's text as one line: without the Markdown marks that would only clutter it, since its hint has it as written. */
+function excerpt(body: string) {
+    return body
+        .replace(/```[^\n]*/g, " ")
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/<\/?(?:details|summary|br|p|b|i|em|strong|code|kbd|sub|sup|img)\b[^>]*>/gi, " ")
+        .replace(/\*\*|~~|`/g, "")
+        .replace(/^\s*(?:#{1,6}|>)\s+/gm, "")
+        .replace(/\s+/g, " ")
+        .trim()
+}
+
+function clip(text: string, length: number) {
+    return text.length > length ? `${text.slice(0, length).trimEnd()}…` : text
 }
 
 function Comment({ comment, reader }: { comment: PullRequestComment; reader: MarkdownDocumentReader }) {

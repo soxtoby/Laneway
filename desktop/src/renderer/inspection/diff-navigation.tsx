@@ -33,6 +33,7 @@ export function useDiffColumnNavigation(
                 inspection.scrolledTo(id, target.path)
             },
             (page, signal) => inspection.readMarkdown(page, signal),
+            path => inspection.showInDiffColumn(ownerId, group, path),
         ), [id, ownerId, group, inspection, stopAiming])
     let state = useSyncExternalStore(navigation.subscribe, navigation.snapshot)
     useEffect(() => {
@@ -44,6 +45,17 @@ export function useDiffColumnNavigation(
             }),
         )
     }, [navigation, paths, inspected, group, layout])
+    // A place asked for with the file, as a comment on a line asks, shows once the file has been read; choosing a file
+    // alone gives up one still waited for. Each choice is taken once, so a column shown again with its repository
+    // stays where it was left.
+    let { path: focusPath, line: focusLine, side: focusSide, serial: focusSerial } = view.focus ?? {}
+    let placed = useRef<{ navigation: typeof navigation; serial?: number }>(undefined)
+    useEffect(() => {
+        if (placed.current?.navigation == navigation && placed.current.serial == focusSerial)
+            return
+        placed.current = { navigation, serial: focusSerial }
+        navigation.goTo(focusPath != undefined && focusLine != undefined ? { path: focusPath, line: focusLine, side: focusSide ?? "additions" } : undefined)
+    }, [navigation, focusPath, focusLine, focusSide, focusSerial])
     useEffect(() => () => navigation.close(), [navigation])
     useEffect(() => {
         if (state.mode) {

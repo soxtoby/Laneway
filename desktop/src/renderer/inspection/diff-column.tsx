@@ -75,6 +75,7 @@ export function DiffColumn(
     let scrolledByUser = () => {
         stopAiming()
         spy.release()
+        navigation.navigation.goTo(undefined)
     }
     // Only keys that scroll it count: Escape, Tab, and keys a diff's own controls handle leave it aiming.
     let keyed = (event: KeyboardEvent) => {
