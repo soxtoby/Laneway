@@ -864,6 +864,54 @@
     }
 }
 
+.markdown-cell pre code:has(> [data-patch]) {
+    display: block;
+    width: max-content;
+    min-width: 100%;
+    line-height: 1.8;
+
+    [data-patch] {
+        display: block;
+        margin-inline: calc(-1 * var(--spacing-3));
+        padding-inline: var(--spacing-3);
+        border-left: 3px solid transparent;
+    }
+
+    [data-patch="header"] {
+        color: var(--text-color-placeholder);
+        font-weight: 600;
+    }
+
+    [data-patch="hunk"] {
+        color: var(--link-color);
+        background: var(--tour-active-wash);
+    }
+
+    [data-patch="addition"] {
+        background: var(--markdown-added-background);
+        border-left-color: var(--markdown-added-border);
+    }
+
+    [data-patch="deletion"] {
+        background: var(--markdown-removed-background);
+        border-left-color: var(--markdown-removed-border);
+    }
+
+    [data-patch] > span:first-child {
+        display: inline-block;
+        width: 2ch;
+        font-weight: 700;
+    }
+
+    [data-patch] > span {
+        color: var(--diffs-token-light, inherit);
+
+        @media (prefers-color-scheme: dark) {
+            color: var(--diffs-token-dark, inherit);
+        }
+    }
+}
+
 .markdown-diagram {
     --bg: var(--gray-50);
     --_text: var(--text-color);

@@ -113,7 +113,7 @@ interface Language {
 // Each language's highlighting loads once for every diff. One that fails to load is left to Pierre.
 let languages = new Map<string, Language>()
 
-function loadLanguage(name: string) {
+export function loadLanguage(name: string) {
     let language = languages.get(name)
     if (!language) {
         let loading: Language = {

@@ -46,6 +46,21 @@ app.on("browser-window-created", (_event, window) => {
                 node.blur();
                 if (edge.classList.contains('active') || svg.querySelector('style, [style], a, script'))
                     throw new Error('Expected an inactive diagram without embedded styles or links');
+                const patches = await wait(() => {
+                    const blocks = document.querySelectorAll('.diff-column code.language-diff');
+                    return blocks.length == 2 && [...blocks].every(block => block.querySelector('[data-patch="addition"] [style]')) && blocks;
+                }, 'syntax highlighting from the patch path and fence hint');
+                const patch = patches[0];
+                getSelection().selectAllChildren(patch);
+                const selected = getSelection().toString();
+                getSelection().removeAllRanges();
+                if (selected.trimEnd() !== patch.textContent.trimEnd())
+                    throw new Error('Patch selection changed: ' + JSON.stringify(selected));
+                if (patch.textContent !== '--- a/app.ts\\n+++ b/app.ts\\n@@ -1 +1 @@\\n-const a = 1\\n+const a = 2\\n')
+                    throw new Error('Patch text changed during highlighting');
+                const background = kind => getComputedStyle(patch.querySelector('[data-patch="' + kind + '"]')).backgroundColor;
+                if (patch.querySelectorAll('[data-patch="header"]').length != 2 || background('addition') == background('deletion'))
+                    throw new Error('Expected file headers and distinct line colours');
             })().catch(String)`)
             if (failure)
                 throw new Error(failure)

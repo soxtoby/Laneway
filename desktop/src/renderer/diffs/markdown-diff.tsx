@@ -9,6 +9,7 @@ import { BrokenPictureIcon, CautionIcon, DangerIcon, ImportantIcon, NoteIcon, Ti
 import { Button } from "../ui/kit/Button"
 import { holdSelection } from "../ui/selection"
 import { useDiffNavigation } from "./diff-navigation-context"
+import { MarkdownCode } from "./fenced-diff"
 import { imageMimeType } from "./image-files"
 import { type MarkdownVersions, oldDocumentPath, type RenderedMarkdown, renderMarkdown } from "./markdown-files"
 import { type PictureSource, pictureSource, usePicture } from "./markdown-pictures"
@@ -204,6 +205,7 @@ function collapse(rows: DiffRow[], expanded: ReadonlySet<number>, activeBlock?: 
 }
 
 let components: Partial<Components> = {
+    code: MarkdownCode,
     pre: MarkdownPre,
     a: MarkdownLink,
     div: MarkdownDiv,
@@ -224,6 +226,8 @@ function sided(node: ElementContent, side: Side): ElementContent {
         return node
     let own = node.properties.dataDiff == "removed" ? "old" : side
     let properties = { ...node.properties, title: undefined, ...node.tagName == "img" ? { dataSide: own } : {} }
+    if (node.tagName == "code" && typeof node.data?.meta == "string")
+        Object.assign(properties, { dataHint: node.data.meta })
     if (node.tagName == "pre")
         Object.assign(properties, { dataMermaid: mermaidSource(node.children[0], side == "old") })
     return { ...node, properties, children: node.children.map(child => sided(child, own)) }

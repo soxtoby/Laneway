@@ -4,6 +4,8 @@
 
 ### Added
 
+- Markdown `diff` and `patch` fences show added and removed lines, with syntax highlighting from patch filenames or a hint such as `diff ts`.
+
 - Render Mermaid flowcharts, state, sequence, class and ER diagrams in Markdown diffs. Hover or focus a node to trace its connections.
 
 - As you scroll through a code diff, the first lines of enclosing classes, functions, and conditions stay pinned above the code, even when unchanged and folded away. Click a header to jump to its line.

@@ -24,7 +24,12 @@ test(
             await writeFile(join(directory, "repository", "guide.md"), guide("New"))
             await writeFile(
                 join(directory, "repository", "notes.md"),
-                "Notes paragraph, second draft.\n\n~~~mermaid\nflowchart LR\nA-->|new|B-->C\nlinkStyle 0 stroke:#25a048,stroke-width:4px\n~~~\n",
+                [
+                    "Notes paragraph, second draft.",
+                    "~~~mermaid\nflowchart LR\nA-->|new|B-->C\nlinkStyle 0 stroke:#25a048,stroke-width:4px\n~~~",
+                    "~~~diff\n--- a/app.ts\n+++ b/app.ts\n@@ -1 +1 @@\n-const a = 1\n+const a = 2\n~~~",
+                    "~~~diff python\n-print(False)\n+print(True)\n~~~",
+                ].join("\n\n"),
             )
             await writeFile(
                 join(directory, "workspace.json"),
