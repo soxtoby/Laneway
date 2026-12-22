@@ -283,9 +283,11 @@ function workflowArguments(command: string, rest: string[]) {
         definitions = compositionOptions
     else if (command == "reword")
         definitions = { branch: "string", message: "multiple", "message-file": "string", preview: "boolean", yes: "boolean", remote: "string" }
-    else if (isCommitAction(command))
+    else if (isCommitAction(command)) {
         definitions = { branch: "string", preview: "boolean", yes: "boolean", "allow-conflicts": "boolean", remote: "string" }
-    else if (command == "rebase")
+        if (command != "squash")
+            definitions.file = "multiple"
+    } else if (command == "rebase")
         definitions = { onto: "string", preview: "boolean", yes: "boolean", "allow-conflicts": "boolean", remote: "string" }
     else if (command == "pull")
         definitions = { remote: "string", restack: "boolean" }

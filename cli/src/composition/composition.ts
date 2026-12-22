@@ -517,7 +517,7 @@ export async function prepareComposition(
         return !node ? [] : node.base.status == "known" ? [node.base.tip] : node.base.candidates.map(candidate => candidate.tip)
     }
 
-    async function planCommitAction({ action, objectId, branch, tip: expectedTip }: CommitActionRequest) {
+    async function planCommitAction({ action, objectId, branch, tip: expectedTip, files }: CommitActionRequest) {
         let head = tip(branch)
         if (expectedTip && head != expectedTip)
             throw new Error("The branch moved. Refresh its commits and try again.")
@@ -525,28 +525,46 @@ export async function prepareComposition(
             throw new Error("The commit is not in the selected branch.")
         if (oldSubjects.has(objectId))
             throw new Error("Resolve this commit's conflicts first.")
+        if (files && action == "squash")
+            throw new Error("Only whole commits merge with their previous commit.")
 
         if (action == "revert")
-            await revertCommit(branch, head, objectId)
+            await revertCommit(branch, head, objectId, files)
         else {
             await editable(objectId)
-            let [previous] = await parents(repo, objectId)
-            replacements.set(objectId, action == "drop" ? previous : await squashCommit(branch, previous, objectId))
+            if (files) {
+                // Dropping files is moving them out of the commit to nowhere: it keeps its other changes, and what
+                // was built on it replays without them. A commit left with nothing is reported as removed.
+                let chosen = await chosenFiles(objectId, files)
+                mutations.set(objectId, await merge(chosen.selected, objectId, chosen.base, "source remainder"))
+            } else {
+                let [previous] = await parents(repo, objectId)
+                replacements.set(objectId, action == "drop" ? previous : await squashCommit(branch, previous, objectId))
+            }
         }
     }
 
-    async function revertCommit(branch: string, head: string, objectId: string) {
+    /** A commit's parent, and the parent with only the chosen files' changes from the commit. */
+    function chosenFiles(objectId: string, files: NonNullable<CommitActionRequest["files"]>) {
+        return selectionTrees(repo, { source: { kind: "commit", objectId }, files, view: "combined" })
+    }
+
+    async function revertCommit(branch: string, head: string, objectId: string, files?: CommitActionRequest["files"]) {
         let commitParents = await parents(repo, objectId)
         if (commitParents.length > 1)
             throw new Error("Reverting merge commits is unavailable.")
 
         let parent = commitParents[0] ?? await gitText(repo, ["mktree"], "")
-        let result = await merge(objectId, head, parent, "revert", objectId)
+        // Reverting chosen files takes back only their changes: from the parent with just those changes, to the parent.
+        let chosen = files && await chosenFiles(objectId, files)
+        let result = await merge(chosen?.selected ?? objectId, head, chosen?.base ?? parent, "revert", objectId)
         if (result.tree == await tree(repo, head) && !result.conflict)
             preview.noop = true
         else {
             let subject = (await repo.commitDetails([objectId]))[objectId]?.subject ?? "Untitled commit"
-            let message = `Revert "${subject}"\n\nThis reverts commit ${objectId}.\n`
+            let message = files
+                ? revertFilesMessage(subject, objectId, files.map(file => file.path))
+                : `Revert "${subject}"\n\nThis reverts commit ${objectId}.\n`
             let oid = await draft(head, result.tree, undefined, message)
             commits.push({ oid, parent: head, message, ...result })
             stepByCommit.set(oid, { id: result.conflict?.id ?? id(oid), source: oid, current: oid, conflict: result.conflict })
@@ -853,6 +871,7 @@ export async function mutateComposition(
         throw new Error("Prepare the transfer before executing it.")
     if (plan.preview.conflicts.length && !("allowConflicts" in request && request.allowConflicts))
         throw new Error("The transfer would conflict. Choose resolve now or resolve later before continuing.")
+    let files = request.action == "drop" || request.action == "revert" ? request.files : undefined
     if (plan.preview.noop) {
         return {
             type: "result",
@@ -861,7 +880,7 @@ export async function mutateComposition(
             message: request.action == "reword"
                 ? "The commit message is unchanged."
                 : request.action == "revert"
-                ? "The commit's changes are already absent."
+                ? files ? "Those changes are already absent." : "The commit's changes are already absent."
                 : request.action == "compose" && request.source.kind == "branch" && request.target.kind == "branch"
                 ? `${displayName(request.source.branch)} is already on top of ${displayName(request.target.branch)}.`
                 : "Already present",
@@ -962,8 +981,8 @@ export async function mutateComposition(
         message: {
             compose: plan.preview.conflicts.length ? "Transfer completed with unresolved conflicts." : "Changes transferred.",
             reword: "Commit reworded.",
-            drop: "Commit dropped.",
-            revert: "Commit reverted.",
+            drop: files ? `Dropped ${filesLabel(files)} from the commit.` : "Commit dropped.",
+            revert: files ? `Reverted the changes to ${filesLabel(files)}.` : "Commit reverted.",
             squash: "Merged with previous commit.",
         }[request.action],
     }
@@ -1044,6 +1063,19 @@ async function rewordMessage(repo: RepositoryGit, request: RewordRequest) {
     if (cleanup == "verbatim")
         return raw
     return (await repo.command(repo.descriptor.mainWorktree, ["stripspace", ...(cleanup == "strip" ? ["--strip-comments"] : [])], raw)).toString()
+}
+
+/** A file's path, or how many files there are. */
+function filesLabel(files: Array<{ path: string }>) {
+    return files.length == 1 ? files[0]!.path : `${files.length} files`
+}
+
+/** Git's revert message, naming the files whose changes alone are reverted. */
+function revertFilesMessage(subject: string, objectId: string, paths: string[]) {
+    let [only] = paths
+    return paths.length == 1
+        ? `Revert "${subject}" in ${only}\n\nThis reverts the changes to ${only} in commit ${objectId}.\n`
+        : `Revert "${subject}" in ${paths.length} files\n\nThis reverts the changes to these files in commit ${objectId}:\n\n${paths.join("\n")}\n`
 }
 
 /** Two commits squashed into one read as Git's own squash message: the retained commit's message, then the incoming one. */

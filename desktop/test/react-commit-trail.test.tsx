@@ -375,6 +375,53 @@ describe("React Commit Trail", () => {
         ])
     })
 
+    test("a commit's file menus revert a file, or drop every chosen file after reviewing the commit they would empty", async () => {
+        let scenario = inspectionScenario()
+        let branch = scenario.graph.branches[1]!
+        let calls: { request: LocalRequest; token?: string }[] = []
+        let app = await startReactApp({
+            ...scenario.api,
+            localOperation: async (id, request, token) => {
+                if (request.action != "revert" && request.action != "drop")
+                    return scenario.api.localOperation(id, request, token)
+                calls.push({ request, token })
+                if (request.action == "revert" || token)
+                    return { ok: true, result: { type: "result", command: "local", status: "performed", operationId: "op", message: "Done." } }
+                let preview = await scenario.api.localOperation(id, request) as Extract<LocalActionResult, { ok: true }>
+                let composition = { branches: [branch.name], removed: [branch.tip], conflicts: [], published: [], skipped: [], noop: false }
+                return { ok: true, result: { ...preview.result, preview: { ...preview.result.preview!, token: "reviewed", composition } } }
+            },
+        })
+        await app.act(() => press(button(trail(), "Inspect changes")))
+        let fileRow = (path: string) => commitRows()[0]!.querySelector<HTMLElement>(`.commit-files [data-row-key][aria-label='${path}']`)!
+
+        await app.act(() => press(button(fileRow("src/file.txt"), "Actions for src/file.txt")))
+        await app.act(() => press(menuItem("Revert changes")))
+        expect(toast()?.textContent).toContain("Undo")
+
+        await app.act(() => press(fileRow("src/file.txt"), { ctrlKey: true }))
+        await app.act(() => press(fileRow("other.txt"), { ctrlKey: true }))
+        // A chosen file the filter hides is left alone, as its grip leaves it.
+        await app.act(() => app.controller.inspection.setFilter(branch.id, { text: "other", status: "all" }))
+        await app.act(() => press(button(fileRow("other.txt"), "Actions for other.txt")))
+        expect(document.querySelector("[role=menu]")?.textContent).toContain("Drop from commit")
+        await app.act(() => key(menuItem("Drop from commit"), "Escape"))
+        await app.act(() => app.controller.inspection.closeFilter(branch.id))
+        await app.act(() => press(button(fileRow("other.txt"), "Actions for other.txt")))
+        expect(document.querySelector("[role=menu]")?.textContent).toContain("Revert 2 selected files")
+        await app.act(() => press(menuItem("Drop 2 selected files from commit")))
+
+        let review = commitRows()[0]!.querySelector<HTMLElement>("[aria-label='Drop from commit']")!
+        expect(review.querySelector("strong")?.textContent).toBe("Drop 2 files from “Inspect changes”")
+        await app.act(() => press(button(review, "Drop from commit")))
+        let common = { objectId: branch.tip, branch: branch.preferredRef, tip: branch.tip, selectedRemote: "origin", allowConflicts: false }
+        let both = [{ path: "src/file.txt" }, { path: "other.txt" }]
+        expect(calls).toEqual([{ request: { ...common, action: "revert", files: [{ path: "src/file.txt" }] }, token: undefined }, {
+            request: { ...common, action: "drop", files: both },
+            token: undefined,
+        }, { request: { ...common, action: "drop", files: both }, token: "reviewed" }])
+    })
+
     test("rewords a commit from its menu, and confirms published rewrites first", async () => {
         let scenario = inspectionScenario()
         let branch = scenario.graph.branches[1]!

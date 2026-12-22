@@ -9,10 +9,12 @@ export async function compositionRequest(command: string, args: Arguments, repo:
     let branch = () => currentBranch(repo)
     if (isCommitAction(command)) {
         let [revision] = operands(args, 1)
+        let files = command == "squash" ? [] : multiple(args, "file").map(gitFilePath)
         return {
             action: command,
             objectId: await commitId(repo, revision!),
             branch: option(args, "branch") ?? await branch(),
+            files: files.length ? files.map(path => ({ path })) : undefined,
             allowConflicts: flag(args, "allow-conflicts"),
             selectedRemote: option(args, "remote"),
         }

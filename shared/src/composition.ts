@@ -59,6 +59,8 @@ export let CommitActionRequestSchema = z.object({
     objectId: oid,
     branch,
     tip: oid.optional(),
+    /** Whole files whose changes a drop takes out of the commit, or a revert reverses; without them the whole commit goes. */
+    files: z.array(z.object({ path: z.string().min(1) })).min(1).optional(),
     selectedRemote: z.string().optional(),
     allowConflicts: z.boolean().default(false),
 })

@@ -10,7 +10,7 @@ import { comparisonTips } from "../workspace/comparison-columns"
 import type { IndexPreview } from "../workspace/history-feedback"
 import { type ColumnDiffs, createColumnDiffs, type DiffColumnState, type DiffColumnView, type DiffsState } from "./column-diffs"
 import { type CommitTrails, createCommitTrails, type HistoryState, type TrailState } from "./commit-trails"
-import type { FileFilter } from "./file-list-view"
+import { type FileFilter, matchesFilter } from "./file-list-view"
 import { type CommitDiffView, createHistoryColumns, type FileHistoryView, type HistoryColumns, type HostedColumnState, type HostState } from "./history-columns"
 import type { FileDiffState } from "./inspection-diff-session"
 
@@ -126,6 +126,8 @@ export interface Inspection extends RepositoryStore<InspectionSnapshot>, CommitT
      */
     select(columnId: string, group: string, files: ChangedFile[], how?: FileChoice): void
     clearSelection(columnId: string): void
+    /** The files a menu on `file`'s row acts on: every chosen file in `group` the filter shows when it is one of several, otherwise it alone. */
+    menuFiles(columnId: string, group: string, file: ChangedFile): ChangedFile[]
     setShowIgnored(columnId: string, showIgnored: boolean): void
     /** What discarding `file` from `group` would discard, and the menu label for it; nothing for lists that don't discard. */
     discardTarget(columnId: string, group: string, file: ChangedFile): { label: string; files: ChangedFile[] } | undefined
@@ -493,15 +495,24 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             state.files[objectId] = { ...files, open: true }
     }
 
+    // A right-click on one of the chosen files acts on all of them, but not on those the filter hides, as their grips don't.
+    function menuFiles(columnId: string, group: string, file: ChangedFile) {
+        let state = columnState(columnId)
+        let filter = state?.filter
+        let chosen =
+            state?.files[group]?.inventory?.files.filter(candidate =>
+                state.selected.includes(`${group}:${candidate.path}`) && (!filter || matchesFilter(filter, candidate))
+            ) ?? []
+        return chosen.length > 1 && chosen.some(candidate => candidate.path == file.path) ? chosen : [file]
+    }
+
     function discardTarget(columnId: string, group: string, file: ChangedFile) {
         let state = columnState(columnId)
         let files = state?.files[group]
         if (!state || !files || !group.startsWith("working-") || files.source.kind != "working" || !discardable(file))
             return undefined
         let view = group == "working-staged" ? "staged" : "unstaged"
-        // A right-click on one of the chosen files acts on all of them.
-        let chosen = files.inventory?.files.filter(candidate => state.selected.includes(`${group}:${candidate.path}`)) ?? []
-        let targets = chosen.length > 1 && chosen.some(candidate => candidate.path == file.path) ? chosen.filter(discardable) : [file]
+        let targets = menuFiles(columnId, group, file).filter(discardable)
         let label = targets.length > 1
             ? `Discard ${targets.length} selected files`
             : view == "staged"
@@ -769,6 +780,7 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
             void readWorkingFor(activeId, state, false)
         },
 
+        menuFiles,
         discardTarget,
 
         async discard(columnId, group, file) {

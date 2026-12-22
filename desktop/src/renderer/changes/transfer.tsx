@@ -1,4 +1,4 @@
-import type { CompositionSource, CompositionTarget, DiffSource } from "@laneway/shared"
+import type { CommitActionRequest, CompositionSource, CompositionTarget, DiffSource } from "@laneway/shared"
 import { createContext, type MouseEvent, useContext, useEffect, useEffectEvent, useRef, useSyncExternalStore } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import { useSnapshot } from "../state/use-snapshot"
@@ -162,10 +162,12 @@ export function TransferReview({ composition, repositoryId, target }: { composit
     let transfer = request.action == "compose" ? request : undefined
     let needsMessage = transfer != undefined && target.kind == "seam" && !(transfer.source.kind == "commit" && !transfer.files)
     let message = transfer?.message ?? ""
-    let action = request.action == "compose" ? "Transfer" : commitActionLabels[request.action]
+    let { action, heading } = request.action == "compose"
+        ? { action: "Transfer", heading: `${request.mode == "move" ? "Move" : "Copy"} ${pending.label}` }
+        : commitActionText(request, pending.label)
     return (
         <section className="transfer-review" aria-label={transfer ? "Review transfer" : action}>
-            <strong>{transfer ? `${transfer.mode == "move" ? "Move" : "Copy"} ${pending.label}` : `${action} “${pending.label}”`}</strong>
+            <strong>{heading}</strong>
             {needsMessage && (
                 <TextField
                     aria-label="New commit message"
@@ -214,3 +216,13 @@ export function TransferReview({ composition, repositoryId, target }: { composit
 }
 
 export let commitActionLabels = { drop: "Drop commit", revert: "Revert commit", squash: "Merge with previous commit" }
+
+/** What a commit action under review does to the commit with `subject`, or to some of its files, and its button. */
+function commitActionText(request: CommitActionRequest, subject: string) {
+    if (!request.files || request.action == "squash")
+        return { action: commitActionLabels[request.action], heading: `${commitActionLabels[request.action]} “${subject}”` }
+    let files = request.files.length == 1 ? request.files[0]!.path : `${request.files.length} files`
+    return request.action == "drop"
+        ? { action: "Drop from commit", heading: `Drop ${files} from “${subject}”` }
+        : { action: "Revert changes", heading: `Revert ${files} in “${subject}”` }
+}

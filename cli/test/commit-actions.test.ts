@@ -170,6 +170,97 @@ test("drop and revert wait for a conflict decision before changing the branch", 
     expect(git(path, "ls-files")).toBe("a.txt")
 }, 60_000)
 
+test("dropping a file takes its changes out of the commit, keeps the rest, and replays later commits", async () => {
+    let { path } = await fixture()
+    let both = await addFiles(path, "both", { "x.txt": "x\n", "y.txt": "y\n" })
+    await addCommit(path, "last")
+    await writeFile(join(path, "a.txt"), "unstaged\n")
+
+    let result = await executeOperationCommand(
+        { command: "local-transfer", request: { ...action("drop", both), files: [{ path: "x.txt" }] }, noWait: false },
+        path,
+    ) as LocalResult
+
+    expect(result.operationId).toBeTruthy()
+    expect(result.message).toBe("Dropped x.txt from the commit.")
+    expect(git(path, "log", "--format=%s", "main..HEAD")).toBe("last\nboth")
+    expect(git(path, "show", "--format=", "--name-only", "HEAD^")).toBe("y.txt")
+    expect(git(path, "ls-files")).toBe("a.txt\nlast\ny.txt")
+    expect(await Bun.file(join(path, "a.txt")).text()).toBe("unstaged\n")
+    await executeOperationCommand({ command: "undo", noWait: false }, path)
+    expect(git(path, "show", "--format=", "--name-only", "HEAD^")).toBe("x.txt\ny.txt")
+    expect(git(path, "ls-files")).toBe("a.txt\nlast\nx.txt\ny.txt")
+}, 60_000)
+
+test("dropping a renamed file puts back the file it was renamed from", async () => {
+    let { path } = await fixture()
+    git(path, "mv", "a.txt", "renamed.txt")
+    let renamed = await addFiles(path, "rename", { "other.txt": "other\n" })
+
+    await perform(path, { ...action("drop", renamed), files: [{ path: "renamed.txt" }] })
+
+    expect(git(path, "ls-files")).toBe("a.txt\nother.txt")
+    expect(git(path, "status", "--porcelain")).toBe("")
+}, 60_000)
+
+test("dropping every file of a commit waits to report the commit it removes", async () => {
+    let { path } = await fixture()
+    let only = await addCommit(path, "only")
+    let tip = await addCommit(path, "last")
+
+    let result = await executeOperationCommand(
+        { command: "local-transfer", request: { ...action("drop", only), files: [{ path: "only" }] }, noWait: false },
+        path,
+    ) as LocalResult
+
+    expect(result.preview?.composition?.removed).toEqual([only])
+    expect(git(path, "rev-parse", "HEAD")).toBe(tip)
+}, 60_000)
+
+test("dropping a file a later commit edits waits for a conflict decision", async () => {
+    let { path } = await fixture()
+    let both = await addFiles(path, "both", { "x.txt": "x\n", "y.txt": "y\n" })
+    await addFiles(path, "edit x", { "x.txt": "edited\n" })
+    let tip = git(path, "rev-parse", "HEAD")
+
+    let result = await executeOperationCommand(
+        { command: "local-transfer", request: { ...action("drop", both), files: [{ path: "x.txt" }] }, noWait: false },
+        path,
+    ) as LocalResult
+
+    expect(result.preview?.composition?.conflicts[0].files).toEqual(["x.txt"])
+    expect(git(path, "rev-parse", "HEAD")).toBe(tip)
+}, 60_000)
+
+test("reverting files appends a commit reversing only their changes", async () => {
+    let { path } = await fixture()
+    let both = await addFiles(path, "both", { "a.txt": "changed\n", "x.txt": "x\n", "y.txt": "y\n" })
+    let tip = await addCommit(path, "last")
+
+    let result = await perform(path, { ...action("revert", both), files: [{ path: "a.txt" }, { path: "x.txt" }] })
+
+    expect(result.message).toBe("Reverted the changes to 2 files.")
+    expect(git(path, "rev-parse", "HEAD^")).toBe(tip)
+    expect(git(path, "log", "-1", "--format=%B")).toBe(
+        `Revert "both" in 2 files\n\nThis reverts the changes to these files in commit ${both}:\n\na.txt\nx.txt`,
+    )
+    expect(git(path, "show", "HEAD:a.txt")).toBe("one\ntwo\nthree")
+    expect(git(path, "ls-files")).toBe("a.txt\nlast\ny.txt")
+    expect(git(path, "status", "--porcelain")).toBe("")
+    expect((await preview(path, { ...action("revert", both), files: [{ path: "x.txt" }] })).composition?.noop).toBe(true)
+
+    await perform(path, { ...action("revert", both), files: [{ path: "y.txt" }] })
+    expect(git(path, "log", "-1", "--format=%B")).toBe(`Revert "both" in y.txt\n\nThis reverts the changes to y.txt in commit ${both}.`)
+}, 60_000)
+
+test("only whole commits merge with their previous commit", async () => {
+    let { path } = await fixture()
+    await addCommit(path, "first")
+    let second = await addCommit(path, "second")
+
+    await expect(preview(path, { ...action("squash", second), files: [{ path: "second" }] })).rejects.toThrow("whole commits")
+}, 60_000)
+
 async function acceptIncoming(path: string, subject: string) {
     let view = (await conflict(path, { action: "inspect", subject })).view!
     await conflict(path, { action: "choose", subject, input: view.subject.input, revision: view.candidate.revision, file: "first", side: "right" })
@@ -179,6 +270,15 @@ async function acceptIncoming(path: string, subject: string) {
 
 function action(command: CommitActionRequest["action"], objectId: string): CommitActionRequest {
     return { action: command, branch: "feature", objectId, allowConflicts: false }
+}
+
+async function addFiles(path: string, subject: string, files: Record<string, string>) {
+    for (let [name, content] of Object.entries(files)) {
+        await writeFile(join(path, name), content)
+        git(path, "add", name)
+    }
+    git(path, "commit", "-qm", subject)
+    return git(path, "rev-parse", "HEAD")
 }
 
 async function addCommit(path: string, fileName: string) {

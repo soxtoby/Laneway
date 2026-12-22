@@ -10,8 +10,8 @@ let topics: Record<string, string> = {
     stash: "lane [options] stash [git stash arguments]\nGit stash syntax and semantics, including push, apply, pop, drop, and list.",
     move: compositionHelp("move"),
     copy: compositionHelp("copy"),
-    drop: commitActionHelp("drop", "Remove the commit and replay dependent history."),
-    revert: commitActionHelp("revert", "Append a commit reversing the change on the selected branch."),
+    drop: commitActionHelp("drop", "Remove the commit and replay dependent history.", "Repeat --file to drop just those files' changes from it."),
+    revert: commitActionHelp("revert", "Append a commit reversing the change on the selected branch.", "Repeat --file to reverse just those files' changes."),
     squash: commitActionHelp("squash", "Combine two consecutive commits on the same branch, keeping both messages, and replay dependent history."),
     rebase: `lane rebase <branch> --onto <branch> [--preview] [--yes] [--allow-conflicts]
 Rebase a branch and its descendants using Laneway composition.`,
@@ -119,9 +119,9 @@ Undo checks affected state; unrelated edits are preserved.
 ${common}`
 }
 
-function commitActionHelp(command: string, description: string) {
-    return `lane ${command} <commit> [--branch <branch>] [--preview] [--yes] [--allow-conflicts]
-${description} Branch defaults to the current branch.
+function commitActionHelp(command: string, description: string, files?: string) {
+    return `lane ${command} <commit>${files ? " [--file <path> ...]" : ""} [--branch <branch>] [--preview] [--yes] [--allow-conflicts]
+${description}${files ? ` ${files} Paths are repository-relative.` : ""} Branch defaults to the current branch.
 --yes approves published rewrites or empty commit removal. --allow-conflicts permits deferred conflicts.`
 }
 

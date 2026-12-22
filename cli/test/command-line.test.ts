@@ -190,6 +190,23 @@ test("squash combines the first two commits into a root commit and undo restores
     expect(git(path, "rev-parse", "HEAD")).toBe(old)
 }, 60_000)
 
+test("drop and revert take --file to act on just those files' changes", async () => {
+    let path = await repository()
+    await writeFile(join(path, "README.md"), "updated\n")
+    await writeFile(join(path, "notes.txt"), "notes\n")
+    git(path, "add", ".")
+    git(path, "commit", "-m", "Both")
+
+    expect((await lane(path, "revert", "HEAD", "--file", "README.md")).exitCode).toBe(0)
+    expect(git(path, "show", "-s", "--format=%s")).toBe(`Revert "Both" in README.md`)
+    expect(git(path, "show", "HEAD:README.md")).toBe("initial")
+    expect((await lane(path, "squash", "HEAD", "--file", "README.md")).exitCode).toBe(2)
+
+    expect((await lane(path, "drop", "HEAD~1", "--file", "notes.txt")).exitCode).toBe(0)
+    expect(git(path, "show", "--format=", "--name-only", "HEAD~1")).toBe("README.md")
+    expect(git(path, "ls-files")).toBe("README.md")
+}, 60_000)
+
 test("composition uses named endpoints and worktree-relative file selections", async () => {
     let path = await repository()
     git(path, "commit", "--allow-empty", "-m", "Target")

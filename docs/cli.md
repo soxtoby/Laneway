@@ -68,7 +68,9 @@ lane move --from working --to after:HEAD -m "Extract navigation fix"
 lane rebase feature --onto main --preview
 lane reword HEAD~2 -m "Clarify the earlier change"
 lane drop HEAD~2 --preview
+lane drop HEAD~1 --file src/debug.ts
 lane revert HEAD~1
+lane revert HEAD~3 --file src/app.ts
 lane squash HEAD
 lane pull feature another-feature
 lane fetch
@@ -107,7 +109,9 @@ use `--source-branch`/`--target-branch` when transferring across branches.
 `drop` removes a commit. `squash` combines a commit with its parent on the same
 branch, keeping the parent's author and both messages. Both replay later commits
 on all affected local branches. `revert` appends a new commit reversing the change
-on the selected branch alone. Use `--branch` to select a local branch.
+on the selected branch alone. Repeat `--file` to drop or revert just those files'
+changes: `drop` keeps the commit's other changes, and removes the commit only when
+nothing is left. Use `--branch` to select a local branch.
 
 `move`/`copy` sources are `working[:path]`, `commit:<revision>`, or `branch:<name>`.
 Destinations also accept `after:<revision>` to insert a new commit. Repeat `--file`

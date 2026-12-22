@@ -1,6 +1,6 @@
-import type { BranchGraph, BranchGraphBranchNode, BranchHistoryCommit, ComparisonRef, FileListView, ProviderUser } from "@laneway/shared"
+import type { BranchGraph, BranchGraphBranchNode, BranchHistoryCommit, ChangedFile, ComparisonRef, FileListView, ProviderUser } from "@laneway/shared"
 import clsx from "clsx"
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import { movableBase, moveIntoBaseLabel } from "../branch-graph/local-branches"
 import { RemovedCommits } from "../changes/removed-commits"
@@ -376,6 +376,34 @@ function TrailCommit(props: StackBranchProps & { commit: BranchHistoryCommit; pr
         ),
     }
     let { row: rowRef, openMenu } = useRowMenu(menu)
+    // A file row's menu reverts its changes, or drops them from the commit, as the commit's own does the whole commit;
+    // a right-click on one of several chosen files acts on them all. Kept across renders, so the list skips renders
+    // that change nothing it shows.
+    let columnId = column.id, { objectId, subject } = commit, ref = branch.preferredRef, { tip } = branch
+    let fileItems = useCallback((file: ChangedFile) => {
+        if (!scope)
+            return undefined
+        let files = inspection.menuFiles(columnId, objectId, file)
+        let several = files.length > 1
+        let act = (action: "drop" | "revert") =>
+            void scope.composition.actOnCommit(scope.repositoryId, {
+                action,
+                objectId,
+                branch: ref,
+                tip,
+                files: files.map(chosen => ({ path: chosen.path })),
+                selectedRemote: scope.selectedRemote,
+                allowConflicts: false,
+            }, subject)
+        return (
+            <>
+                <MenuItem onAction={() => act("revert")}>{several ? `Revert ${files.length} selected files` : "Revert changes"}</MenuItem>
+                {rewordable && (
+                    <MenuItem onAction={() => act("drop")}>{several ? `Drop ${files.length} selected files from commit` : "Drop from commit"}</MenuItem>
+                )}
+            </>
+        )
+    }, [scope, inspection, columnId, objectId, subject, ref, tip, rewordable])
     // A commit takes files and other commits, and a pointer near its top or bottom edge inserts beside it.
     let commitTarget = { kind: "commit" as const, objectId: commit.objectId, branch: branch.preferredRef }
     let parentId = commit.parentIds[0]
@@ -528,6 +556,7 @@ function TrailCommit(props: StackBranchProps & { commit: BranchHistoryCommit; pr
                                 view={view}
                                 root={props.root}
                                 selectable
+                                menuItems={canChange ? fileItems : undefined}
                                 empty="No changes against this parent"
                             />
                         )}

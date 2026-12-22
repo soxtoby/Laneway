@@ -1,7 +1,8 @@
 import { blob, gitText, isText, replaceTreeFiles, type RepositoryGit, treeEntries, workingFilesTree } from "@laneway/git"
 import type { CompositionRequest, DiffLine } from "@laneway/shared"
 
-export async function selectionTrees(repo: RepositoryGit, request: CompositionRequest) {
+/** The trees either side of the chosen changes: `selected` is `base` with only those changes made. */
+export async function selectionTrees(repo: RepositoryGit, request: Pick<CompositionRequest, "source" | "files" | "inventoryVersion" | "view">) {
     let source = request.source
     if (source.kind == "branch")
         throw new Error("A branch rebase has no file selection.")
