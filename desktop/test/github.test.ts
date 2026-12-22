@@ -6,9 +6,13 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { GitHub, githubEndpoints, providerRepository } from "../src/main/github"
 import { GitHubAccount, type TokenVault } from "../src/main/github-account"
+import { GitHubError } from "../src/main/github-api"
 
-// A stand-in for GitHub: its device sign-in answers from `grants`, and its GraphQL API answers with `answer`.
+// A stand-in for GitHub: its device sign-in answers from `grants`, renewing a sign-in answers with `renew`, and its
+// GraphQL API answers with `answer`.
 let grants: object[] = []
+let renewedWith: string[] = []
+let renew: () => Response | Promise<Response> = () => Response.json({})
 let device: object = {}
 let asked: { authorization: string | null; query: string; variables: Record<string, unknown> }[] = []
 let answer: (query: string, variables: Record<string, unknown>) => Response | object = () => ({})
@@ -18,8 +22,13 @@ let server = Bun.serve({
         let path = new URL(request.url).pathname
         if (path == "/login/device/code")
             return Response.json(device)
-        if (path == "/login/oauth/access_token")
-            return Response.json(grants.shift() ?? { error: "expired_token" })
+        if (path == "/login/oauth/access_token") {
+            let fields = new URLSearchParams(await request.text())
+            if (fields.get("grant_type") != "refresh_token")
+                return Response.json(grants.shift() ?? { error: "expired_token" })
+            renewedWith.push(fields.get("refresh_token")!)
+            return renew()
+        }
         if (path == "/graphql") {
             let { query, variables } = await request.json() as { query: string; variables: Record<string, unknown> }
             asked.push({ authorization: request.headers.get("authorization"), query, variables })
@@ -37,6 +46,8 @@ let endpoints = { web: origin, api: origin, clientId: "client" }
 let directories: string[] = []
 beforeEach(() => {
     grants = []
+    renewedWith = []
+    renew = () => Response.json({ access_token: "renewed-token", refresh_token: "renewed-refresh" })
     asked = []
     device = { device_code: "device", user_code: "ABCD-1234", verification_uri: `${origin}/login/device`, expires_in: 900, interval: 5 }
     answer = () => ({})
@@ -115,6 +126,50 @@ test("GitHubAccount forgets its kept sign-in on signing out", async () => {
 
     expect(result).toEqual({ status: "signed-out" })
     expect(await account(path).token()).toBeUndefined()
+})
+
+test("GitHubAccount renews an expired sign-in once for requests made together, and keeps it encrypted for the next run", async () => {
+    let path = await accountPath()
+    let sut = await signedIn(path, renewableGrant)
+
+    let result = await Promise.all([sut.withToken(expired), sut.withToken(expired)])
+
+    expect(result).toEqual(["renewed-token", "renewed-token"])
+    expect(renewedWith).toEqual(["first-refresh"])
+    expect(await readFile(path, "utf8")).not.toContain("renewed-")
+    let nextRun = account(path)
+    expect(await nextRun.token()).toBe("renewed-token")
+    await nextRun.withToken(rejected).catch(() => {})
+    expect(renewedWith.at(-1)).toBe("renewed-refresh")
+})
+
+test("GitHubAccount signs out when GitHub refuses to renew the sign-in", async () => {
+    let sut = await signedIn(await accountPath(), renewableGrant)
+    renew = () => Response.json({ error: "bad_refresh_token" })
+
+    expect(await sut.withToken(expired).catch((error: unknown) => error)).toMatchObject({ code: "signed-out" })
+    expect(await sut.state()).toEqual({ status: "signed-out" })
+})
+
+test("GitHubAccount stays signed in when GitHub can't answer to renew the sign-in", async () => {
+    let sut = await signedIn(await accountPath(), renewableGrant)
+    renew = () => new Response("Unavailable", { status: 503 })
+
+    expect(await sut.withToken(expired).catch((error: unknown) => error)).toMatchObject({ code: "failed" })
+    expect(await sut.state()).toMatchObject({ status: "signed-in" })
+})
+
+test("GitHubAccount stays signed out when its user signs out while it's being renewed", async () => {
+    let path = await accountPath()
+    let sut = await signedIn(path, renewableGrant)
+    renew = async () => {
+        await sut.signOut()
+        return Response.json({ access_token: "renewed-token" })
+    }
+
+    await sut.withToken(expired).catch(() => {})
+
+    expect(await account(path).state()).toEqual({ status: "signed-out" })
 })
 
 test("githubEndpoints names a stand-in for GitHub only outside a packaged Laneway", () => {
@@ -300,6 +355,18 @@ test("GitHub signs out once GitHub no longer accepts the sign-in", async () => {
     expect(await sut.account.state()).toEqual({ status: "signed-out" })
 })
 
+test("GitHub renews a sign-in that has expired, and asks again", async () => {
+    let { sut } = await gitHub("https://github.com/octo/widgets.git", renewableGrant)
+    answer = () =>
+        asked.at(-1)?.authorization == "Bearer renewed-token"
+            ? { search: { issueCount: 0, pageInfo: { hasNextPage: false }, nodes: [] } }
+            : new Response("{}", { status: 401 })
+
+    let result = await sut.listPullRequests("repo", { author: "everyone", state: "all", query: "" })
+
+    expect(result).toMatchObject({ ok: true, value: { total: 0 } })
+})
+
 test("GitHub asks nothing about a repository whose remote isn't on GitHub, or while signed out", async () => {
     let { sut: elsewhere } = await gitHub("https://gitlab.com/octo/widgets.git")
     let signedOut = new GitHub(account(await accountPath()), {
@@ -355,13 +422,24 @@ let vault: TokenVault = {
     decrypt: kept => [...new TextDecoder().decode(kept)].reverse().join(""),
 }
 
+let renewableGrant = { access_token: "secret-token", refresh_token: "first-refresh" }
+
+/** Asks GitHub something once the first token has expired. */
+async function expired(token: string) {
+    return token == "secret-token" ? rejected() : token
+}
+
+async function rejected(): Promise<never> {
+    throw new GitHubError("signed-out", "GitHub no longer accepts this sign-in.")
+}
+
 function account(path: string, keptBy = vault) {
     return new GitHubAccount({ path, endpoints, fetch, vault: keptBy, wait: async () => {} })
 }
 
-async function signedIn(path: string) {
+async function signedIn(path: string, grant: object = { access_token: "secret-token" }) {
     let sut = account(path)
-    grants = [{ access_token: "secret-token" }]
+    grants = [grant]
     await sut.beginSignIn()
     await sut.finishSignIn()
     return sut
@@ -385,12 +463,12 @@ function git(cwd: string, ...args: string[]) {
 }
 
 /** A signed-in GitHub over one repository at `root`, whose `origin` is `remote`. */
-async function gitHub(remote: string) {
+async function gitHub(remote: string, grant?: object) {
     let root = await temporaryDirectory()
     git(root, "init", "-q")
     git(root, "remote", "add", "origin", remote)
     let repository = await openRepository(root)
-    return { sut: new GitHub(await signedIn(await accountPath()), { worktreeRepository: () => repository }, fetch), root }
+    return { sut: new GitHub(await signedIn(await accountPath(), grant), { worktreeRepository: () => repository }, fetch), root }
 }
 
 /**

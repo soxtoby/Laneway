@@ -11,8 +11,11 @@ import { GitHubError, type GitHubFetch, graphql, readViewer } from "./github-api
 /** Laneway's OAuth App on GitHub. Its client ID is public; a build without one can't sign in. */
 export let githubClientId = "Ov23liyFtEs5Ge2CukcS"
 
-/** Reading and writing every repository its user can is what GitHub asks of an OAuth App to read a private one's pull requests. */
-let scope = "repo"
+/**
+ * Reading and writing every repository its user can is what GitHub asks of an OAuth App to read a private one's pull
+ * requests. Offline access gives a token that expires, and another to renew it with.
+ */
+let scope = "repo offline_access"
 
 export interface GitHubEndpoints {
     /** Where its user signs in, such as https://github.com. */
@@ -33,6 +36,23 @@ interface KeptAccount {
     account: ProviderAccount
     /** The token as the vault encrypted it, in base64. */
     token: string
+    /** The token that renews it, encrypted likewise. */
+    refreshToken?: string
+}
+
+interface TokenAnswer {
+    access_token?: string
+    refresh_token?: string
+    error?: string
+    error_description?: string
+    interval?: number
+}
+
+interface SignedIn {
+    account: ProviderAccount
+    token: string
+    refreshToken?: string
+    kept: boolean
 }
 
 interface Begun {
@@ -56,7 +76,8 @@ interface GitHubAccountOptions {
 }
 
 export class GitHubAccount {
-    private signedIn: { account: ProviderAccount; token: string; kept: boolean } | undefined
+    private signedIn: SignedIn | undefined
+    private renewing: Promise<void> | undefined
     private loaded: Promise<void> | undefined
     private begun: Begun | undefined
 
@@ -77,6 +98,26 @@ export class GitHubAccount {
     async token() {
         await this.load()
         return this.signedIn?.token
+    }
+
+    /** Asks GitHub something as the signed-in user, renewing the sign-in and asking again if its token has expired. */
+    async withToken<T>(ask: (token: string) => Promise<T>): Promise<T> {
+        await this.load()
+        let signedIn = this.signedIn
+        if (!signedIn)
+            throw new GitHubError("signed-out", "Sign in to GitHub in Settings.")
+        try {
+            return await ask(signedIn.token)
+        } catch (error) {
+            if (!(error instanceof GitHubError) || error.code != "signed-out")
+                throw error
+            // Renewing voids the old tokens, so requests turned down together share one renewal.
+            if (this.signedIn == signedIn)
+                await (this.renewing ??= this.renew(signedIn).finally(() => this.renewing = undefined))
+            if (!this.signedIn)
+                throw error
+            return await ask(this.signedIn.token)
+        }
     }
 
     /** Asks GitHub for a code, which signs Laneway in once its user enters it on GitHub's page. */
@@ -119,7 +160,7 @@ export class GitHubAccount {
         try {
             while (begun.expires > Date.now()) {
                 await wait(begun.interval * 1000, signal)
-                let granted = await this.post<{ access_token?: string; error?: string; error_description?: string; interval?: number }>(
+                let granted = await this.post<TokenAnswer>(
                     `${this.options.endpoints.web}/login/oauth/access_token`,
                     { client_id: this.options.endpoints.clientId, device_code: begun.device, grant_type: "urn:ietf:params:oauth:grant-type:device_code" },
                     signal,
@@ -131,7 +172,7 @@ export class GitHubAccount {
                     )
                     if (signal.aborted)
                         break
-                    await this.keep(account, token)
+                    await this.keep(account, token, granted.refresh_token)
                     return { ok: true, state: await this.state() }
                 }
                 if (granted.error == "slow_down")
@@ -167,9 +208,22 @@ export class GitHubAccount {
         return this.state()
     }
 
-    /** Forgets a sign-in GitHub no longer accepts, unless its user has signed in again since. */
-    async rejected(token: string) {
-        if (this.signedIn?.token == token)
+    /** Replaces a sign-in's tokens, or forgets it if GitHub won't. Failing to reach GitHub leaves it as it was. */
+    private async renew(signedIn: SignedIn) {
+        let { web, clientId } = this.options.endpoints
+        let granted = signedIn.refreshToken
+            ? await this.post<TokenAnswer>(
+                `${web}/login/oauth/access_token`,
+                { client_id: clientId, grant_type: "refresh_token", refresh_token: signedIn.refreshToken },
+                AbortSignal.timeout(30_000),
+            )
+            : undefined
+        // Its user may have signed out, or in again, meanwhile.
+        if (this.signedIn != signedIn)
+            return
+        if (granted?.access_token)
+            await this.keep(signedIn.account, granted.access_token, granted.refresh_token)
+        else
             await this.signOut()
     }
 
@@ -181,23 +235,27 @@ export class GitHubAccount {
         let { vault, path } = this.options
         try {
             let kept = JSON.parse(await readFile(path, "utf8")) as Partial<KeptAccount>
-            if (kept.account?.login && kept.token && vault.available())
-                this.signedIn = { account: kept.account, token: vault.decrypt(Buffer.from(kept.token, "base64")), kept: true }
+            let decrypt = (encrypted: string) => vault.decrypt(Buffer.from(encrypted, "base64"))
+            if (kept.account?.login && kept.token && vault.available()) {
+                let refreshToken = kept.refreshToken && decrypt(kept.refreshToken)
+                this.signedIn = { account: kept.account, token: decrypt(kept.token), refreshToken, kept: true }
+            }
         } catch {
             // No sign-in was kept, or the system can no longer read the one that was.
         }
     }
 
-    private async keep(account: ProviderAccount, token: string) {
+    private async keep(account: ProviderAccount, token: string, refreshToken?: string) {
         let { vault, path } = this.options
         await this.load()
         let kept = vault.available()
         if (kept) {
             await mkdir(dirname(path), { recursive: true })
-            let file: KeptAccount = { account, token: Buffer.from(vault.encrypt(token)).toString("base64") }
+            let encrypt = (secret: string) => Buffer.from(vault.encrypt(secret)).toString("base64")
+            let file: KeptAccount = { account, token: encrypt(token), refreshToken: refreshToken && encrypt(refreshToken) }
             await writeFile(path, JSON.stringify(file), { mode: 0o600 })
         }
-        this.signedIn = { account, token, kept }
+        this.signedIn = { account, token, refreshToken, kept }
     }
 
     private async post<T>(url: string, fields: Record<string, string>, signal?: AbortSignal) {

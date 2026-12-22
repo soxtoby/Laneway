@@ -156,18 +156,15 @@ export class GitHub {
         remote: string | undefined,
         read: (query: GitHubQuery, repository: ProviderRepository) => Promise<T>,
     ): Promise<ProviderResult<T>> {
-        let token = await this.account.token()
-        if (!token)
+        if (!await this.account.token())
             return { ok: false, error: { code: "signed-out", message: "Sign in to GitHub in Settings." } }
         try {
             let repository = await this.repository(repositoryId, remote)
             if (!repository)
                 return { ok: false, error: { code: "no-repository", message: "This repository's remote isn't on GitHub." } }
-            let query: GitHubQuery = (text, variables) => graphql(this.fetch, this.account.api, token, text, variables)
+            let query: GitHubQuery = (text, variables) => this.account.withToken(token => graphql(this.fetch, this.account.api, token, text, variables))
             return { ok: true, value: await read(query, repository) }
         } catch (error) {
-            if (error instanceof GitHubError && error.code == "signed-out")
-                await this.account.rejected(token)
             let code = error instanceof GitHubError ? error.code : "failed"
             return { ok: false, error: { code, message: error instanceof Error ? error.message : String(error) } }
         }
