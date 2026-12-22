@@ -85,7 +85,8 @@ export function useDiffColumnNavigation(
         let path = state.target?.path ?? state.current?.path
         navigation.close()
         let file = [...scroller.current?.querySelectorAll<HTMLElement>("[data-diff-path]") ?? []].find(file => file.dataset.diffPath == path)
-        let target = file?.querySelector<HTMLElement>(".pierre-diff, .markdown-diff") ?? file?.querySelector<HTMLElement>(".diff-file-toggle")
+        let target = file?.querySelector<HTMLElement>(".pierre-diff, .markdown-diff:not([data-document])")
+            ?? file?.querySelector<HTMLElement>(".diff-file-toggle")
             ?? scroller.current?.closest<HTMLElement>(".diff-column")
         target?.focus({ preventScroll: true })
     }

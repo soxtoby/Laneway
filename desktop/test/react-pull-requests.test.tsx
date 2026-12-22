@@ -158,6 +158,100 @@ describe("React pull requests", () => {
         expect(button(column, "Comment by hubot on gone.txt:1").hasAttribute("disabled")).toBe(true)
     })
 
+    test("a pull request's diff column shows its comments on the diff folded under their lines, and whole once pressed or gone to", async () => {
+        let { api, details, said } = scenario()
+        let thread = (
+            id: string,
+            path: string,
+            place: { line?: number; side?: "old" | "new"; resolved?: boolean },
+            ...comments: ReturnType<typeof said>[]
+        ) => ({
+            kind: "thread" as const,
+            thread: {
+                id,
+                path,
+                line: place.line,
+                side: place.side,
+                resolved: place.resolved ?? false,
+                outdated: !place.side && place.line != undefined,
+                comments,
+            },
+        })
+        details.discussion = [
+            thread("removed", "src/file.txt", { line: 1, side: "old" }, said("ask", "Why **three** gears?"), said("answer", "One each.")),
+            thread("added", "src/file.txt", { line: 1, side: "new", resolved: true }, said("settled", "Settled.")),
+            thread("removed-too", "src/file.txt", { line: 1, side: "old" }, said("also", "And why old?")),
+            thread("past-the-end", "src/file.txt", { line: 30, side: "new" }, said("beyond", "And this?")),
+            thread("moved-on", "other.txt", { line: 9 }, said("stale", "Rename this.")),
+            thread("whole-file", "other.txt", {}, said("file", "Is this file needed?")),
+            thread("gone", "gone.txt", { line: 1, side: "new" }, said("lost", "Why delete it?")),
+        ]
+        let app = await startReactApp(api)
+        await settle(app)
+        await app.act(() => press(button(document.body, "Show Pull Requests")))
+        await settle(app)
+        await app.act(() => doubleClick(rows()[0]!.querySelector<HTMLElement>(".pull-request-row-title")!))
+        await settle(app)
+        await app.act(() => press(button(pullRequestColumn()!, "8 comments")))
+
+        // Going to a comment from the Pull Request Column arrives with it whole.
+        await app.act(() => press(button(pullRequestColumn()!, "Comment by hubot on src/file.txt:1")))
+        await settle(app)
+
+        let diffColumn = document.querySelector<HTMLElement>(".diff-column")!
+        let file = (path: string) => diffColumn.querySelector<HTMLElement>(`[data-diff-path='${path}']`)!
+        let threads = (within: Element) =>
+            [...within.querySelectorAll<HTMLElement>(".review-thread-summary")].map(summary =>
+                `${summary.getAttribute("aria-expanded") == "true" ? "whole" : "folded"}: ${summary.textContent}`
+            )
+        let under = (slot: string) => file("src/file.txt").querySelector(`.pierre-diff > [slot='${slot}']`)!
+        // Comments on one line share the row under it, and one about a line the diff doesn't draw sits above the lines.
+        expect(threads(under("annotation-additions-1"))).toEqual(["folded: HhubotSettled.Resolved"])
+        expect(threads(under("annotation-deletions-1"))).toEqual(["whole: 2 comments", "folded: HhubotAnd why old?"])
+        expect(under("annotation-deletions-1").querySelector(".review-thread[data-current]")?.textContent).toContain("One each.")
+        expect(threads(file("src/file.txt").querySelector(".diff-notes[data-apart]")!)).toEqual(["folded: HhubotAnd this?Line 30"])
+        // A comment the diff has moved on from names no line of this diff's, and shows above its file's lines with one about the file.
+        expect(threads(file("other.txt").querySelector(".diff-notes[data-apart]")!)).toEqual([
+            "folded: HhubotRename this.Outdated",
+            "folded: HhubotIs this file needed?",
+        ])
+        expect(file("other.txt").querySelector(".pierre-diff > [slot]") == null).toBe(true)
+        // The pull request no longer changes the last one's file.
+        expect(diffColumn.textContent).not.toContain("Why delete it?")
+
+        await app.act(() => press(button(diffColumn, "Comment by hubot on line 30")))
+
+        expect(threads(file("src/file.txt").querySelector(".diff-notes[data-apart]")!)).toEqual(["whole: 1 commentLine 30"])
+        expect(file("src/file.txt").querySelector(".diff-notes[data-apart] [aria-label='Comment by hubot']")?.textContent).toContain("And this?")
+
+        // N and P step through them as the column shows them: down each file's rows, a removed line's before the added
+        // line's under it, and on into the next file, around from the last to the first.
+        let current = () => diffColumn.querySelector(".review-thread[data-current] .review-thread-comments")?.textContent
+        let key = (key: string) =>
+            app.act(() => {
+                file("other.txt").querySelector(".pierre-diff")!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))
+            })
+        let stepped: (string | undefined)[] = []
+        for (let step of ["n", "n", "n", "n", "n", "p", "p"]) {
+            await key(step)
+            await settle(app)
+            stepped.push(current()?.replace("HhubotJan 2", ""))
+        }
+        expect(stepped).toEqual(["And why old?", "Settled.", "Rename this.", "Is this file needed?", "And this?", "Is this file needed?", "Rename this."])
+
+        // Stepping through them all has left each whole, until it is pressed again.
+        expect(threads(diffColumn).filter(thread => thread.startsWith("whole"))).toHaveLength(6)
+        await app.act(() => press(button(file("src/file.txt"), "Comment by hubot on line 30")))
+        expect(threads(file("src/file.txt").querySelector(".diff-notes[data-apart]")!)).toEqual(["folded: HhubotAnd this?Line 30"])
+
+        // Reading the pull request again leaves them as their reader left them.
+        await app.act(() => press(button(document.body, "Refresh pull requests")))
+        await settle(app)
+
+        expect(threads(diffColumn).filter(thread => thread.startsWith("whole"))).toHaveLength(5)
+        expect(current()).toContain("Rename this.")
+    })
+
     test("authors show their pictures beside their names, downloaded once each, and their initial where there is none", async () => {
         let { api, details, said } = scenario()
         let hubot = { login: "hubot", avatarUrl: "https://avatars.example/hubot?s=64" }

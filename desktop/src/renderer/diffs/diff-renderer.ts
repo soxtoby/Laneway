@@ -21,8 +21,14 @@ export interface DiffLinesProps {
     readContext?(page: FileDiffPage, signal: AbortSignal): Promise<FileDiffLoadedChangedFiles>
     /** Opens a line's menu where it was right-clicked, given the line's number in the file as it is now. */
     lineMenu?(line: number, point: { x: number; y: number }): void
-    /** Rows drawn after lines of the diff, each showing what its host puts in the slot `annotationSlot` names. */
+    /**
+     * Rows drawn after lines of the diff, each showing what its host puts in the slot `annotationSlot` names, and as
+     * tall as that is: what it shows can grow and shrink while it's drawn. One on a line the diff doesn't draw, such
+     * as a line a gap between hunks folds away, has no row until the line is drawn.
+     */
     annotations?: DiffAnnotation[]
+    /** Told the slots of the annotations that have a row, once the lines are drawn and whenever those change. */
+    onAnnotationsPlaced?(slots: string[]): void
     /**
      * How a gap between hunks shows: by default as the hidden lines, to show once the whole file is read; `counted`
      * says how many there are, with nothing to show; `plain` is a divider alone.
@@ -100,6 +106,7 @@ let lineHeight = 24
 let renderedLines = 80
 // How long a line the eye is drawn to stays marked.
 let revealMs = 1800
+let noAnnotationRows = { rows: [] as number[], has: new Set<number>(), slots: [] as string[] }
 
 /**
  * Pierre's Highlights, which runs as WebAssembly, tokenizes many times faster than Shiki's regular expressions; Shiki
@@ -204,8 +211,15 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
     let spacer = document.createElement("div")
     // The language it waits for before it can draw.
     let waiting: Language | undefined
-    // Wrapped rows' measured heights, which place the drawn lines; rows never drawn count as one line.
+    // The measured heights of rows that wrap or have an annotation's row under them, which place the drawn lines. A row
+    // never drawn counts as one line, and as two with an annotation, which is a line tall until it's asked for more.
     let heights: number[] = []
+    // The rows with an annotation under them, in order, found when their heights are next needed.
+    let annotationRows: typeof noAnnotationRows | undefined
+    // The annotations' slots its host was last told have a row.
+    let placedAnnotations: string | undefined
+    // The row the drawn lines start at.
+    let drawnFrom = 0
     // The layout the heights were measured in.
     let measuredFor = ""
     // What the rendered lines were last decorated for; decoration is skipped while this holds.
@@ -280,14 +294,37 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         cancelAnimationFrame(resizeFrame)
         resizeFrame = requestAnimationFrame(() => {
             render()
+            // An annotation that grows or shrinks, as a folded comment does when it opens, resizes itself and at most
+            // the host, so its row is fitted and measured here.
+            if (drawn && annotated) {
+                fitAnnotations()
+                measureRows(drawnFrom)
+            }
             measureScrollbar()
         })
     })
+
+    // What the annotations show, which are the host's own children. Side by side, both sides of an annotation's row
+    // are held as tall as the taller, so one that shrinks resizes nothing but itself, and is watched for that.
+    let annotationContents = new Set<Element>()
+    function watchAnnotations() {
+        let contents = new Set(host.querySelectorAll(":scope > [slot]"))
+        for (let content of annotationContents) {
+            if (!contents.has(content))
+                resize.unobserve(content)
+        }
+        for (let content of contents) {
+            if (!annotationContents.has(content))
+                resize.observe(content)
+        }
+        annotationContents = contents
+    }
 
     function connect() {
         connection = new AbortController()
         dark.addEventListener("change", () => render(), { signal: connection.signal })
         resize.observe(host)
+        watchAnnotations()
         // Shown again, it keeps the lines it drew; the observer's first report, which comes after layout, draws others
         // if the diff has moved.
         if (scrollContainer?.isConnected && scrollContainer.contains(host))
@@ -300,6 +337,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         connection?.abort()
         unfollow()
         resize.disconnect()
+        annotationContents = new Set()
         cancelAnimationFrame(resizeFrame)
         contextRead?.abort()
         headers.disconnect()
@@ -321,9 +359,11 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             }
         }
         let { page, layout, wrap } = props
-        if (measuredFor != `${layout}:${wrap}`) {
-            heights = []
-            measuredFor = `${layout}:${wrap}`
+        let annotations = props.annotations?.map(annotationSlot).join(",") ?? ""
+        if (measuredFor != `${layout}:${wrap}:${annotations}`) {
+            forgetHeights()
+            measuredFor = `${layout}:${wrap}:${annotations}`
+            watchAnnotations()
         }
         // A diff away from the column's view isn't drawn, nor highlighted, until it nears; nor is one a glide is
         // passing on its way to a chosen file (`data-gliding` on the column), which a scroll event redraws as it slows.
@@ -340,7 +380,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
                 headers.reset()
                 onContextError(undefined)
                 viewer.setExpandedHunksMap(new Map())
-                heights = []
+                forgetHeights()
             }
             diff = contextDiff(page, diff?.isPartial ? undefined : contextFiles)
             index = indexLines(page)
@@ -358,7 +398,6 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         let appearance = dark.matches ? "dark" as const : "light" as const
         let total = visibleDiffLines(diff, layout, viewer.getExpandedHunksMap())
         let first = Math.min(start, Math.max(0, total - 60))
-        let annotations = props.annotations?.map(annotationSlot).join(",") ?? ""
         let content = `${layout}:${wrap}:${appearance}:${props.showWhitespace}:${props.separators}:${annotations}`
         let key = `${content}:${first}`
         if (!shown)
@@ -419,6 +458,9 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             return
         }
         sheet.replaceSync(wrapCoreCSS("") + wrapThemeCSS(result.themeStyles, appearance) + diffCSS)
+        // An annotation can be far taller than the line it counted as while it wasn't drawn, as a comment opened out
+        // of view is. So when other lines of the same diff are drawn, the line at the top of the view stays put.
+        let top = annotations && drawn == content ? topLine() : undefined
         let before = document.createElement("div")
         before.style.height = `${rowsHeight(0, first)}px`
         let after = document.createElement("div")
@@ -442,6 +484,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             headers.clear()
         rendered = key
         drawn = content
+        drawnFrom = first
         decorate(true)
         // Lines are drawn again as the column scrolls to them and as their highlighting finishes, so the one the eye
         // was drawn to picks its mark up where it had got to.
@@ -450,8 +493,22 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             mark(lineElement(revealed.line, revealed.side), since)
         else
             revealed = undefined
-        if (wrap)
+        if (annotations) {
+            fitAnnotations()
+            let { slots } = rowsWithAnnotations()
+            if (placedAnnotations != slots.join(",")) {
+                placedAnnotations = slots.join(",")
+                props.onAnnotationsPlaced?.(slots)
+            }
+        }
+        if (wrap || annotations)
             measureRows(first)
+        if (top && scrollContainer) {
+            let line = [...shadow.querySelectorAll<HTMLElement>("[data-line][data-line-index]")].find(line => lineKey(line) == top.key)
+            let moved = line ? line.getBoundingClientRect().top - top.top : 0
+            if (Math.abs(moved) >= 1)
+                scrollContainer.scrollTop += moved
+        }
         measureScrollbar()
         syncHorizontal()
         if (scrollContainer)
@@ -559,38 +616,141 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             scrollbar.hidden = true
     }
 
-    // Only rows up to the last one measured are walked; past it every row is one line, so without wrapping (when
-    // nothing is measured) both of these are plain arithmetic.
+    function lineKey(line: HTMLElement) {
+        return `${line.dataset.lineType}:${line.dataset.lineIndex}`
+    }
+
+    // The first drawn line that reaches into the column's view, and where it is.
+    function topLine() {
+        let view = scrollContainer?.getBoundingClientRect().top
+        if (view == undefined)
+            return undefined
+        for (let line of shadow.querySelectorAll<HTMLElement>("[data-line][data-line-index]")) {
+            let { top, bottom } = line.getBoundingClientRect()
+            if (bottom > view)
+                return { key: lineKey(line), top }
+        }
+        return undefined
+    }
+
+    function forgetHeights() {
+        heights = []
+        annotationRows = undefined
+    }
+
+    // The rows annotations sit under. One on a line the diff doesn't draw has no row.
+    function rowsWithAnnotations() {
+        if (!annotationRows && diff) {
+            let placed = (props.annotations ?? []).flatMap(annotation => {
+                let { lineNumber, side } = annotation
+                // Unified draws an unchanged line once, as the new file's, and Pierre puts its old side's annotation under it.
+                let row = props.layout == "unified" && side == "deletions" && !index?.lines.has(`deletion:${lineNumber}`)
+                    ? rowOf(currentLine(props.page.lines, lineNumber), "additions")
+                    : rowOf(lineNumber, side)
+                return row == undefined ? [] : [{ row, slot: annotationSlot(annotation) }]
+            })
+            let rows = [...new Set(placed.map(({ row }) => row))]
+            annotationRows = { rows: rows.sort((a, b) => a - b), has: new Set(rows), slots: placed.map(({ slot }) => slot) }
+        }
+        return annotationRows ?? noAnnotationRows
+    }
+
+    function rowHeight(row: number) {
+        return heights[row] ?? (rowsWithAnnotations().has.has(row) ? 2 * lineHeight : lineHeight)
+    }
+
+    // Only rows up to the last one measured are walked; past it every row is one line but those with an annotation, so
+    // without wrapping or annotations (when nothing is measured) both of these are plain arithmetic.
     function rowAt(offset: number) {
         let row = 0
         let top = 0
-        while (row < heights.length && top + (heights[row] ?? lineHeight) <= offset)
-            top += heights[row++] ?? lineHeight
-        return row < heights.length ? row : row + Math.floor((offset - top) / lineHeight)
+        while (row < heights.length && top + rowHeight(row) <= offset)
+            top += rowHeight(row++)
+        if (row < heights.length)
+            return row
+        for (let noted of rowsWithAnnotations().rows) {
+            if (noted < row)
+                continue
+            let notedTop = top + (noted - row) * lineHeight
+            if (offset < notedTop)
+                break
+            if (offset < notedTop + 2 * lineHeight)
+                return noted
+            top = notedTop + 2 * lineHeight
+            row = noted + 1
+        }
+        return row + Math.floor((offset - top) / lineHeight)
     }
 
     function rowsHeight(from: number, to: number) {
         let height = Math.max(0, to - from) * lineHeight
-        for (let row = from; row < Math.min(to, heights.length); row++)
-            height += (heights[row] ?? lineHeight) - lineHeight
+        for (let row = from; row < Math.min(to, heights.length); row++) {
+            if (heights[row] != undefined)
+                height += heights[row]! - lineHeight
+        }
+        for (let noted of rowsWithAnnotations().rows) {
+            if (noted >= from && noted < to && heights[noted] == undefined)
+                height += lineHeight
+        }
         return height
     }
 
-    // A wrapped row keeps its height once it scrolls out of the drawn lines, so the lines in view don't shift. Rows not
-    // drawn yet count as one line, and rows last drawn at another width keep that height, so scrolling up into either
-    // moves the lines below them.
+    // Pierre draws an annotation's row in each pane, and its own components fit them with a resize manager this
+    // renderer doesn't use. Where lines scroll sideways a pane is as wide as its longest line, so an annotation is
+    // given the width the pane shows, which Pierre's rules then hold in place as the pane scrolls. Side by side, the
+    // panes lay out apart, so a row is made as tall as the taller side's content, and the lines under it stay level.
+    function fitAnnotations() {
+        let sides = new Map<string, HTMLElement[]>()
+        for (let row of shadow.querySelectorAll<HTMLElement>("[data-line-annotation]"))
+            sides.set(row.dataset.lineAnnotation!, [...sides.get(row.dataset.lineAnnotation!) ?? [], row])
+        let set = (element: HTMLElement, name: string, value: string) => {
+            if (element.style.getPropertyValue(name) != value)
+                element.style.setProperty(name, value)
+        }
+        // The panes are read before any is written, so they lay out once for their widths.
+        let panes = [...shadow.querySelectorAll<HTMLElement>("[data-code]")].map(pane => {
+            let gutter = pane.querySelector<HTMLElement>("[data-gutter]")?.getBoundingClientRect().width ?? 0
+            return { pane, gutter: `${gutter}px`, content: `${Math.max(0, pane.clientWidth - gutter)}px` }
+        })
+        for (let { pane, gutter, content } of panes) {
+            set(pane, "--diffs-column-number-width", gutter)
+            set(pane, "--diffs-column-content-width", content)
+        }
+        if (props.layout != "split")
+            return
+        // An annotation wraps to its width, so its height is read only once it has that, and the panes lay out again.
+        let rows = [...sides.values()].map(row => ({
+            row,
+            height: `${Math.max(...row.map(side => side.firstElementChild?.getBoundingClientRect().height ?? 0))}px`,
+        }))
+        for (let { row, height } of rows) {
+            for (let side of row)
+                set(side, "--diffs-annotation-min-height", height)
+        }
+    }
+
+    // A wrapped row keeps its height once it scrolls out of the drawn lines, so the lines in view don't shift, and so
+    // does a row with an annotation under it, whose height is its line's and its annotation's together. Rows not drawn
+    // yet count as one line, or two with an annotation, and rows last drawn at another width keep that height, so
+    // scrolling up into either moves the lines below them.
     function measureRows(first: number) {
+        let { wrap } = props
         for (let content of shadow.querySelectorAll("[data-content]")) {
             let row = first
+            let line = lineHeight
             for (let element of content.children) {
                 if (element.hasAttribute("data-content-buffer"))
                     row += Number(element.getAttribute("data-buffer-size"))
                 else if (element.hasAttribute("data-line")) {
-                    // Both sides of a split row share one grid row, so either side's line measures it.
-                    let height = element.getBoundingClientRect().height
-                    if (height > 0)
-                        heights[row] = height
+                    // Both sides of a split row share one grid row, so either side's line measures it. A line that
+                    // can't wrap is a line tall, and only wrapped lines are measured.
+                    line = wrap ? element.getBoundingClientRect().height : lineHeight
+                    if (wrap && line > 0)
+                        heights[row] = line
                     row++
+                } else if (element.hasAttribute("data-line-annotation") && row > first) {
+                    // Both sides of a split row have the annotation's row too, the other side's empty and as tall.
+                    heights[row - 1] = (line || lineHeight) + element.getBoundingClientRect().height
                 }
             }
         }
@@ -626,7 +786,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             }
             // The last gap expands forward from the final hunk; earlier gaps expand from their start.
             viewer.expandHunk(position, "up", count)
-            heights = []
+            forgetHeights()
         } catch (error) {
             if (!controller.signal.aborted)
                 onContextError(error instanceof Error ? error.message : String(error))
@@ -1033,7 +1193,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             let gap = diffLinePosition(diff, props.layout, location.line, location.side)?.gap
             if (gap)
                 viewer.expandHunk(gap.position, "up", gap.count)
-            heights = []
+            forgetHeights()
             rendered = ""
         }
         near = true

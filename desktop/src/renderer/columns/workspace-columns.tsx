@@ -9,6 +9,7 @@ import { DiffColumn, minimumDiffColumnWidth } from "../inspection/diff-column"
 import { CommitDiffColumn, FileHistoryColumn, HostedDiffScope } from "../inspection/file-history"
 import { FileListViewMenu } from "../inspection/file-list"
 import { type AuxiliaryView, type ColumnInspection, type CommitDiffView, type FileHistoryView, hostedView, type Inspection, type InspectionSnapshot } from "../inspection/inspection"
+import { usePullRequestNotes } from "../pull-requests/pull-request-column"
 import { branchPullRequest } from "../pull-requests/pull-requests"
 import { PullRequestStateIcon } from "../pull-requests/pull-requests-panel"
 import { ScriptButton } from "../scripts/script-button"
@@ -707,6 +708,8 @@ function AuxiliaryFrame({ repositoryId, view, column, inspected, graph, controll
     let { inspection } = controller
     // A diff column opened from a Commit Diff column shows that column's files, laid out as it lays them out.
     let host = view.kind == "diff" ? hostedView(inspected?.auxiliary[column.id] ?? [], view.ownerId) : undefined
+    // A Pull Request Column's diff column shows its review threads among its files' lines.
+    let notes = usePullRequestNotes(controller.pullRequests, inspection, repositoryId, column)
     let owner = view.kind == "commit" ? view.host : host?.host ?? inspected?.columns[column.id]
     let tourButton = view.kind != "history"
         && <GenerateTourButton
@@ -734,6 +737,7 @@ function AuxiliaryFrame({ repositoryId, view, column, inspected, graph, controll
                             inspected={owner}
                             eligible={host ? host.eligible.includes(view.group) : view.group != "comparison" && view.group != "stash"}
                             tourButton={tourButton}
+                            notes={host ? undefined : notes}
                             listView={fileListView}
                             inspection={inspection}
                             root={root}

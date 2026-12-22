@@ -1,13 +1,13 @@
 import type { DiffLayout, FileDiffPage, FileImagePage } from "@laneway/shared"
 import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
-import { createContext, type ReactNode, type Ref, useContext, useRef, useSyncExternalStore } from "react"
+import { createContext, Fragment, type ReactNode, type Ref, useContext, useRef, useState, useSyncExternalStore } from "react"
 import { Button as AriaButton, ToggleButton } from "react-aria-components"
 import { ChevronDownIcon, EntireFileIcon, ImageModeIcon, RenderedMarkdownIcon, SplitDiffIcon, TestsIcon, WhitespaceIcon, WrapLinesIcon } from "../ui/icons"
 import { Button } from "../ui/kit/Button"
 import { Menu, MenuItem, MenuTrigger } from "../ui/kit/Menu"
 import { Tooltip, TooltipTrigger } from "../ui/kit/Tooltip"
 import { DiffLines } from "./diff-lines"
-import { holdLine, holdReadLine } from "./diff-renderer"
+import { annotationSlot, type DiffAnnotation, holdLine, holdReadLine } from "./diff-renderer"
 import { ImageDiff, imageKey } from "./image-diff"
 import { type ImageDiffMode, imageModes, isComparableImage, isImagePath, preferredImageMode, visibleSummary } from "./image-files"
 import { holdBlock, MarkdownDiff, type MarkdownReader } from "./markdown-diff"
@@ -73,6 +73,20 @@ export interface DiffController extends MarkdownReader {
      * absent where diffs aren't read.
      */
     toggleIgnoreWhitespace?(): Promise<void>
+}
+
+/**
+ * Something said about a file's diff, such as a comment on one of its lines. It shows in a row under the line it is
+ * about, and above the diff where the diff draws no such line: for one about the whole file, for a line the diff
+ * folds away until that line is shown, and for a diff showing something other than its lines.
+ */
+export interface DiffNote {
+    id: string
+    /** The line it is about on `side`, the new file's or the old one's; with neither, it is about the file. */
+    line?: number
+    side?: "old" | "new"
+    /** What it shows, told whether it sits under its line. */
+    content(placed: boolean): ReactNode
 }
 
 interface DiffProps {
@@ -270,7 +284,8 @@ function holdPlace(controls: Element | null, change: () => unknown, holdRow?: (k
     let y = header?.getBoundingClientRect().bottom ?? 0
     let tests = panel?.querySelector(".test-diff")
     let lines = panel?.querySelector(".pierre-diff")
-    let markdown = panel?.querySelector(".markdown-diff")
+    // A note's text renders as a document of its own, which isn't the diff's.
+    let markdown = panel?.querySelector(".markdown-diff:not([data-document])")
     let restore: (() => number | undefined) | undefined = reread
         ? (tests ? holdTest(tests, y, true) : lines ? holdReadLine(lines, y) : markdown ? holdBlock(markdown, y) : undefined)
             ?? (panel ? holdTop(panel) : undefined)
@@ -359,6 +374,8 @@ interface DiffPanelProps extends DiffProps {
     lineMenu?(line: number, point: { x: number; y: number }): void
     /** Shown first, such as a choice of which side of a change to show. */
     views?: ReactNode
+    /** What is said about the file, among its lines. */
+    notes?: DiffNote[]
     /** Shown under the page's lines, such as what the chosen lines can do. */
     children?: ReactNode
 }
@@ -367,7 +384,7 @@ interface DiffPanelProps extends DiffProps {
  * A file's diff under its row: its lines, a picture's versions, a Markdown document's, or a test file's tests, with the
  * diff's notices, a failed read's retry, the next page, and the progress of a read.
  */
-export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lineMenu, views, children }: DiffPanelProps) {
+export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lineMenu, views, notes, children }: DiffPanelProps) {
     let { layout } = useContext(DiffScopeContext)
     let wrapLines = useWrapLines(controller)
     let page = diff.page && !selectable ? { ...diff.page, selectable: false } : diff.page
@@ -378,6 +395,9 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
         && page.lines.some(line => line.kind == "addition" || line.kind == "deletion")
     let summary = page ? visibleSummary(page) : []
     let selection = selectable ? diff.selection : undefined
+    // The lines know which of them are drawn once they are: a line a gap folds away gets its row when the gap opens.
+    let [drawn, setDrawn] = useState<string[]>()
+    let { rows, apart } = placeNotes(notes ?? [], page && !image && !markdown && !tests ? page : undefined, drawn)
     return (
         <section ref={ref} className="diff-panel" aria-label={`Diff for ${diff.path}`}>
             {views}
@@ -393,6 +413,11 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
                     {/* A rendered document can still change where its source changed only in whitespace, as a line break does. */}
                     {!image && !(markdown && page.ignoreWhitespace) && page.lines.length == 0 && page.summary.length == 0 && (
                         <p className="diff-message">{page.ignoreWhitespace ? "No difference except whitespace." : "No net content difference in this view."}</p>
+                    )}
+                    {apart.length > 0 && (
+                        <div className="diff-notes" data-apart>
+                            {apart.map(note => <Fragment key={note.id}>{note.content(false)}</Fragment>)}
+                        </div>
                     )}
                     {image
                         ? <ImageDiff key={imageKey(page)} page={page} mode={diff.imageMode ?? preferredImageMode()} read={controller.readImage} />
@@ -428,6 +453,8 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
                                     if (selectable)
                                         controller.selectLines(columnId, id, lineIds)
                                 }}
+                                annotations={rows.length ? rows : undefined}
+                                onAnnotationsPlaced={setDrawn}
                             />
                         )}
                     {children}
@@ -443,6 +470,54 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
             )}
         </section>
     )
+}
+
+/**
+ * Where each note shows: in the row under its line, which the notes on one line share, or apart from the lines while
+ * its line isn't drawn. `page` is the page whose lines are drawn, and `drawn` the rows its lines last said they have,
+ * by their slots; until they say, a line of the page's hunks counts as drawn. Every note about a line has a row to
+ * show in, so the lines can say when it's drawn.
+ */
+function placeNotes(notes: DiffNote[], page?: FileDiffPage, drawn?: string[]) {
+    let lines = new Map<string, DiffAnnotation & { notes: DiffNote[] }>()
+    let apart: DiffNote[] = []
+    for (let note of notes) {
+        let { line, side } = note
+        if (!page || line == undefined || side == undefined) {
+            apart.push(note)
+            continue
+        }
+        let row = lines.get(`${side}:${line}`) ?? { side: side == "old" ? "deletions" as const : "additions" as const, lineNumber: line, notes: [] }
+        lines.set(`${side}:${line}`, row)
+        row.notes.push(note)
+    }
+    let rows = [...lines.values()].map(({ notes, ...row }) => {
+        let placed = drawn ? drawn.includes(annotationSlot(row)) : rowOf(notes[0]!, page) >= 0
+        if (!placed)
+            apart.push(...notes)
+        return {
+            ...row,
+            content: placed && <div className="diff-notes">{notes.map(note => <Fragment key={note.id}>{note.content(true)}</Fragment>)}</div>,
+        }
+    })
+    return { rows, apart }
+}
+
+/** Which of `page`'s lines a note is about, or -1 where it draws no such line. */
+function rowOf({ line, side }: DiffNote, page?: FileDiffPage) {
+    if (!page || line == undefined || side == undefined)
+        return -1
+    return page.lines.findIndex(drawn =>
+        side == "old"
+            ? drawn.oldLine == line && (drawn.kind == "deletion" || drawn.kind == "context")
+            : drawn.newLine == line && (drawn.kind == "addition" || drawn.kind == "context")
+    )
+}
+
+/** A file's notes in the order its diff shows them: those apart from its lines as they come, then the others down its lines. */
+export function notesInOrder(notes: DiffNote[], page?: FileDiffPage) {
+    let rows = new Map(notes.map(note => [note, rowOf(note, page)]))
+    return [...notes].sort((a, b) => rows.get(a)! - rows.get(b)!)
 }
 
 function isRendered(diff: DiffState) {

@@ -185,7 +185,7 @@ export function MarkdownDocument({ source, reader, label }: { source: string; re
     let parse = useSyncExternalStore(watchDocumentRenderer, documentRenderer, documentRenderer)
     return (
         <MarkdownContext value={{ reader }}>
-            <div className="markdown-diff" aria-label={label} data-layout="unified" data-whole onPointerDown={holdSelection}>
+            <div className="markdown-diff" aria-label={label} data-layout="unified" data-whole data-document onPointerDown={holdSelection}>
                 <div className="markdown-cell" data-change="unchanged" data-source={parse ? undefined : true}>
                     {parse ? render(parse(source), "new") : source}
                 </div>

@@ -1,6 +1,8 @@
-import type { FileListView, PullRequestComment, PullRequestDetails, PullRequestDiscussion, PullRequestThread } from "@laneway/shared"
+import type { FileListView, PullRequestDetails, PullRequestDiscussion, PullRequestThread } from "@laneway/shared"
+import { useMemo, useSyncExternalStore } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import { MarkdownDocument, type MarkdownDocumentReader } from "../diffs/markdown-diff"
+import type { DiffColumnNotes } from "../inspection/diff-column"
 import { FileList } from "../inspection/file-list"
 import type { ColumnInspection, Inspection } from "../inspection/inspection"
 import { useRepositorySnapshot } from "../state/use-snapshot"
@@ -14,13 +16,7 @@ import { Disclosure, DisclosureHeader, DisclosurePanel } from "../ui/kit/Disclos
 import type { ColumnView } from "../workspace/branch-workspace"
 import type { PullRequests } from "./pull-requests"
 import { Author, PullRequestStateIcon, pullRequestStateName } from "./pull-requests-panel"
-
-let reviews: Record<NonNullable<PullRequestComment["review"]>, string> = {
-    approved: "Approved",
-    "changes-requested": "Requested changes",
-    commented: "Reviewed",
-    dismissed: "Review dismissed",
-}
+import { Comment, excerpt, goToThread, threadNotes } from "./review-threads"
 
 let decisions: Record<NonNullable<PullRequestDetails["reviewDecision"]>, string> = {
     approved: "Approved",
@@ -46,16 +42,9 @@ export function PullRequestColumnBody({ pullRequests, inspection, repositoryId, 
     let snapshot = useRepositorySnapshot(pullRequests, repositoryId)
     let entry = snapshot?.open[column.number]
     let details = entry?.details
-    // A comment on a file goes to its line where the diff still holds it, and otherwise to its file.
+    // A comment on a file goes to where the diff column shows it, once the pull request's files are known to hold its file.
     let changed = column.comparison ? inspected?.files.comparison?.inventory?.files : undefined
-    let showThread = (thread: PullRequestThread) =>
-        inspection.openFileDiff(
-            column.id,
-            "comparison",
-            thread.path,
-            false,
-            thread.line && thread.side ? { line: thread.line, side: thread.side == "old" ? "deletions" : "additions" } : undefined,
-        )
+    let showThread = (thread: PullRequestThread) => goToThread({ pullRequests, inspection, repositoryId, columnId: column.id, number: column.number }, thread)
     return (
         <section className="pull-request-column" aria-label={column.description}>
             {snapshot?.status == "signed-out" && (
@@ -132,6 +121,23 @@ export function PullRequestColumnBody({ pullRequests, inspection, repositoryId, 
                 )
                 : details && !entry?.filesError && <p className="pull-request-progress" role="status">Fetching its commits…</p>}
         </section>
+    )
+}
+
+/**
+ * What a Pull Request Column's diff column shows of its pull request among its files' lines: its review threads. A
+ * column that isn't a pull request's has none.
+ */
+export function usePullRequestNotes(pullRequests: PullRequests, inspection: Inspection, repositoryId: string, column: ColumnView): DiffColumnNotes | undefined {
+    let number = column.kind == "pull-request" ? column.number : undefined
+    let details = useSyncExternalStore(
+        pullRequests.subscribe,
+        () => number == undefined ? undefined : pullRequests.snapshotFor(repositoryId)?.open[number]?.details,
+    )
+    let columnId = column.id
+    return useMemo(
+        () => details && number != undefined ? threadNotes({ pullRequests, inspection, repositoryId, columnId, number }, details) : undefined,
+        [pullRequests, inspection, repositoryId, columnId, number, details],
     )
 }
 
@@ -212,32 +218,6 @@ function DiscussionEntry({ entry, reader, shows, onShow }: { entry: PullRequestD
     )
 }
 
-/** A comment's text as one line: without the Markdown marks that would only clutter it, since its hint has it as written. */
-function excerpt(body: string) {
-    return body
-        .replace(/```[^\n]*/g, " ")
-        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-        .replace(/<\/?(?:details|summary|br|p|b|i|em|strong|code|kbd|sub|sup|img)\b[^>]*>/gi, " ")
-        .replace(/\*\*|~~|`/g, "")
-        .replace(/^\s*(?:#{1,6}|>)\s+/gm, "")
-        .replace(/\s+/g, " ")
-        .trim()
-}
-
 function clip(text: string, length: number) {
     return text.length > length ? `${text.slice(0, length).trimEnd()}…` : text
-}
-
-function Comment({ comment, reader }: { comment: PullRequestComment; reader: MarkdownDocumentReader }) {
-    let author = comment.author?.login ?? "Someone"
-    return (
-        <article className="pull-request-comment-body" aria-label={`Comment by ${author}`}>
-            <header className="pull-request-comment-header">
-                {comment.author ? <Author user={comment.author} strong /> : <strong>{author}</strong>}
-                {comment.review && <span className="pull-request-chip" data-review={comment.review}>{reviews[comment.review]}</span>}
-                <CommitAge authoredAt={Date.parse(comment.createdAt) / 1000} verb="Written" />
-            </header>
-            {comment.body.trim() && <MarkdownDocument source={comment.body} reader={reader} label="Comment text" />}
-        </article>
-    )
 }

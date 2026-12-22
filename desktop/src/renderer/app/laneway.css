@@ -380,10 +380,14 @@
 .auxiliary-header {
     box-shadow: inset 0 -1px var(--border-color);
 
+    /* Where it came from gives way before its name does, so neither runs under the header's buttons. */
     .column-title-row > .auxiliary-source {
-        flex: 0 0 auto;
+        flex: 0 100 auto;
+        min-width: 0;
+        overflow: hidden;
         color: var(--text-color-placeholder);
         font-size: var(--font-size-sm);
+        text-overflow: ellipsis;
         white-space: nowrap;
     }
 }
@@ -5065,16 +5069,19 @@ body:has(.tour-generations) .react-aria-ToastRegion {
     padding: 0;
 }
 
+/* The conversation is a heading that folds it away and its comments, each a card as wide as the description's. */
 .react-aria-Disclosure.pull-request-comments {
     width: auto;
     min-width: 0;
-    border: 1px solid var(--border-color);
-    border-radius: var(--radius);
-    background: var(--gray-50);
 
     .disclosure-button {
+        padding: var(--spacing-1) var(--spacing-2);
         font: inherit;
         font-weight: 600;
+    }
+
+    .react-aria-DisclosurePanel > div {
+        padding: var(--spacing-1) 0 0;
     }
 }
 
@@ -5083,7 +5090,7 @@ body:has(.tour-generations) .react-aria-ToastRegion {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--spacing-2);
     margin: 0;
-    padding: 0 var(--spacing-2) var(--spacing-2);
+    padding: 0;
     list-style: none;
 }
 
@@ -5095,7 +5102,7 @@ body:has(.tour-generations) .react-aria-ToastRegion {
     padding: var(--spacing-2) var(--spacing-3);
     border: 1px solid var(--border-color);
     border-radius: var(--radius);
-    background: var(--tray-background);
+    background: var(--gray-50);
 }
 
 /* A thread on the diff: a line for each comment, which goes to the code it's about; replies sit in under the first. */
@@ -5166,6 +5173,150 @@ body:has(.tour-generations) .react-aria-ToastRegion {
     font-size: var(--font-size-sm);
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* A review thread among a diff's lines: folded to one line, as tall as a line of code, until it is pressed. */
+.review-thread {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    /* Folded, a thread and the room around it are as tall as a line of code. */
+    margin-block: 1px;
+    border-radius: var(--radius-sm);
+    background: var(--comment-background);
+
+    /* A settled thread steps back, until it is opened. */
+    &[data-resolved]:not([data-expanded]) {
+        background: transparent;
+        box-shadow: inset 0 0 0 1px var(--border-color);
+        color: var(--text-color-placeholder);
+    }
+
+    /* Whole, it is a card of its own among the lines. */
+    &[data-expanded] {
+        margin-block: var(--spacing-1);
+        border-radius: var(--radius);
+        background: var(--gray-50);
+        box-shadow: inset 0 0 0 1px var(--comment-border);
+    }
+
+    /* The thread last gone to. */
+    &[data-current] {
+        box-shadow: inset 0 0 0 1px var(--tint), 0 0 0 1px var(--tint);
+    }
+}
+
+.review-thread-summary {
+    box-sizing: border-box;
+    min-width: 0;
+    overflow: hidden;
+    height: 22px;
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-2);
+    padding: 0 var(--spacing-2) 0 var(--spacing-1);
+    border: 0;
+    border-radius: inherit;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    outline: none;
+    cursor: pointer;
+
+    &[data-hovered] {
+        background: var(--comment-background-hover);
+    }
+
+    &[aria-expanded="true"] {
+        height: var(--spacing-7);
+        border-end-start-radius: 0;
+        border-end-end-radius: 0;
+        background: var(--comment-background);
+
+        &[data-hovered] {
+            background: var(--comment-background-hover);
+        }
+    }
+
+    &[data-focus-visible] {
+        outline: 2px solid var(--focus-ring-color);
+        outline-offset: -2px;
+    }
+
+    > svg {
+        flex: 0 0 auto;
+        width: 14px;
+        height: 14px;
+        color: var(--text-color-placeholder);
+    }
+
+    > strong,
+    > .pull-request-chip {
+        flex: 0 0 auto;
+    }
+
+    /* What a thread has come to, said quietly beside it. */
+    > .pull-request-chip {
+        padding: 0 var(--spacing-2);
+        border: 0;
+        border-radius: var(--radius-lg);
+        background: var(--highlight-hover);
+        color: var(--text-color-placeholder);
+        font-size: 11px;
+        font-weight: 500;
+        line-height: 16px;
+    }
+}
+
+.review-thread-text {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.review-thread-replies,
+.review-thread-place {
+    flex: 0 0 auto;
+    color: var(--text-color-placeholder);
+    white-space: nowrap;
+}
+
+/* Where the thread sits apart from its line, the line follows whatever else the row says. */
+.review-thread-place {
+    margin-inline-start: auto;
+}
+
+.review-thread-comments {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 var(--spacing-3);
+    font-size: var(--font-size);
+    user-select: text;
+
+    > .pull-request-comment-body {
+        padding-block: var(--spacing-3);
+
+        & + & {
+            border-top: 1px solid var(--border-color);
+        }
+    }
+
+    /* A comment's text lines up under its author, without the room a document of its own takes. */
+    .markdown-diff,
+    .markdown-cell {
+        padding: 0;
+        border: 0;
+    }
+
+    .markdown-cell > :first-child {
+        margin-top: 0;
+    }
+
+    .markdown-cell > :last-child {
+        margin-bottom: 0;
+    }
 }
 
 .pull-request-comment-body {

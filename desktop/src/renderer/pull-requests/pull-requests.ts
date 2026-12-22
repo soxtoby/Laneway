@@ -31,6 +31,10 @@ export interface OpenPullRequest {
     error?: ProviderError
     /** Why the commits its diff runs between couldn't be fetched, so its files may be missing or out of date. */
     filesError?: string
+    /** The review threads its diffs show whole, by ID; the others show as a line each. */
+    expanded: string[]
+    /** The review thread last gone to, which the next and the previous are counted from. */
+    current?: string
 }
 
 export interface PullRequestsSnapshot {
@@ -64,6 +68,10 @@ export interface PullRequests extends RepositoryStore<PullRequestsSnapshot> {
     open(pullRequest: { number: number; title: string }, sourceId?: string): void
     /** Reads an open pull request again after it failed. */
     retry(number: number): void
+    /** Shows a review thread of an open pull request whole in its diff, or folds it to a line. */
+    expandThread(number: number, id: string, expanded: boolean): void
+    /** Shows a review thread whole, as going to it does, and counts the next and the previous from it. */
+    readThread(number: number, id: string): void
     dispose(): void
 }
 
@@ -137,7 +145,8 @@ export function createPullRequests({ api, columns, github, environment = windowE
             provider: state.provider,
             panel: state.panel,
             branches: state.branches,
-            open: state.open,
+            // Its entries are replaced in place, so a snapshot holding it would change with it and never look changed.
+            open: { ...state.open },
         })
         published.set(activeId, snapshot)
         if (store.snapshot() != snapshot)
@@ -173,7 +182,7 @@ export function createPullRequests({ api, columns, github, environment = windowE
             }
             for (let number of numbers) {
                 if (!state.open[number]) {
-                    state.open[number] = { loading: true }
+                    state.open[number] = { loading: true, expanded: [] }
                     void readPullRequest(repositoryId, state, number)
                 }
             }
@@ -397,6 +406,25 @@ export function createPullRequests({ api, columns, github, environment = windowE
             delete state.fetched[number]
             publish()
             void readPullRequest(activeId, state, number)
+        },
+
+        expandThread(number, id, expanded) {
+            let state = activeId ? states.get(activeId) : undefined
+            let entry = state?.open[number]
+            if (!state || !entry)
+                return
+            let others = entry.expanded.filter(other => other != id)
+            state.open[number] = { ...entry, expanded: expanded ? [...others, id] : others }
+            publish()
+        },
+
+        readThread(number, id) {
+            let state = activeId ? states.get(activeId) : undefined
+            let entry = state?.open[number]
+            if (!state || !entry)
+                return
+            state.open[number] = { ...entry, current: id, expanded: entry.expanded.includes(id) ? entry.expanded : [...entry.expanded, id] }
+            publish()
         },
 
         dispose() {

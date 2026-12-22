@@ -89,6 +89,23 @@
     background: var(--warning-background);
 }
 
+/* What is said about a diff, in rows under its lines or above them: the page's text, not the code's, whose font a row
+   among the lines would otherwise take. */
+.diff-notes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    /* Notes stand clear of the diff's edge, and of its file's toolbar where they sit above the lines. */
+    padding-inline: var(--spacing-1) var(--spacing-2);
+    color: var(--text-color);
+    font: var(--font-size-sm) / 1.4 var(--font-family);
+    user-select: none;
+
+    &[data-apart] {
+        padding-block: var(--spacing-1);
+        padding-inline-start: var(--spacing-2);
+    }
+}
+
 .diff-notice {
     height: 24px;
     padding: 0 var(--spacing-2);

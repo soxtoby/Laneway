@@ -40,6 +40,11 @@
     --remote-color: oklch(from var(--turquoise) var(--lightness-1000) c h);
     --tray-background: var(--gray-100);
     --graph-line: var(--gray-400);
+
+    /* Review comments among a diff's lines: a pale wash that tells them from the code around them. */
+    --comment-background: var(--branch-background);
+    --comment-background-hover: var(--branch-background-hover);
+    --comment-border: var(--branch-border);
     --graph-dot: var(--branch-color);
 
     /* Branch Graph rails: the Primary Branch's line in the neutral line colour, other lines in eight hues. */

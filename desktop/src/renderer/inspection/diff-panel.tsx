@@ -1,7 +1,7 @@
 import type { ChangedFile, DiffView } from "@laneway/shared"
 import { useRef } from "react"
 import { TransferGrip, transferSource, useTransferScope } from "../changes/transfer"
-import { DiffPanel } from "../diffs/diff-panel"
+import { type DiffNote, DiffPanel } from "../diffs/diff-panel"
 import { FileLineItems, type FileScriptRunner } from "../scripts/file-scripts"
 import { useContextMenu } from "../ui/context-menu"
 import { Button } from "../ui/kit/Button"
@@ -17,6 +17,8 @@ interface ColumnDiffPanelProps {
     eligible: boolean
     /** Has a right-click on a line open the line's menu, which runs these File Scripts on the file at that line. */
     lineMenu?: { scripts?: FileScriptRunner }
+    /** What is said about the file, among its lines. */
+    notes?: DiffNote[]
 }
 
 /**
@@ -24,7 +26,7 @@ interface ColumnDiffPanelProps {
  * comparison's, with the chosen lines' grip and discard; a Working Changes diff also switches between its staged and
  * unstaged sides.
  */
-export function ColumnDiffPanel({ columnId, id, diff, inspection, eligible, lineMenu }: ColumnDiffPanelProps) {
+export function ColumnDiffPanel({ columnId, id, diff, inspection, eligible, lineMenu, notes }: ColumnDiffPanelProps) {
     let panel = useRef<HTMLElement>(null)
     let openMenu = useContextMenu()
     let path = diff.path
@@ -51,6 +53,7 @@ export function ColumnDiffPanel({ columnId, id, diff, inspection, eligible, line
             controller={inspection}
             selectable={eligible}
             lineMenu={lineMenu && openLineMenu}
+            notes={notes}
             views={views.length > 1
                 ? (
                     <div className="diff-views">

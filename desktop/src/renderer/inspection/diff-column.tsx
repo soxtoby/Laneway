@@ -1,9 +1,9 @@
-import type { ChangedFile, DiffSource, FileListView } from "@laneway/shared"
+import type { ChangedFile, DiffSource, FileDiffPage, FileListView } from "@laneway/shared"
 import { Fragment, type KeyboardEvent, memo, type MouseEvent, type ReactNode, useCallback, useRef } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import { eagerFiles, NearbyContext, scrollingKeys, useArrival, useNear, useNearby, useScrollSpy } from "../diffs/diff-files"
 import { DiffNavigationContext } from "../diffs/diff-navigation-context"
-import { DiffControls } from "../diffs/diff-panel"
+import { DiffControls, type DiffNote, notesInOrder } from "../diffs/diff-panel"
 import { FileScriptButton, type FileScriptRunner, scriptsOn, useFileScripts } from "../scripts/file-scripts"
 import { Hint, IconButton } from "../ui/controls"
 import { useRowMenu } from "../ui/dense-row"
@@ -36,8 +36,27 @@ interface DiffColumnProps {
     maximized: boolean
     onMaximize(): void
     tourButton?: ReactNode
+    /** What its source says about its files' lines. */
+    notes?: DiffColumnNotes
     /** Closing returns focus to the source column. */
     onClose(): void
+}
+
+/**
+ * What a diff column's source says about its files, which the column draws among their lines, as a Pull Request
+ * Column's review comments are. Its keys are given the IDs of the notes on the column's files, in the order the column
+ * shows them.
+ */
+export interface DiffColumnNotes {
+    /** Each file's notes, by its path; a file with none has no entry. */
+    files: Record<string, DiffNote[]>
+    /** Takes a key pressed in the column that nothing in it handled. */
+    keyDown(event: KeyboardEvent, shown: string[]): void
+}
+
+/** The IDs of the notes on a column's files, in the order the column shows them, given each file's page once it's read. */
+function notesShown(notes: DiffColumnNotes | undefined, paths: string[], page: (path: string) => FileDiffPage | undefined) {
+    return notes ? paths.flatMap(path => notesInOrder(notes.files[path] ?? [], page(path)).map(note => note.id)) : []
 }
 
 /**
@@ -49,7 +68,7 @@ interface DiffColumnProps {
 export let minimumDiffColumnWidth = 380
 
 export function DiffColumn(
-    { view, sourceName, stacked, inspected, eligible, listView, inspection, root, maximized, onMaximize, tourButton, onClose }: DiffColumnProps,
+    { view, sourceName, stacked, inspected, eligible, listView, inspection, root, maximized, onMaximize, tourButton, notes, onClose }: DiffColumnProps,
 ) {
     let scroller = useRef<HTMLDivElement>(null)
     let files = inspected?.files[view.group]
@@ -58,14 +77,16 @@ export function DiffColumn(
     let listed = files?.inventory?.files.filter(file => !file.ignored && (!filter || matchesFilter(filter, file))) ?? []
     // Its files follow their order and groups in the source list; each diff's path stands in for its folders.
     let ordered = orderedFiles(listed, listView)
+    let paths = ordered.map(entry => entry.file.path)
+    let shownNotes = notesShown(notes, paths, path => inspected?.diffs[diffKey(view.group, path)]?.page)
     let first = Math.max(0, ordered.findIndex(entry => entry.file.path == view.focus?.path))
     // A generated file's diff isn't opened until it is asked for, so Find and Go to line pass over it until then.
     let waiting = (path: string) => !inspected?.diffs[diffKey(view.group, path)] && fileKind(path) == "generated"
-    let stopAiming = useArrival(scroller, view.focus, ordered.map(entry => entry.file.path), path => !!inspected?.diffs[diffKey(view.group, path)]?.loading)
+    let stopAiming = useArrival(scroller, view.focus, paths, path => !!inspected?.diffs[diffKey(view.group, path)]?.loading)
     let spy = useScrollSpy(scroller, view.focus, path => inspection.scrolledTo(view.id, path))
     let navigation = useDiffColumnNavigation(
         view,
-        ordered.map(entry => entry.file.path).filter(path => !waiting(path)),
+        paths.filter(path => !waiting(path)),
         inspected,
         inspection,
         scroller,
@@ -79,8 +100,12 @@ export function DiffColumn(
     }
     // Only keys that scroll it count: Escape, Tab, and keys a diff's own controls handle leave it aiming.
     let keyed = (event: KeyboardEvent) => {
-        if (!event.defaultPrevented && scrollingKeys.includes(event.key))
+        if (event.defaultPrevented)
+            return
+        if (scrollingKeys.includes(event.key))
             scrolledByUser()
+        else
+            notes?.keyDown(event, shownNotes)
     }
     let title = diffColumnTitle(view, sourceName)
     let viewId = view.id
@@ -178,6 +203,7 @@ export function DiffColumn(
                                                 scripts={scriptsOn(file, scripts)}
                                                 onFold={foldFile}
                                                 lineNavigation={file.path == navigation.linePath ? navigation.lineBar : undefined}
+                                                notes={notes?.files[file.path]}
                                                 eager={index >= first && index < first + eagerFiles}
                                             />
                                         )}
@@ -211,6 +237,8 @@ interface DiffColumnFileProps {
     /** The File Scripts its file runs, from its toolbar and from a line of its diff. */
     scripts?: FileScriptRunner
     lineNavigation?: ReactNode
+    /** What is said about the file, among its lines. */
+    notes?: DiffNote[]
     onFold(path: string, folded: boolean): void
 }
 
@@ -220,7 +248,7 @@ interface DiffColumnFileProps {
  * toolbar draws its controls once the file nears the view; before then the file shows as they would leave it.
  */
 const DiffColumnFile = memo(function DiffColumnFile(props: DiffColumnFileProps & { eager: boolean }) {
-    let { columnId, ownerId, eligible, collapsed, file, id, diff, inspection, scripts, eager, lineNavigation } = props
+    let { columnId, ownerId, eligible, collapsed, file, id, diff, inspection, scripts, eager, lineNavigation, notes } = props
     let section = useRef<HTMLDivElement>(null)
     let near = useNear(section, eager)
     return (
@@ -240,7 +268,7 @@ const DiffColumnFile = memo(function DiffColumnFile(props: DiffColumnFileProps &
             {!collapsed && (!near && diff?.loading && !diff.page
                 ? <section className="diff-panel" aria-label={`Diff for ${file.path}`} />
                 : diff
-                ? <ColumnDiffPanel columnId={ownerId} id={id} diff={diff} inspection={inspection} eligible={eligible} lineMenu={{ scripts }} />
+                ? <ColumnDiffPanel columnId={ownerId} id={id} diff={diff} inspection={inspection} eligible={eligible} lineMenu={{ scripts }} notes={notes} />
                 : (
                     <section className="diff-panel" aria-label={`Diff for ${file.path}`}>
                         <p className="diff-message">
