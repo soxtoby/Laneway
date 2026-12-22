@@ -1,7 +1,7 @@
 import type { FileListView, PullRequestDetails, PullRequestDiscussion, PullRequestThread } from "@laneway/shared"
 import { useMemo, useSyncExternalStore } from "react"
 import { Button as AriaButton } from "react-aria-components"
-import { MarkdownDocument, type MarkdownDocumentReader } from "../diffs/markdown-diff"
+import { MarkdownDocument, type MarkdownDocumentReader, pictureSet } from "../diffs/markdown-diff"
 import type { DiffColumnNotes } from "../inspection/diff-column"
 import { FileList } from "../inspection/file-list"
 import type { ColumnInspection, Inspection } from "../inspection/inspection"
@@ -46,7 +46,7 @@ export function PullRequestColumnBody({ pullRequests, inspection, repositoryId, 
     let changed = column.comparison ? inspected?.files.comparison?.inventory?.files : undefined
     let showThread = (thread: PullRequestThread) => goToThread({ pullRequests, inspection, repositoryId, columnId: column.id, number: column.number }, thread)
     return (
-        <section className="pull-request-column" aria-label={column.description}>
+        <section className="pull-request-column" aria-label={column.description} {...pictureSet}>
             {snapshot?.status == "signed-out" && (
                 <div className="pull-request-notice">
                     <p>Sign in to GitHub to read this pull request.</p>
@@ -106,18 +106,24 @@ export function PullRequestColumnBody({ pullRequests, inspection, repositoryId, 
             )}
             {column.comparison
                 ? (
-                    <FileList
-                        columnId={column.id}
-                        group="comparison"
-                        label={`Files changed in pull request #${column.number}`}
-                        files={inspected?.files.comparison}
-                        inspected={inspected}
-                        inspection={inspection}
-                        view={view}
-                        comparison={column.comparison}
-                        openOnPress
-                        empty="No files changed"
-                    />
+                    <>
+                        {/* A heading like the conversation's, so the conversation folded away doesn't read as the first of the files. */}
+                        {changed && changed.length > 0 && (
+                            <h3 className="pull-request-files-heading">{changed.length == 1 ? "1 file" : `${changed.length} files`}</h3>
+                        )}
+                        <FileList
+                            columnId={column.id}
+                            group="comparison"
+                            label={`Files changed in pull request #${column.number}`}
+                            files={inspected?.files.comparison}
+                            inspected={inspected}
+                            inspection={inspection}
+                            view={view}
+                            comparison={column.comparison}
+                            openOnPress
+                            empty="No files changed"
+                        />
+                    </>
                 )
                 : details && !entry?.filesError && <p className="pull-request-progress" role="status">Fetching its commits…</p>}
         </section>

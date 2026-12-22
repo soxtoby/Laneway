@@ -4,22 +4,42 @@ import { afterAll, afterEach, beforeEach, expect, test } from "bun:test"
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { GitHub, githubEndpoints, providerRepository } from "../src/main/github"
+import { GitHub, githubEndpoints, isAttachment, providerRepository } from "../src/main/github"
 import { GitHubAccount, type TokenVault } from "../src/main/github-account"
 import { GitHubError } from "../src/main/github-api"
+import { readRemoteImage } from "../src/main/remote-images"
 
 // A stand-in for GitHub: its device sign-in answers from `grants`, renewing a sign-in answers with `renew`, and its
-// GraphQL API answers with `answer`.
+// GraphQL API answers with `answer`. It sends whoever is signed in on from a picture attached to a comment to where the
+// picture is stored, and tells anyone else there's no such picture.
 let grants: object[] = []
 let renewedWith: string[] = []
 let renew: () => Response | Promise<Response> = () => Response.json({})
 let device: object = {}
 let asked: { authorization: string | null; query: string; variables: Record<string, unknown> }[] = []
 let answer: (query: string, variables: Record<string, unknown>) => Response | object = () => ({})
+let attachmentsAsked: { path: string; authorization: string | null }[] = []
+let picture = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3])
+let stored: { path: string; authorization: string | null }[] = []
+let storage = Bun.serve({
+    port: 0,
+    fetch(request) {
+        let { pathname, search } = new URL(request.url)
+        stored.push({ path: pathname + search, authorization: request.headers.get("authorization") })
+        return new Response(picture, { headers: { "content-type": "image/png" } })
+    },
+})
 let server = Bun.serve({
     port: 0,
     async fetch(request) {
         let path = new URL(request.url).pathname
+        if (path.startsWith("/user-attachments/assets/")) {
+            attachmentsAsked.push({ path, authorization: request.headers.get("authorization") })
+            if (request.headers.get("authorization") != "Bearer secret-token")
+                return new Response("Not Found", { status: 404 })
+            let sentTo = path.endsWith("/local") ? "file:///C:/Windows/win.ini" : `${storage.url.origin}/stored.png?signature=1`
+            return new Response(null, { status: 302, headers: { location: sentTo } })
+        }
         if (path == "/login/device/code")
             return Response.json(device)
         if (path == "/login/oauth/access_token") {
@@ -49,6 +69,8 @@ beforeEach(() => {
     renewedWith = []
     renew = () => Response.json({ access_token: "renewed-token", refresh_token: "renewed-refresh" })
     asked = []
+    attachmentsAsked = []
+    stored = []
     device = { device_code: "device", user_code: "ABCD-1234", verification_uri: `${origin}/login/device`, expires_in: 900, interval: 5 }
     answer = () => ({})
 })
@@ -60,7 +82,7 @@ afterEach(async () => {
         await rm(directory, { recursive: true, force: true })
     }
 })
-afterAll(() => server.stop(true))
+afterAll(() => Promise.all([server.stop(true), storage.stop(true)]))
 
 test("GitHubAccount signs in once its code is entered on GitHub, and keeps the sign-in encrypted for the next run", async () => {
     let path = await accountPath()
@@ -417,6 +439,48 @@ test("GitHub renews a sign-in that has expired, and asks again", async () => {
     let result = await sut.listPullRequests("repo", { author: "everyone", state: "all", query: "" })
 
     expect(result).toMatchObject({ ok: true, value: { total: 0 } })
+})
+
+test("GitHub downloads a picture attached on its site as the signed-in user, and asks for it where GitHub sends it without the token", async () => {
+    let { sut } = await gitHub("https://github.com/octo/widgets.git")
+
+    let result = await readRemoteImage(`${origin}/user-attachments/assets/gears`, (url, init) => sut.fetchPicture(url, init))
+
+    expect(result).toEqual({ ok: true, bytes: picture, mimeType: "image/png" })
+    expect(attachmentsAsked).toEqual([{ path: "/user-attachments/assets/gears", authorization: "Bearer secret-token" }])
+    expect(stored).toEqual([{ path: "/stored.png?signature=1", authorization: null }])
+})
+
+test("GitHub asks for any other picture without the token: one elsewhere on GitHub, and one on another site", async () => {
+    let { sut } = await gitHub("https://github.com/octo/widgets.git")
+
+    await sut.fetchPicture(`${origin}/octo/widgets/raw/main/user-attachments/assets/gears`, {})
+    await sut.fetchPicture(`${storage.url.origin}/user-attachments/assets/gears`, {})
+
+    expect(attachmentsAsked).toEqual([])
+    expect(stored).toEqual([{ path: "/user-attachments/assets/gears", authorization: null }])
+    expect(isAttachment("https://github.com/user-attachments/assets/gears", "https://github.com")).toBe(true)
+    expect(isAttachment("http://github.com/user-attachments/assets/gears", "https://github.com")).toBe(false)
+    expect(isAttachment("https://github.com@elsewhere.example/user-attachments/assets/gears", "https://github.com")).toBe(false)
+    expect(isAttachment("https://github.com.elsewhere.example/user-attachments/assets/gears", "https://github.com")).toBe(false)
+    expect(isAttachment("https://github.com/user-attachments/assets/../../settings", "https://github.com")).toBe(false)
+    expect(isAttachment("user-attachments/assets/gears", "https://github.com")).toBe(false)
+})
+
+test("GitHub answers for an attached picture as it does for anyone while signed out, or once GitHub sends it nowhere on the web", async () => {
+    let signedOut = new GitHub(account(await accountPath()), {
+        worktreeRepository: () => {
+            throw new Error("Not asked")
+        },
+    }, fetch)
+    let { sut } = await gitHub("https://github.com/octo/widgets.git")
+
+    let anonymous = await signedOut.fetchPicture(`${origin}/user-attachments/assets/gears`, {})
+    let local = await sut.fetchPicture(`${origin}/user-attachments/assets/local`, {})
+
+    expect([anonymous.status, local.status]).toEqual([404, 404])
+    expect(attachmentsAsked.map(request => request.authorization)).toEqual([null, "Bearer secret-token", null])
+    expect(stored).toEqual([])
 })
 
 test("GitHub asks nothing about a repository whose remote isn't on GitHub, or while signed out", async () => {

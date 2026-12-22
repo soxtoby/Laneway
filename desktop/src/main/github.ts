@@ -151,6 +151,24 @@ export class GitHub {
         }
     }
 
+    /**
+     * Downloads a picture as anyone would, except one attached to a comment or description: GitHub keeps those on its
+     * own site, and shows one from a private repository only to someone who can read it. Asked as the signed-in user,
+     * GitHub answers with an address that serves the picture for a few minutes, which is then asked for without the
+     * token: that goes to GitHub alone.
+     */
+    async fetchPicture(url: string, init: RequestInit): Promise<Response> {
+        let token = isAttachment(url, this.account.web) ? await this.account.token() : undefined
+        if (token) {
+            let answer = await this.fetch(url, { signal: init.signal, redirect: "manual", headers: { authorization: `Bearer ${token}` } })
+            await answer.body?.cancel()
+            let sentTo = answer.status >= 300 && answer.status < 400 ? URL.parse(answer.headers.get("location") ?? "", url) : null
+            if (sentTo?.protocol == "https:" || sentTo?.protocol == "http:")
+                return this.fetch(sentTo.href, init)
+        }
+        return this.fetch(url, init)
+    }
+
     private async ask<T>(
         repositoryId: string,
         remote: string | undefined,
@@ -169,6 +187,12 @@ export class GitHub {
             return { ok: false, error: { code, message: error instanceof Error ? error.message : String(error) } }
         }
     }
+}
+
+/** Whether an address is a picture or file attached on GitHub's own site, the only addresses asked for with the token besides its API. */
+export function isAttachment(url: string, web: string) {
+    let address = URL.parse(url)
+    return address != null && address.origin == URL.parse(web)?.origin && address.pathname.startsWith("/user-attachments/assets/")
 }
 
 /** One of the repository's own remotes: the one asked for, or else `origin`, or else its only one. Git fetches from nothing else. */

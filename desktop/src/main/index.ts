@@ -1,12 +1,12 @@
 import { defaultWorkspacePath } from "@laneway/settings"
-import { app, BrowserWindow, ipcMain, Menu, net, safeStorage } from "electron"
+import { app, BrowserWindow, ipcMain, Menu, safeStorage } from "electron"
 import { resolve } from "node:path"
 import { closeAgents } from "./ai-provider"
 import { CommitDrafts } from "./commit-drafts"
 import { inspectEngine, resolveEnginePath } from "./engine"
 import { GitHub, githubEndpoints } from "./github"
 import { GitHubAccount } from "./github-account"
-import type { GitHubFetch } from "./github-api"
+import { githubFetch } from "./github-fetch"
 import { registerGitHubHandlers } from "./ipc/github-ipc"
 import { registerInspectionHandlers } from "./ipc/inspection-ipc"
 import { registerMarkdownHandlers } from "./ipc/markdown-ipc"
@@ -40,9 +40,6 @@ repositories.changed = repositoryId => {
 let workspace = new WorkspaceManager(repositories, process.env.LANEWAY_WORKSPACE_PATH ?? defaultWorkspacePath())
 
 let commitDrafts = new CommitDrafts(resolve(app.getPath("userData"), "commit-drafts.json"))
-
-// Requests to GitHub carry only the sign-in's token, never the window's cookies.
-let githubFetch: GitHubFetch = (url, init) => net.fetch(url, { ...init, credentials: "omit" })
 
 let github = new GitHub(
     new GitHubAccount({
@@ -131,7 +128,7 @@ async function inspectEngineAtStartup() {
 function registerHandlers() {
     registerOperationHandlers(repositories, enginePath, commitDrafts)
     registerInspectionHandlers(repositories, enginePath)
-    registerMarkdownHandlers()
+    registerMarkdownHandlers((url, init) => github.fetchPicture(url, init))
     registerTourHandlers(
         new OpenedTours(repositoryId => {
             let { mainWorktree, git } = repositories.worktreeRepository(repositoryId).descriptor

@@ -1,4 +1,4 @@
-import { createReactComponent, IconAdjustmentsHorizontal, IconAlertOctagon, IconAlertTriangle, IconArchive, IconArrowBackUp, IconArrowBarToDown, IconArrowBarToUp, IconArrowBarToUpDashed, IconArrowForwardUp, IconArrowRight, IconArrowsDiagonal, IconArrowsDiagonalMinimize2, IconArrowsExchange, IconArrowUp, IconBrandGithub, IconBrandVscode, IconBulb, IconCheck, IconChevronDown, IconChevronsLeft, IconChevronsRight, IconCircleArrowUp, IconCopy, IconDots, IconExternalLink, IconFile, IconFileDiff, IconFlame, IconFolder, IconFolderOpen, IconGitBranch, IconGitCompare, IconGitMerge, IconGitPullRequest, IconGitPullRequestClosed, IconGitPullRequestDraft, IconInfoCircle, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconLetterT, IconListTree, IconMarkdown, IconMessage, IconMessageReport, IconMinus, IconMoodSmile, IconMoon, IconPencil, IconPencilPlus, IconPhoto, IconPhotoOff, IconPhotoPlus, IconPlus, IconRefresh, IconRefreshAlert, IconRoute, IconSearch, IconSelector, IconSettings, IconSun, IconTag, IconTestPipe, IconTextWrap, IconTrash, IconX } from "@tabler/icons-react"
+import { createReactComponent, IconAdjustmentsHorizontal, IconAlertOctagon, IconAlertTriangle, IconArchive, IconArrowBackUp, IconArrowBarToDown, IconArrowBarToUp, IconArrowBarToUpDashed, IconArrowForwardUp, IconArrowRight, IconArrowsDiagonal, IconArrowsDiagonalMinimize2, IconArrowsExchange, IconArrowUp, IconBrandGithub, IconBrandVscode, IconBulb, IconCheck, IconChevronDown, IconChevronLeft, IconChevronRight, IconChevronsLeft, IconChevronsRight, IconCircleArrowUp, IconCopy, IconDots, IconExternalLink, IconFile, IconFileDiff, IconFlame, IconFolder, IconFolderOpen, IconGitBranch, IconGitCompare, IconGitMerge, IconGitPullRequest, IconGitPullRequestClosed, IconGitPullRequestDraft, IconInfoCircle, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconLetterT, IconListTree, IconMarkdown, IconMessage, IconMessageReport, IconMinus, IconMoodSmile, IconMoon, IconPencil, IconPencilPlus, IconPhoto, IconPhotoOff, IconPhotoPlus, IconPlus, IconRefresh, IconRefreshAlert, IconRoute, IconSearch, IconSelector, IconSettings, IconSun, IconTag, IconTestPipe, IconTextWrap, IconTrash, IconX } from "@tabler/icons-react"
 import { createElement, type ReactNode } from "react"
 import { type CatalogNode, collapseAllNode, customIconPaths, forcePublishNode } from "./icon-nodes"
 import { tablerIcon } from "./kit/icons"
@@ -46,6 +46,8 @@ export let CheckIcon = tablerIcon(IconCheck)
 export let UpdateIcon = tablerIcon(IconCircleArrowUp)
 export let CopyIcon = tablerIcon(IconCopy)
 export let ChevronDownIcon = tablerIcon(IconChevronDown)
+export let ChevronLeftIcon = tablerIcon(IconChevronLeft)
+export let ChevronRightIcon = tablerIcon(IconChevronRight)
 export let IconTypeIcon = tablerIcon(IconPhoto)
 export let EmojiTypeIcon = tablerIcon(IconMoodSmile)
 export let MonogramTypeIcon = tablerIcon(IconLetterT)

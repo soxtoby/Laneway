@@ -3,6 +3,7 @@ import type { DiffLayout, FileDiffPage, FileVersion, RemoteImageResult } from "@
 import type { ElementContent } from "hast"
 import { type Components, toJsxRuntime } from "hast-util-to-jsx-runtime"
 import { type ComponentProps, type ComponentType, createContext, Fragment, type ReactNode, useContext, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react"
+import { Button as AriaButton } from "react-aria-components"
 import { jsx, jsxs } from "react/jsx-runtime"
 import { Hint } from "../ui/controls"
 import { BrokenPictureIcon, CautionIcon, DangerIcon, ImportantIcon, NoteIcon, TipIcon, WarningIcon } from "../ui/icons"
@@ -15,6 +16,9 @@ import { type MarkdownVersions, oldDocumentPath, type RenderedMarkdown, renderMa
 import { type PictureSource, pictureSource, usePicture } from "./markdown-pictures"
 import { markdownCells, markMarkdown } from "./markdown-search"
 import { MarkdownPre, mermaidSource } from "./mermaid"
+import { PictureLightbox } from "./picture-lightbox"
+
+export { pictureSet } from "./picture-lightbox"
 
 /** What a rendered Markdown diff reads: the document's versions, the pictures it shows, and where its links go. */
 export interface MarkdownReader {
@@ -50,6 +54,9 @@ let sides = ["deletions", "additions"] as const
 
 // A document that belongs to no file has no page, and reads nothing from the repository.
 let MarkdownContext = createContext<{ page?: FileDiffPage; reader?: MarkdownDocumentReader & Partial<MarkdownReader> }>({})
+
+/** Whether what's drawn is inside a link, where a press follows the link. */
+let LinkedContext = createContext(false)
 
 // Unchanged blocks kept beside each change while a diff doesn't show its whole file.
 let context = 1
@@ -290,14 +297,18 @@ function MarkdownLink({ href, children, ...props }: ComponentProps<"a">) {
                         reader?.openLink(target)
                 }}
             >
-                {children}
+                <LinkedContext value>{children}</LinkedContext>
             </a>
         </Hint>
     )
 }
 
+// A picture is pressed to see it on its own, unless it's a link's, which the press follows.
 function MarkdownPicture({ src, alt, "data-side": side, ...props }: ComponentProps<"img"> & { "data-side"?: Side }) {
     let { page, reader } = useContext(MarkdownContext)
+    let linked = useContext(LinkedContext)
+    let [enlarged, setEnlarged] = useState(false)
+    let opener = useRef<HTMLButtonElement>(null)
     let version = side ?? "new"
     let documentPath = page ? version == "old" ? oldDocumentPath(page) : page.file.path : ""
     let found = typeof src == "string" ? pictureSource(src, version, documentPath) : undefined
@@ -309,8 +320,23 @@ function MarkdownPicture({ src, alt, "data-side": side, ...props }: ComponentPro
         () => source && reader ? loadPicture(reader, page, source) : Promise.reject(new Error("This picture can't be shown.")),
     )
 
-    if (picture?.state == "ready")
+    if (picture?.state == "ready" && linked)
         return <img {...props} src={picture.url} alt={alt} />
+    if (picture?.state == "ready") {
+        return (
+            <>
+                <AriaButton
+                    ref={opener}
+                    className="markdown-picture-button"
+                    aria-label={alt ? `Enlarge ${alt}` : "Enlarge picture"}
+                    onPress={() => setEnlarged(true)}
+                >
+                    <img {...props} src={picture.url} alt={alt} />
+                </AriaButton>
+                {enlarged && <PictureLightbox url={picture.url} alt={alt} opener={opener} onClose={() => setEnlarged(false)} />}
+            </>
+        )
+    }
     if (picture?.state == "loading")
         return <span className="markdown-picture" role="img" aria-label={alt} data-state="loading" />
     return (

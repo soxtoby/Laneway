@@ -362,6 +362,96 @@ describe("React diffs", () => {
         expect(button(file(), "Swipe").getAttribute("aria-pressed")).toBe("true")
     })
 
+    test("a Markdown document's picture is pressed to see it on its own, fitted to the window when it's larger until it's pressed again, and a link's picture follows the link", async () => {
+        let scenario = inspectionScenario()
+        let readme = { path: "handbook/GUIDE.md", status: "modified", staged: true, unstaged: false, untracked: false, ignored: false, conflicted: false }
+        let opened: string[] = []
+        let app = await startReactApp({
+            ...scenario.api,
+            readChanges: async (_id, _requestId, request) => ({
+                ok: true,
+                inventory: { source: request.source, files: [readme], version: "handbook", parents: [] },
+            }),
+            readFileDiff: async (_id, _requestId, request) => ({
+                ok: true,
+                page: {
+                    source: request.source,
+                    file: readme,
+                    view: request.view ?? "combined",
+                    version: "one",
+                    summary: [],
+                    lines: [{ id: 0, kind: "hunk", text: "@@ -1 +1,2 @@", hunk: 0 }, {
+                        id: 1,
+                        kind: "addition",
+                        text: "![Logo](images/logo.png)",
+                        newLine: 2,
+                        hunk: 0,
+                    }],
+                    selectable: false,
+                },
+            }),
+            readFileVersion: async (_id, _requestId, request) =>
+                request.path == "handbook/GUIDE.md"
+                    ? {
+                        ok: true,
+                        content: {
+                            state: "ready",
+                            bytes: new TextEncoder().encode(
+                                request.side == "old"
+                                    ? "# Guide\n"
+                                    : "# Guide\n\n![Logo](images/logo.png)\n\n[![Badge](images/badge.png)](https://example.com/)\n",
+                            ),
+                            size: 0,
+                        },
+                    }
+                    : { ok: true, content: { state: "ready", bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]), size: 4 } },
+            openLink: async url => void opened.push(url),
+        })
+        await app.act(() => openDiff(fileRows("working-staged")[0]!))
+        let pictures = () => [...shown("handbook/GUIDE.md").querySelectorAll<HTMLElement>(".markdown-diff img")]
+        for (let tries = 0; tries < 100 && pictures().length < 2; tries++)
+            await app.act(() => new Promise(resolve => setTimeout(resolve, 20)))
+        let lightbox = () => document.querySelector<HTMLElement>("[role='dialog'][aria-label='Logo enlarged']")
+        // What the window would learn of a picture once it has loaded.
+        let load = (width: number, height: number) => {
+            let picture = lightbox()!.querySelector("img")!
+            Object.defineProperty(picture, "naturalWidth", { value: width, configurable: true })
+            Object.defineProperty(picture, "naturalHeight", { value: height, configurable: true })
+            picture.dispatchEvent(new Event("load"))
+        }
+        let zoom = () => lightbox()!.querySelector(".picture-lightbox-body")!.getAttribute("data-zoom")
+
+        // The link's picture is no button, and pressing it opens the link.
+        expect(pictures().map(picture => picture.closest("button")?.getAttribute("aria-label") ?? picture.closest("a")?.getAttribute("href"))).toEqual([
+            "Enlarge Logo",
+            "https://example.com/",
+        ])
+        await app.act(() => pictures()[1]!.click())
+        expect(opened).toEqual(["https://example.com/"])
+        expect(lightbox() == null).toBe(true)
+
+        await app.act(() => press(button(shown("handbook/GUIDE.md"), "Enlarge Logo")))
+        expect(lightbox()!.querySelector("img")!.getAttribute("src")).toBe(pictures()[0]!.getAttribute("src")!)
+        // With no other picture to go to, there are no buttons to step with.
+        expect(lightbox()!.querySelector(".picture-lightbox-step") == null).toBe(true)
+
+        // A picture the window has room for shows every pixel, and pressing it does nothing.
+        await app.act(() => load(window.innerWidth - 48, window.innerHeight - 48))
+        expect(zoom()).toBeNull()
+        expect(button(lightbox()!, "Actual size").hasAttribute("disabled")).toBe(true)
+
+        // A larger one is fitted, and pressing it turns between every pixel and fitted.
+        await app.act(() => load(window.innerWidth - 47, 10))
+        expect(zoom()).toBe("fit")
+        await app.act(() => press(button(lightbox()!, "Actual size")))
+        expect(zoom()).toBe("actual")
+        await app.act(() => press(button(lightbox()!, "Fit to window")))
+        expect(zoom()).toBe("fit")
+
+        await app.act(() => press(button(lightbox()!, "Close")))
+        expect(lightbox() == null).toBe(true)
+    })
+
     test("a Markdown file's diff shows its rendered documents, with their pictures and links, until source is chosen for every Markdown diff after", async () => {
         let scenario = inspectionScenario()
         let readme = { path: "docs/README.md", status: "modified", staged: true, unstaged: false, untracked: false, ignored: false, conflicted: false }

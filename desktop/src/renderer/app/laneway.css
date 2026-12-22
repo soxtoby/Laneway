@@ -5085,6 +5085,13 @@ body:has(.tour-generations) .react-aria-ToastRegion {
     }
 }
 
+/* The files' heading matches the conversation's, a little apart from it. */
+.pull-request-files-heading {
+    margin: var(--spacing-1) 0 0;
+    padding: var(--spacing-1) var(--spacing-2);
+    font-weight: 600;
+}
+
 .pull-request-discussion {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

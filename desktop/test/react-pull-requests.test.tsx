@@ -81,12 +81,17 @@ describe("React pull requests", () => {
             to: { kind: "commit", objectId: graph.branches[1]!.tip },
         })
         expect(column.querySelector("[aria-label='Files changed in pull request #7']") != null).toBe(true)
+        // The files have a heading of their own, which the folded conversation's would otherwise seem to be.
+        expect(column.querySelector(".pull-request-files-heading")?.textContent).toBe("2 files")
         expect(saved().repositories[0]).toMatchObject({ columns: expect.arrayContaining([expect.objectContaining({ kind: "pull-request", number: 7 })]) })
 
         await app.act(() => press(button(column, "2 comments")))
 
         expect(button(column, "2 comments").getAttribute("aria-expanded")).toBe("true")
         expect(column.querySelector("[aria-label='Comment by hubot']")?.textContent).toContain("Looks good")
+        // The Markdown parser loads with the first document drawn, which shows as its text until then.
+        for (let tries = 0; tries < 100 && column.querySelector("[aria-label='Comment by hubot'] details") == null; tries++)
+            await app.act(() => new Promise(resolve => setTimeout(resolve, 20)))
         // A section a comment folds away holds the blocks down to its closing tag, as it does on GitHub.
         let folded = column.querySelector<HTMLDetailsElement>("[aria-label='Comment by hubot'] details")
         expect(folded?.open).toBe(false)
@@ -278,6 +283,53 @@ describe("React pull requests", () => {
         // The mark Linear leaves to say what a reply answers isn't part of what it says.
         expect(column.textContent).toContain("Keep the headings.")
         expect(column.textContent).not.toContain("linear:replyTo")
+    })
+
+    test("the left and right arrow keys step an enlarged picture through the pictures of the description and the comments, folded away or not, going round at the ends", async () => {
+        let { api, details, said } = scenario()
+        details.body = "Adds gears.\n\n![Before](https://example.test/before.png)"
+        details.discussion = [{
+            kind: "comment",
+            comment: said("first", "![After](https://example.test/after.png)"),
+            replies: [said("reply", "![Fixed](https://example.test/fixed.png)")],
+        }, { kind: "comment", comment: said("second", "No picture here.") }]
+        api.readRemoteImage = async () => ({ ok: true, bytes: new Uint8Array([137, 80, 78, 71]), mimeType: "image/png" })
+        let app = await startReactApp(api)
+        await settle(app)
+        await app.act(() => press(button(document.body, "Show Pull Requests")))
+        await settle(app)
+        await app.act(() => doubleClick(rows()[0]!.querySelector<HTMLElement>(".pull-request-row-title")!))
+        await settle(app)
+        let column = pullRequestColumn()!
+        // The Markdown parser loads with the first document drawn, and each picture is downloaded.
+        for (let tries = 0; tries < 100 && column.querySelectorAll(".markdown-picture-button").length < 3; tries++)
+            await app.act(() => new Promise(resolve => setTimeout(resolve, 20)))
+        expect(button(column, "3 comments").getAttribute("aria-expanded")).toBe("false")
+        let lightbox = () => document.querySelector<HTMLElement>(".picture-lightbox")
+        let enlarged = () => [lightbox()!.getAttribute("aria-label"), lightbox()!.querySelector("img")!.getAttribute("src")]
+        let inPage = (label: string) => [`${label} enlarged`, button(column, `Enlarge ${label}`).querySelector("img")!.getAttribute("src")]
+        let key = (name: string) => app.act(() => void lightbox()!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })))
+
+        await app.act(() => press(button(column, "Enlarge Before")))
+        expect(enlarged()).toEqual(inPage("Before"))
+
+        await key("ArrowRight")
+        expect(enlarged()).toEqual(inPage("After"))
+        await key("ArrowRight")
+        expect(enlarged()).toEqual(inPage("Fixed"))
+        await key("ArrowRight")
+        expect(enlarged()).toEqual(inPage("Before"))
+        await key("ArrowLeft")
+        expect(enlarged()).toEqual(inPage("Fixed"))
+        // The buttons at the window's sides do the same.
+        await app.act(() => press(button(lightbox()!, "Previous picture")))
+        expect(enlarged()).toEqual(inPage("After"))
+        await app.act(() => press(button(lightbox()!, "Next picture")))
+        expect(enlarged()).toEqual(inPage("Fixed"))
+        expect(new Set(["Before", "After", "Fixed"].map(label => inPage(label)[1])).size).toBe(3)
+
+        await app.act(() => press(button(lightbox()!, "Close")))
+        expect(lightbox() == null).toBe(true)
     })
 
     test("authors show their pictures beside their names, downloaded once each, and their initial where there is none", async () => {

@@ -851,6 +851,30 @@
         vertical-align: middle;
     }
 
+    /* A picture is pressed to see it on its own: a button that takes no more room than its picture. */
+    .markdown-picture-button {
+        appearance: none;
+        display: inline-block;
+        max-width: 100%;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+        background: none;
+        font: inherit;
+        vertical-align: middle;
+        cursor: zoom-in;
+        outline: none;
+
+        &[data-focus-visible] {
+            outline: 2px solid var(--focus-ring-color);
+            outline-offset: 1px;
+        }
+
+        img {
+            display: block;
+        }
+    }
+
     /* What changed. Inserted and deleted words wash in green and red; deleted ones are struck. Whole blocks
        inside a list or table wash too, while changed ones only edge their cell. */
     ins[data-diff="added"] {
@@ -1047,6 +1071,135 @@
         width: 16px;
         height: 16px;
     }
+}
+
+/* A document's picture on its own. The lightbox is as large as the picture, up to the window less a margin, which
+   picture-lightbox.tsx counts too: a wider one at its sides where buttons there step through a set of pictures. It
+   arrives without the kit's zoom, whose transform would place those buttons by the lightbox instead of the window. */
+.picture-lightbox-modal.react-aria-Modal {
+    --lightbox-width: calc(100vw - 48px);
+    --lightbox-height: calc(100vh - 48px);
+    animation: none;
+
+    &.stepped {
+        --lightbox-width: calc(100vw - 128px);
+    }
+    position: relative;
+    width: auto;
+    max-width: var(--lightbox-width);
+    max-height: var(--lightbox-height);
+    padding: 0;
+    overflow: hidden;
+}
+
+/* Two classes outrank the kit's dialog padding wherever its stylesheet lands. */
+.react-aria-Dialog.picture-lightbox {
+    display: flex;
+    min-width: 0;
+    padding: 0;
+    outline: none;
+}
+
+/* A picture centres in the room a small one leaves, and scrolls from its top-left corner when it's shown larger than
+   the window. */
+.picture-lightbox-body {
+    display: flex;
+    min-width: 160px;
+    max-width: var(--lightbox-width);
+    min-height: 96px;
+    max-height: var(--lightbox-height);
+    overflow: auto;
+
+    > * {
+        flex-shrink: 0;
+        margin: auto;
+    }
+
+    img {
+        display: block;
+    }
+
+    &[data-zoom="fit"] img {
+        max-width: var(--lightbox-width);
+        max-height: var(--lightbox-height);
+    }
+}
+
+.picture-lightbox-zoom {
+    appearance: none;
+    display: block;
+    padding: 0;
+    border: 0;
+    background: none;
+    outline: none;
+
+    [data-zoom="fit"] > & {
+        cursor: zoom-in;
+    }
+
+    [data-zoom="actual"] > & {
+        cursor: zoom-out;
+    }
+
+    &[data-focus-visible] {
+        outline: 2px solid var(--focus-ring-color);
+        outline-offset: -2px;
+    }
+}
+
+/* Close stays in the lightbox's corner, over the picture, while the picture scrolls. */
+.icon-button.picture-lightbox-close {
+    position: absolute;
+    top: var(--spacing-2);
+    right: var(--spacing-2);
+    background: var(--overlay-background);
+    box-shadow: 0 0 0 1px var(--overlay-border);
+}
+
+/* The buttons that step through a set stay at the window's sides, halfway down, whatever size the picture is. */
+.icon-button.picture-lightbox-step {
+    position: fixed;
+    top: 50%;
+    width: var(--spacing-10);
+    height: var(--spacing-10);
+    border-radius: 50%;
+    background: var(--overlay-background);
+    box-shadow: 0 0 0 1px var(--overlay-border);
+    translate: 0 -50%;
+
+    &[data-side="previous"] {
+        left: var(--spacing-3);
+    }
+
+    &[data-side="next"] {
+        right: var(--spacing-3);
+    }
+
+    > svg {
+        width: var(--spacing-5);
+        height: var(--spacing-5);
+    }
+}
+
+/* Over the picture or the dimmed window, the lightbox's buttons are solid, and wash as other buttons do under the
+   pointer. */
+.icon-button:is(.picture-lightbox-close, .picture-lightbox-step) {
+    &[data-hovered] {
+        background:
+            linear-gradient(var(--highlight-hover), var(--highlight-hover)),
+            var(--overlay-background);
+    }
+
+    &[data-pressed] {
+        background:
+            linear-gradient(var(--highlight-pressed), var(--highlight-pressed)),
+            var(--overlay-background);
+    }
+}
+
+/* A picture that scrolls keeps its scrollbar clear of Close. */
+.picture-lightbox:has([data-zoom="actual"]) .picture-lightbox-close {
+    right: calc(var(--spacing-2) + 16px);
 }
 
 /* An added or deleted document renders as it is, without marks. */

@@ -1,13 +1,13 @@
 import type { RemoteImageResult } from "@laneway/shared"
-import { ipcMain, net, shell } from "electron"
+import { ipcMain, shell } from "electron"
 import { readRemoteImage } from "../remote-images"
 
 /** What rendered Markdown needs from main: pictures from the web, and links opened in the browser. */
-export function registerMarkdownHandlers() {
+export function registerMarkdownHandlers(fetch: (url: string, init: RequestInit) => Promise<Response>) {
     ipcMain.handle(
         "markdown:image",
         (_event, url: unknown): Promise<RemoteImageResult> | RemoteImageResult =>
-            typeof url == "string" ? readRemoteImage(url, (address, init) => net.fetch(address, init)) : { ok: false, reason: "Invalid picture address." },
+            typeof url == "string" ? readRemoteImage(url, fetch) : { ok: false, reason: "Invalid picture address." },
     )
 
     ipcMain.handle("markdown:open-link", async (_event, url: unknown) => {

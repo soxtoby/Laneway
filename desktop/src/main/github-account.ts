@@ -87,6 +87,10 @@ export class GitHubAccount {
         return this.options.endpoints.api
     }
 
+    get web() {
+        return this.options.endpoints.web
+    }
+
     async state(): Promise<GitHubState> {
         await this.load()
         if (this.signedIn)
