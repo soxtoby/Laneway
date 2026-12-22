@@ -5105,6 +5105,15 @@ body:has(.tour-generations) .react-aria-ToastRegion {
     background: var(--gray-50);
 }
 
+/* The comments that answer one hang from a line down its card's side, under it. */
+.pull-request-replies {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--spacing-3);
+    padding-inline-start: var(--spacing-3);
+    border-inline-start: 2px solid var(--border-color);
+}
+
 /* A thread on the diff: a line for each comment, which goes to the code it's about; replies sit in under the first. */
 .pull-request-thread {
     gap: 0;

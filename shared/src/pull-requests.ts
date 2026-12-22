@@ -95,8 +95,14 @@ export interface PullRequestThread {
     comments: PullRequestComment[]
 }
 
-/** One entry in a pull request's conversation, in the order it was started. */
-export type PullRequestDiscussion = { kind: "comment"; comment: PullRequestComment } | { kind: "thread"; thread: PullRequestThread }
+/**
+ * One entry in a pull request's conversation, in the order it was started. A comment's `replies` are the comments
+ * that answer it, oldest first.
+ */
+export type PullRequestDiscussion = { kind: "comment"; comment: PullRequestComment; replies?: PullRequestComment[] } | {
+    kind: "thread"
+    thread: PullRequestThread
+}
 
 export interface PullRequestDetails extends PullRequestSummary {
     /** Its description, as GitHub Flavored Markdown. */

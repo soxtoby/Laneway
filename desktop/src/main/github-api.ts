@@ -97,6 +97,8 @@ interface CommentNode {
     createdAt: string
     url: string
     author?: Author | null
+    /** The number other comments name it by; asked for where a comment can be answered. */
+    fullDatabaseId?: string | null
 }
 
 let summary = `fragment summary on PullRequest {
@@ -164,8 +166,8 @@ export async function readPullRequest(query: GitHubQuery, repository: ProviderRe
                 pullRequest(number: $number) {
                     ...summary
                     body
-                    comments(first: 100) { pageInfo { hasNextPage } nodes { ...comment url } }
-                    reviews(first: 100) { pageInfo { hasNextPage } nodes { ...comment url state submittedAt } }
+                    comments(first: 100) { pageInfo { hasNextPage } nodes { ...comment url fullDatabaseId } }
+                    reviews(first: 100) { pageInfo { hasNextPage } nodes { ...comment url fullDatabaseId state submittedAt } }
                     reviewThreads(first: 100) {
                         pageInfo { hasNextPage }
                         nodes { id isResolved isOutdated path line originalLine diffSide comments(first: 50) { pageInfo { hasNextPage } nodes { ...comment url } } }
@@ -182,15 +184,14 @@ export async function readPullRequest(query: GitHubQuery, repository: ProviderRe
     let present = <T>(nodes: (T | null)[]) => nodes.filter(node => node != null)
     let reviews = { APPROVED: "approved", CHANGES_REQUESTED: "changes-requested", COMMENTED: "commented", DISMISSED: "dismissed" } as const
     let entries: { at: string; entry: PullRequestDiscussion }[] = [
-        ...present(found.comments.nodes).map(node => ({ at: node.createdAt, entry: { kind: "comment" as const, comment: comment(node) } })),
-        // A review without a summary only holds its comments on the diff, which their threads show. One not yet sent is its author's alone.
-        ...present(found.reviews.nodes).filter(node => node.state != "PENDING" && (node.body.trim() || node.state != "COMMENTED")).map(node => ({
-            at: node.submittedAt ?? node.createdAt,
-            entry: {
-                kind: "comment" as const,
+        ...connectReplies([
+            ...present(found.comments.nodes).map(node => ({ number: node.fullDatabaseId, comment: comment(node) })),
+            // A review without a summary only holds its comments on the diff, which their threads show. One not yet sent is its author's alone.
+            ...present(found.reviews.nodes).filter(node => node.state != "PENDING" && (node.body.trim() || node.state != "COMMENTED")).map(node => ({
+                number: node.fullDatabaseId,
                 comment: { ...comment(node), createdAt: node.submittedAt ?? node.createdAt, review: reviews[node.state as keyof typeof reviews] },
-            },
-        })),
+            })),
+        ]),
         ...present(found.reviewThreads.nodes).flatMap(node => {
             let comments = present(node.comments.nodes).map(comment)
             let line = node.line ?? node.originalLine
@@ -207,6 +208,36 @@ export async function readPullRequest(query: GitHubQuery, repository: ProviderRe
         discussionTruncated: found.comments.pageInfo.hasNextPage || found.reviews.pageInfo.hasNextPage || found.reviewThreads.pageInfo.hasNextPage
             || present(found.reviewThreads.nodes).some(thread => thread.comments.pageInfo.hasNextPage),
     }
+}
+
+/**
+ * Puts a pull request's comments and reviews in order, each comment that answers another under the one it answers.
+ * GitHub keeps no such link between them, so it is read from what a comment says: Linear ends a reply written there
+ * with the number of what it answers, and a comment that opens by mentioning someone answers what they last said.
+ * An answer to an answer joins the same conversation. A review is never an answer.
+ */
+function connectReplies(said: { number?: string | null; comment: PullRequestComment }[]) {
+    type Started = { at: string; entry: { kind: "comment"; comment: PullRequestComment; replies?: PullRequestComment[] } }
+    let started: Started[] = []
+    let byNumber = new Map<string, Started>()
+    let lastBy = new Map<string, Started>()
+    for (let { number, comment } of said.sort((a, b) => a.comment.createdAt.localeCompare(b.comment.createdAt))) {
+        let author = comment.author?.login.toLowerCase()
+        let answered = /<!--\s*linear:replyTo:(\d+)\s*-->/.exec(comment.body)?.[1]
+        let mentioned = /^@([a-z\d](?:[a-z\d-]*[a-z\d])?)/i.exec(comment.body.trimStart())?.[1]?.toLowerCase()
+        let conversation = comment.review
+            ? undefined
+            : (answered ? byNumber.get(answered) : undefined) ?? (mentioned && mentioned != author ? lastBy.get(mentioned) : undefined)
+        if (conversation)
+            (conversation.entry.replies ??= []).push(comment)
+        else
+            started.push(conversation = { at: comment.createdAt, entry: { kind: "comment", comment } })
+        if (number)
+            byNumber.set(number, conversation)
+        if (author)
+            lastBy.set(author, conversation)
+    }
+    return started
 }
 
 let branchesPerQuery = 40

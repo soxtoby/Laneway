@@ -252,6 +252,34 @@ describe("React pull requests", () => {
         expect(current()).toContain("Rename this.")
     })
 
+    test("a comment's answers show under it in its card", async () => {
+        let { api, details, said } = scenario()
+        details.discussion = [{
+            kind: "comment",
+            comment: { ...said("review", "Needs spacing."), review: "changes-requested" },
+            replies: [{ ...said("fixed", "@hubot fixed"), author: { login: "monalisa" } }, said("kept", "Keep the headings.\n\n<!-- linear:replyTo:20 -->")],
+        }, { kind: "comment", comment: said("other", "Unrelated.") }]
+        let app = await startReactApp(api)
+        await settle(app)
+        await app.act(() => press(button(document.body, "Show Pull Requests")))
+        await settle(app)
+        await app.act(() => doubleClick(rows()[0]!.querySelector<HTMLElement>(".pull-request-row-title")!))
+        await settle(app)
+        let column = pullRequestColumn()!
+
+        await app.act(() => press(button(column, "4 comments")))
+
+        let cards = [...column.querySelectorAll(".pull-request-comment")].map(card =>
+            [...card.querySelectorAll("[aria-label^='Comment by']")].map(comment =>
+                `${comment.closest(".pull-request-replies") ? "reply" : "comment"} by ${comment.getAttribute("aria-label")!.slice(11)}`
+            )
+        )
+        expect(cards).toEqual([["comment by hubot", "reply by monalisa", "reply by hubot"], ["comment by hubot"]])
+        // The mark Linear leaves to say what a reply answers isn't part of what it says.
+        expect(column.textContent).toContain("Keep the headings.")
+        expect(column.textContent).not.toContain("linear:replyTo")
+    })
+
     test("authors show their pictures beside their names, downloaded once each, and their initial where there is none", async () => {
         let { api, details, said } = scenario()
         let hubot = { login: "hubot", avatarUrl: "https://avatars.example/hubot?s=64" }

@@ -153,7 +153,10 @@ interface ThreadPlaces {
  * comment on its diff as one line that goes to the code it's about.
  */
 function Discussion({ details, reader, ...places }: { details: PullRequestDetails; reader: MarkdownDocumentReader } & ThreadPlaces) {
-    let count = details.discussion.reduce((total, entry) => total + (entry.kind == "thread" ? entry.thread.comments.length : 1), 0)
+    let count = details.discussion.reduce(
+        (total, entry) => total + (entry.kind == "thread" ? entry.thread.comments.length : 1 + (entry.replies?.length ?? 0)),
+        0,
+    )
     if (count == 0)
         return <p className="pull-request-empty">No comments.</p>
     return (
@@ -176,6 +179,11 @@ function DiscussionEntry({ entry, reader, shows, onShow }: { entry: PullRequestD
         return (
             <li className="pull-request-comment">
                 <Comment comment={entry.comment} reader={reader} />
+                {entry.replies && (
+                    <div className="pull-request-replies">
+                        {entry.replies.map(reply => <Comment key={reply.id} comment={reply} reader={reader} />)}
+                    </div>
+                )}
             </li>
         )
     }

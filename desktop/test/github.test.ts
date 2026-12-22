@@ -274,6 +274,58 @@ test("GitHub reads a pull request's conversation in the order it was started, le
     expect(outdated?.kind == "thread" && "side" in outdated.thread).toBe(false)
 })
 
+test("GitHub puts a comment that answers another under it: one Linear marked as a reply, or one that opens by mentioning who it answers", async () => {
+    let { sut } = await gitHub("https://github.com/octo/widgets.git")
+    let said = (id: string, login: string, day: number, body: string, number?: string) => ({
+        id,
+        body,
+        createdAt: `2026-01-0${day}T00:00:00Z`,
+        url: `https://github.com/octo/widgets/pull/7#${id}`,
+        author: { login },
+        fullDatabaseId: number,
+    })
+    let page = <T>(nodes: T[]) => ({ pageInfo: { hasNextPage: false }, nodes })
+    answer = () => ({
+        repository: {
+            pullRequest: {
+                ...node({ number: 7 }),
+                body: "",
+                comments: page([
+                    said("ping", "hubot", 1, "@monalisa could you look?", "10"),
+                    said("fixed", "hubot", 3, "@Monalisa fixed the spacing", "30"),
+                    said("marked", "monalisa", 4, "Keep the headings.\n\n<!-- linear:replyTo:20 -->", "40"),
+                    said("again", "octocat", 5, "Agreed.\n<!-- linear:replyTo:40 -->", "50"),
+                    said("aside", "octocat", 6, "@octocat note to self", "60"),
+                    said("lost", "octocat", 7, "Where did this go?\n<!-- linear:replyTo:999 -->", "70"),
+                ]),
+                reviews: page([{ ...said("review", "monalisa", 2, "Needs spacing.", "20"), state: "CHANGES_REQUESTED", submittedAt: "2026-01-02T00:00:00Z" }, {
+                    ...said("approval", "monalisa", 8, "@hubot thanks", "80"),
+                    state: "APPROVED",
+                    submittedAt: "2026-01-08T00:00:00Z",
+                }]),
+                reviewThreads: page([]),
+            },
+        },
+    })
+
+    let result = await sut.readPullRequest("repo", undefined, 7)
+
+    let conversation = result.ok
+        ? result.value.discussion.map(entry => entry.kind == "comment" ? [entry.comment.id, ...entry.replies?.map(reply => reply.id) ?? []] : [])
+        : []
+    expect(conversation).toEqual([
+        // Nobody it mentions had said anything yet.
+        ["ping"],
+        // An answer to an answer joins the conversation it answers.
+        ["review", "fixed", "marked", "again"],
+        // Mentioning yourself answers nobody, and neither does a mark for a comment that wasn't read.
+        ["aside"],
+        ["lost"],
+        // A review starts a conversation, whoever it mentions.
+        ["approval"],
+    ])
+})
+
 test("GitHub gives a branch its open pull request, and a merged one only while the branch is still at its head", async () => {
     let { sut } = await gitHub("https://github.com/octo/widgets.git")
     let head = "a".repeat(40)
