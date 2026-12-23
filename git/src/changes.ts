@@ -1,9 +1,9 @@
-import type { ChangedFile, ChangesInventory, ChangesRequest, ComparisonRef, DiffSource, DiffView, FileContent, FileDiffPage, FileDiffRequest, FileImagePage, FileImageRequest, FileVersion, FileVersionRequest } from "@laneway/shared"
+import { type ChangedFile, type ChangesInventory, type ChangesRequest, type ComparisonRef, type DiffSource, type DiffView, type FileContent, type FileDiffPage, type FileDiffRequest, type FileImagePage, type FileImageRequest, type FileVersion, type FileVersionRequest, unchangedFile } from "@laneway/shared"
 import { createHash } from "node:crypto"
 import { lstat, readFile, realpath } from "node:fs/promises"
 import { isAbsolute, relative, resolve, sep } from "node:path"
 import { GitError, type GitTask, redactGitText, type RepositoryDescriptor } from "./index"
-import { patchCollector } from "./patch-collector"
+import { originalPatch, patchCollector } from "./patch-collector"
 
 interface Command {
     result: Promise<{ exitCode: number; stdout: Buffer; stderr: Buffer }>
@@ -40,7 +40,7 @@ export function startChangesRead(
             if (cache.size > 16)
                 cache.delete(cache.keys().next().value!)
         }
-        if (snapshot.inventory.source.kind != "comparison")
+        if (snapshot.inventory.source.kind != "comparison" || request.allFiles)
             return snapshot.inventory
 
         let offset = request.offset ?? 0
@@ -154,10 +154,11 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
     let snapshot = cached ?? await readSnapshot(descriptor, reader, { source: request.source })
     let { cwd, headId } = snapshot
     let source = snapshot.inventory.source
-    if (request.expectedVersion != undefined && !snapshot.inventory.files.some(file => file.path == request.path && !file.ignored))
+    let unchanged = request.unchanged && source.kind == "comparison" && !snapshot.inventory.files.some(file => file.path == request.path)
+    if (!unchanged && request.expectedVersion != undefined && !snapshot.inventory.files.some(file => file.path == request.path && !file.ignored))
         throw stale()
 
-    let file = changedFile(snapshot.inventory.files, request.path)
+    let file = unchanged ? unchangedFile(request.path) : changedFile(snapshot.inventory.files, request.path)
     let attributes = snapshot.attributes.get(file.path) ?? ""
     let view = request.view ?? "combined"
     let stage = { base: 1, ours: 2, theirs: 3 }[view as "base" | "ours" | "theirs"]
@@ -174,7 +175,8 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
             ...[file.path, ...(file.oldPath ? [file.oldPath] : [])].map(path => stamp(resolve(cwd, path))),
         ])
         : undefined
-    let collector = patchCollector(request.offset ?? 0, Boolean(stage))
+    let collector = patchCollector(request.offset ?? 0, !!stage || !!unchanged)
+    let original: string[] | undefined
     let summary = collector.summary
 
     let values = attributes.split("\0")
@@ -195,7 +197,14 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
     if (file.oldPath)
         summary.push(`Renamed ${file.oldPath} → ${file.path}`)
 
-    if (custom || source.kind == "working" && file.untracked && transformed) {
+    if (unchanged && source.kind == "comparison") {
+        // The thread can outlive even the path. Keep its page available when the head has no blob to show.
+        let object = `${source.toObjectId}:${file.path}`
+        if ((await reader.run(cwd, ["cat-file", "-t", object], undefined, [0, 128])).trim() == "blob")
+            await reader.run(cwd, ["cat-file", "blob", object], collector.write)
+        else
+            summary.push("This file is no longer present at this path.")
+    } else if (custom || source.kind == "working" && file.untracked && transformed) {
         summary.push("Binary or custom-filter file. Text conversion and external diff programs are disabled.")
         selectable = false
     } else if (stage) {
@@ -206,24 +215,15 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
             summary.push(`This file is absent from ${view}.`)
         summary.push(`${view[0].toUpperCase()}${view.slice(1)} version, read-only`)
     } else {
-        let flags = [
-            "--no-ext-diff",
-            "--no-textconv",
-            "--no-color",
-            "--no-relative",
-            "--no-prefix",
-            request.entireFile ? "--unified=2147483647" : "--unified=3",
-            ...(request.ignoreWhitespace ? ["--ignore-all-space"] : []),
-            "--submodule=short",
-            "--ignore-submodules=none",
-        ]
+        let common = ["--no-ext-diff", "--no-textconv", "--no-color", "--no-relative", "--no-prefix", "--submodule=short", "--ignore-submodules=none"]
+        let flags = [...common, request.entireFile ? "--unified=2147483647" : "--unified=3", ...(request.ignoreWhitespace ? ["--ignore-all-space"] : [])]
         let paths = [...new Set([file.oldPath, file.path].filter((path): path is string => Boolean(path)))]
         if (source.kind == "comparison") {
-            await reader.run(
-                cwd,
-                ["diff-tree", "--no-commit-id", "-r", "-p", "-M", ...flags, source.fromObjectId, source.toObjectId, "--", ...paths],
-                collector.write,
-            )
+            let ends = [source.fromObjectId, source.toObjectId, "--", ...paths]
+            let compare = (options: string[]) => ["diff-tree", "--no-commit-id", "-r", "-p", "-M", ...options, ...ends]
+            await reader.run(cwd, compare(flags), collector.write)
+            if (request.checkPatch)
+                original = compare([...common, "--unified=3"])
         } else if (commit) {
             await reader.run(cwd, [
                 "diff-tree",
@@ -262,6 +262,13 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
     }
 
     let collected = collector.finish()
+    if (original && collected.lines.length) {
+        let patch = originalPatch(collected.lines)
+        await reader.run(cwd, original, patch.write)
+        patch.finish()
+    }
+    if (unchanged && collected.binary)
+        summary.push("Binary file.")
     if (before && before.identity != (await workingIdentity(reader, cwd, file)).identity)
         throw stale()
     reader.check()
@@ -285,8 +292,9 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
         view,
         ...(request.entireFile ? { entireFile: true } : {}),
         ...(request.ignoreWhitespace ? { ignoreWhitespace: true } : {}),
+        ...original && { checkPatch: true },
         version,
-        lines: collected.lines,
+        lines: unchanged ? collected.lines.map(line => ({ ...line, oldLine: line.newLine })) : collected.lines,
         ...(collected.more ? { nextOffset: (request.offset ?? 0) + collected.lines.length } : {}),
         summary,
         selectable: selectable && !collected.binary && !collected.oversized,

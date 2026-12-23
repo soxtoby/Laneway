@@ -1,10 +1,12 @@
-import type { ChangeSelection, DiffSource, DiffView, FileDiffPage } from "@laneway/shared"
+import type { ChangedFile, ChangeSelection, DiffSource, DiffView, FileDiffPage } from "@laneway/shared"
 import type { ImageDiffMode } from "../diffs/image-files"
 import type { MarkdownView } from "../diffs/markdown-files"
 import { isTestPath, preferredTestView, type TestView } from "../diffs/test-files"
 
 export interface FileDiffState {
     showWhitespace: boolean
+    /** Opened for a note outside the comparison's changed files. */
+    unchanged?: ChangedFile
     /** How a changed picture is compared; unset until chosen, when the session's preferred mode applies. */
     imageMode?: ImageDiffMode
     /** How a Markdown file's diff shows; unset until chosen, when the session's preferred view applies. */
@@ -29,6 +31,7 @@ interface DiffInput {
     inventoryVersion?: string
     workingVersions?: Record<string, string>
     entireFile?: boolean
+    checkPatch?: boolean
     ignoreWhitespace?: boolean
     unavailable?: boolean
 }
@@ -182,6 +185,8 @@ export function createDiffSession(options: Options) {
             let result = await options.api.readFileDiff(options.repositoryId, options.requestId(diff), {
                 source,
                 path: diff.path,
+                ...diff.unchanged && { unchanged: true },
+                ...input.checkPatch && !diff.unchanged && { checkPatch: true },
                 view: diff.view,
                 entireFile: input.entireFile,
                 ignoreWhitespace: input.ignoreWhitespace,

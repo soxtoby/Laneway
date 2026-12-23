@@ -709,7 +709,7 @@ function AuxiliaryFrame({ repositoryId, view, column, inspected, graph, controll
     // A diff column opened from a Commit Diff column shows that column's files, laid out as it lays them out.
     let host = view.kind == "diff" ? hostedView(inspected?.auxiliary[column.id] ?? [], view.ownerId) : undefined
     // A Pull Request Column's diff column shows its review threads among its files' lines.
-    let notes = usePullRequestNotes(controller.pullRequests, inspection, repositoryId, column)
+    let notes = usePullRequestNotes(controller.pullRequests, inspection, repositoryId, column, inspected?.columns[column.id])
     let owner = view.kind == "commit" ? view.host : host?.host ?? inspected?.columns[column.id]
     let tourButton = view.kind != "history"
         && <GenerateTourButton

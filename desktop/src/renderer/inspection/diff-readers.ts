@@ -1,6 +1,5 @@
 import type { FileDiffPage, FileDiffRequest, FileImagePage, FileVersion, FileVersionRequest } from "@laneway/shared"
-import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
-import { pierrePatch } from "../diffs/diff-patch"
+import { type DiffContext, pierrePatch } from "../diffs/diff-patch"
 import { type MarkdownVersions, oldDocumentPath } from "../diffs/markdown-files"
 
 // What diffs show, read from the repository through main: the whole file around a page, a changed picture's versions,
@@ -11,7 +10,7 @@ export async function readDiffContext(
     repositoryId: string,
     page: FileDiffPage,
     signal: AbortSignal,
-): Promise<FileDiffLoadedChangedFiles> {
+): Promise<DiffContext> {
     let requestId = `diff-context:${crypto.randomUUID()}`
     let cancel = () => void api.cancelInspection(repositoryId, requestId)
     signal.addEventListener("abort", cancel, { once: true })
@@ -19,6 +18,7 @@ export async function readDiffContext(
     let original = {
         source: page.source,
         path: page.file.path,
+        ...page.file.status == "unchanged" && { unchanged: true },
         view: page.view,
         entireFile: page.entireFile,
         ignoreWhitespace: page.ignoreWhitespace,
@@ -27,11 +27,14 @@ export async function readDiffContext(
 
     try {
         await read(original)
-        let full = await read({ ...original, entireFile: true, expectedVersion: undefined })
+        // A complete whole-file page already has every target. A gap or a test can expose lines a compact page lacks.
+        let checkPatch = page.checkPatch && (!page.entireFile || page.nextOffset != undefined)
+        let whole = { ...original, entireFile: true, expectedVersion: undefined, ...checkPatch && { checkPatch } }
+        let full = await read(whole)
         let lines = [...full.lines]
         let next = full.nextOffset
         while (next != undefined) {
-            let continuation = await read({ ...original, entireFile: true, expectedVersion: full.version, offset: next })
+            let continuation = await read({ ...whole, expectedVersion: full.version, offset: next })
             lines.push(...continuation.lines)
             next = continuation.nextOffset
         }
@@ -42,6 +45,7 @@ export async function readDiffContext(
             throw new Error("The file has no context to show.")
 
         return {
+            ...whole.checkPatch && { patch: lines.filter(line => line.inPatch) },
             oldFile: { name: page.file.oldPath ?? page.file.path, contents: diff.deletionLines.join("") },
             newFile: { name: page.file.path, contents: diff.additionLines.join("") },
         }

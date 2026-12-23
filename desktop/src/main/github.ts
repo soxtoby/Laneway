@@ -1,8 +1,8 @@
 import { redactGitText, type RepositoryGit } from "@laneway/git"
-import type { BranchPullRequestsRequest, CommitAuthors, CommitAuthorsRequest, ProviderRepository, ProviderResult, PullRequestCommits, PullRequestCommitsRequest, PullRequestDetails, PullRequestListRequest, PullRequestPage, PullRequestSummary } from "@laneway/shared"
+import type { BranchPullRequestsRequest, CommitAuthors, CommitAuthorsRequest, ProviderRepository, ProviderResult, PullRequestCommits, PullRequestCommitsRequest, PullRequestDetails, PullRequestListRequest, PullRequestPage, PullRequestPost, PullRequestSummary } from "@laneway/shared"
 import { webRepository } from "../tour/remote"
 import { type GitHubAccount, githubClientId, type GitHubEndpoints } from "./github-account"
-import { branchPullRequests, commitAuthors, GitHubError, type GitHubFetch, type GitHubQuery, graphql, listPullRequests, readPullRequest } from "./github-api"
+import { branchPullRequests, commitAuthors, GitHubError, type GitHubFetch, type GitHubQuery, graphql, listPullRequests, postPullRequest, readPullRequest } from "./github-api"
 
 /** GitHub itself, unless a development run names a stand-in for it, as the tests do. A packaged Laneway only asks GitHub. */
 export function githubEndpoints(packaged: boolean, environment: NodeJS.ProcessEnv): GitHubEndpoints {
@@ -21,10 +21,7 @@ export function providerRepository(remoteUrl: string | undefined): ProviderRepos
     return url && owner && name ? { provider: "github", owner, name, url } : undefined
 }
 
-/**
- * The Provider Overlay's reads for open repositories: each asks GitHub as the signed-in user about the repository one
- * of its remotes names. Nothing here changes anything on GitHub.
- */
+/** The Provider Overlay works as the signed-in user on a repository one of the open repository's remotes names. */
 export class GitHub {
     constructor(
         readonly account: GitHubAccount,
@@ -48,6 +45,10 @@ export class GitHub {
 
     readPullRequest(repositoryId: string, remote: string | undefined, number: number): Promise<ProviderResult<PullRequestDetails>> {
         return this.ask(repositoryId, remote, (query, repository) => readPullRequest(query, repository, number))
+    }
+
+    postPullRequest(repositoryId: string, request: PullRequestPost): Promise<ProviderResult<void>> {
+        return this.ask(repositoryId, request.remote, (query, repository) => postPullRequest(query, repository, request), request.login)
     }
 
     branchPullRequests(repositoryId: string, request: BranchPullRequestsRequest): Promise<ProviderResult<Record<string, PullRequestSummary>>> {
@@ -172,7 +173,8 @@ export class GitHub {
     private async ask<T>(
         repositoryId: string,
         remote: string | undefined,
-        read: (query: GitHubQuery, repository: ProviderRepository) => Promise<T>,
+        run: (query: GitHubQuery, repository: ProviderRepository) => Promise<T>,
+        login?: string,
     ): Promise<ProviderResult<T>> {
         if (!await this.account.token())
             return { ok: false, error: { code: "signed-out", message: "Sign in to GitHub in Settings." } }
@@ -180,8 +182,13 @@ export class GitHub {
             let repository = await this.repository(repositoryId, remote)
             if (!repository)
                 return { ok: false, error: { code: "no-repository", message: "This repository's remote isn't on GitHub." } }
-            let query: GitHubQuery = (text, variables) => this.account.withToken(token => graphql(this.fetch, this.account.api, token, text, variables))
-            return { ok: true, value: await read(query, repository) }
+            let query: GitHubQuery = (text, variables) =>
+                this.account.withToken((token, account) => {
+                    if (login && login != account.login)
+                        throw new GitHubError("failed", "The GitHub account changed. Reopen the pull request.")
+                    return graphql(this.fetch, this.account.api, token, text, variables)
+                })
+            return { ok: true, value: await run(query, repository) }
         } catch (error) {
             let code = error instanceof GitHubError ? error.code : "failed"
             return { ok: false, error: { code, message: error instanceof Error ? error.message : String(error) } }

@@ -5127,26 +5127,58 @@ body:has(.tour-generations) .react-aria-ToastRegion {
     padding: var(--spacing-1);
 }
 
+/* The review and its code comments share a card. Line up the rows with the review text. */
+.pull-request-comment > .pull-request-code {
+    border-top: 1px solid var(--border-color);
+    padding-top: var(--spacing-1);
+    margin-inline: calc(-1 * var(--spacing-2));
+}
+
 .pull-request-thread-row {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
 }
 
-.pull-request-thread-comment {
+.pull-request-thread-comment,
+.review-thread-summary {
     min-width: 0;
-    min-height: 28px;
     display: flex;
     align-items: center;
     gap: var(--spacing-2);
-    padding: 0 var(--spacing-2);
     border: 0;
-    border-radius: var(--radius-sm);
     background: transparent;
     color: inherit;
     font: inherit;
     text-align: start;
     outline: none;
     cursor: pointer;
+
+    > svg {
+        flex: 0 0 auto;
+        color: var(--text-color-placeholder);
+    }
+
+    > strong,
+    > .pull-request-author {
+        flex: 0 0 auto;
+        gap: inherit;
+    }
+
+    &[data-focus-visible] {
+        outline: 2px solid var(--focus-ring-color);
+        outline-offset: -2px;
+    }
+}
+
+.pull-request-thread-comment {
+    min-height: var(--spacing-6);
+    padding: 0 var(--spacing-2);
+    border-radius: var(--radius-sm);
+
+    > svg {
+        width: var(--spacing-4);
+        height: var(--spacing-4);
+    }
 
     &[data-reply] {
         padding-left: var(--spacing-5);
@@ -5156,18 +5188,8 @@ body:has(.tour-generations) .react-aria-ToastRegion {
         background: var(--highlight-hover);
     }
 
-    &[data-focus-visible] {
-        outline: 2px solid var(--focus-ring-color);
-        outline-offset: -2px;
-    }
-
-    /* A comment whose file the pull request no longer changes has nowhere to go. */
     &[data-disabled] {
         cursor: default;
-    }
-
-    > strong {
-        flex: 0 0 auto;
     }
 }
 
@@ -5223,21 +5245,10 @@ body:has(.tour-generations) .react-aria-ToastRegion {
 
 .review-thread-summary {
     box-sizing: border-box;
-    min-width: 0;
     overflow: hidden;
     height: 22px;
-    display: flex;
-    align-items: center;
-    gap: var(--spacing-2);
     padding: 0 var(--spacing-2) 0 var(--spacing-1);
-    border: 0;
     border-radius: inherit;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: start;
-    outline: none;
-    cursor: pointer;
 
     &[data-hovered] {
         background: var(--comment-background-hover);
@@ -5254,25 +5265,14 @@ body:has(.tour-generations) .react-aria-ToastRegion {
         }
     }
 
-    &[data-focus-visible] {
-        outline: 2px solid var(--focus-ring-color);
-        outline-offset: -2px;
-    }
-
     > svg {
-        flex: 0 0 auto;
         width: 14px;
         height: 14px;
-        color: var(--text-color-placeholder);
-    }
-
-    > strong,
-    > .pull-request-chip {
-        flex: 0 0 auto;
     }
 
     /* What a thread has come to, said quietly beside it. */
     > .pull-request-chip {
+        flex: 0 0 auto;
         padding: 0 var(--spacing-2);
         border: 0;
         border-radius: var(--radius-lg);
@@ -5282,14 +5282,6 @@ body:has(.tour-generations) .react-aria-ToastRegion {
         font-weight: 500;
         line-height: 16px;
     }
-}
-
-.review-thread-text {
-    flex: 1 1 0;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
 }
 
 .review-thread-replies,
@@ -5346,6 +5338,147 @@ body:has(.tour-generations) .react-aria-ToastRegion {
     flex-wrap: wrap;
     align-items: center;
     gap: var(--spacing-1) var(--spacing-2);
+}
+
+.pull-request-actions {
+    display: flex;
+    justify-content: end;
+    gap: var(--spacing-2);
+}
+
+.pull-request-actions .react-aria-Button,
+.react-aria-Button.review-button,
+.review-draft .react-aria-Button,
+.review-drafts .react-aria-Button {
+    height: var(--spacing-7);
+    padding-inline: var(--spacing-2);
+    white-space: nowrap;
+}
+
+.review-thread > .review-reply {
+    margin: 0 var(--spacing-3) var(--spacing-3);
+}
+
+.review-reply [role="alert"] {
+    margin: var(--spacing-1) 0 0;
+    color: var(--invalid-color);
+    font-size: var(--font-size-sm);
+    overflow-wrap: anywhere;
+}
+
+.review-reply-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    border-radius: var(--radius);
+
+    &:has(textarea:focus) {
+        outline: 2px solid var(--focus-ring-color);
+        outline-offset: -1px;
+    }
+
+    .react-aria-TextArea {
+        field-sizing: content;
+        resize: none;
+        min-height: var(--spacing-7);
+        max-height: calc(8lh + var(--spacing-2));
+        padding: var(--spacing-1) var(--spacing-2);
+        line-height: var(--spacing-5);
+        background: transparent;
+        box-shadow: none;
+        outline: none;
+    }
+
+    .icon-button {
+        margin: 2px;
+
+        &[data-disabled] {
+            color: var(--text-color-placeholder);
+        }
+
+        &:not([data-disabled]) {
+            color: var(--highlight-foreground);
+            background: var(--highlight-background);
+
+            &[data-pressed] {
+                background: var(--highlight-background-pressed);
+            }
+        }
+    }
+}
+
+.review-dialog {
+    width: min(490px, 90vw);
+
+    .react-aria-Form {
+        gap: var(--spacing-3);
+        margin-top: var(--spacing-4);
+    }
+
+    .react-aria-TextField {
+        margin: 0;
+    }
+
+    .react-aria-TextArea {
+        height: 7lh;
+        resize: vertical;
+    }
+
+    p {
+        margin: 0;
+    }
+
+    .review-destination {
+        color: var(--text-color-placeholder);
+        font-size: var(--font-size-sm);
+    }
+}
+
+.review-context,
+.review-drafts {
+    margin: 0;
+    padding: var(--spacing-2) var(--spacing-3);
+    max-height: 25vh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+    border-radius: var(--radius);
+    background: var(--highlight-hover);
+
+    p, code {
+        display: block;
+        white-space: pre-wrap;
+        user-select: text;
+    }
+}
+
+.review-drafts li,
+.review-draft {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: var(--spacing-1);
+    overflow-wrap: anywhere;
+
+    > p {
+        grid-column: 1 / -1;
+        margin: 0;
+        white-space: pre-wrap;
+        user-select: text;
+    }
+
+    & + li {
+        margin-top: var(--spacing-2);
+        border-top: 1px solid var(--border-color);
+    }
+}
+
+.review-draft {
+    margin-block: var(--spacing-1);
+    padding: var(--spacing-1) var(--spacing-3) var(--spacing-2);
+    background: var(--changes-background);
+    border: 1px solid var(--changes-border);
+    border-radius: var(--radius);
+    font: var(--font-size) var(--font-family);
 }
 
 /* An author's picture beside their name. */

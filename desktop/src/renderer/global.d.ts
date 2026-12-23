@@ -10,7 +10,7 @@ import type { PublishActionResult, PublishProgress, PublishRequest } from "@lane
 import type { RecoveryActionResult, RecoveryRequest } from "@laneway/shared"
 import type { HistoricalEditActionResult, HistoricalEditRequest } from "@laneway/shared"
 import type { GitLockfileRemovalResult } from "@laneway/shared"
-import type { BranchPullRequestsRequest, CommitAuthors, CommitAuthorsRequest, GitHubSignInResult, GitHubSignInStart, GitHubState, ProviderRepository, ProviderResult, PullRequestCommits, PullRequestCommitsRequest, PullRequestDetails, PullRequestListRequest, PullRequestPage, PullRequestSummary } from "@laneway/shared"
+import type { BranchPullRequestsRequest, CommitAuthors, CommitAuthorsRequest, GitHubSignInResult, GitHubSignInStart, GitHubState, ProviderRepository, ProviderResult, PullRequestCommits, PullRequestCommitsRequest, PullRequestDetails, PullRequestListRequest, PullRequestPage, PullRequestPost, PullRequestSummary } from "@laneway/shared"
 
 interface EngineStatusReady {
     state: "ready"
@@ -174,6 +174,7 @@ declare global {
             providerRepository(repositoryId: string, remote?: string): Promise<ProviderRepository | undefined>
             listPullRequests(repositoryId: string, request: PullRequestListRequest): Promise<ProviderResult<PullRequestPage>>
             readPullRequest(repositoryId: string, remote: string | undefined, number: number): Promise<ProviderResult<PullRequestDetails>>
+            postPullRequest(repositoryId: string, request: PullRequestPost): Promise<ProviderResult<void>>
             /** The pull request of each branch that has one, by the branch's name on GitHub. */
             branchPullRequests(repositoryId: string, request: BranchPullRequestsRequest): Promise<ProviderResult<Record<string, PullRequestSummary>>>
             /** The commits a pull request's diff runs between, fetched from the remote when the repository lacks them. */

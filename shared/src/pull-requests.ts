@@ -73,6 +73,8 @@ export interface PullRequestSummary {
 /** One thing said on a pull request: a comment, a review's summary, or a comment on a line of its diff. */
 export interface PullRequestComment {
     id: string
+    /** The numeric ID used by Linear's reply marker. Keep the full digits, even beyond JavaScript's safe integer range. */
+    databaseId?: string
     author?: ProviderUser
     /** GitHub Flavored Markdown. */
     body: string
@@ -85,6 +87,8 @@ export interface PullRequestComment {
 /** A conversation on one place in the pull request's diff, oldest comment first. */
 export interface PullRequestThread {
     id: string
+    /** The review that started this thread, even if a later review replied to it. */
+    reviewId?: string
     path: string
     /** The line it's on, or was on before the diff moved on from it. */
     line?: number
@@ -105,6 +109,8 @@ export type PullRequestDiscussion = { kind: "comment"; comment: PullRequestComme
 }
 
 export interface PullRequestDetails extends PullRequestSummary {
+    /** The provider's stable identity, even if the selected remote is changed. */
+    id: string
     /** Its description, as GitHub Flavored Markdown. */
     body: string
     discussion: PullRequestDiscussion[]
@@ -141,6 +147,45 @@ export let BranchPullRequestsRequestSchema = z.object({
 export type BranchPullRequestsRequest = z.infer<typeof BranchPullRequestsRequestSchema>
 
 let objectId = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/)
+
+let message = z.string().refine(body => !!body.trim(), "Write a comment.")
+let nodeId = z.string().regex(/^[\w+/=-]+$/)
+let reviewLine = z.object({
+    path: z.string().min(1),
+    side: z.enum(["old", "new"]),
+    line: z.int().positive(),
+    body: message,
+})
+export type ReviewLine = z.infer<typeof reviewLine>
+
+let decision = z.enum(["comment", "approve", "request-changes"])
+export function reviewMessageOptional(event: z.infer<typeof decision>, commentCount: number) {
+    return event == "approve" || event == "comment" && commentCount > 0
+}
+
+/** One explicit send. A review and all its line comments go together. */
+export let PullRequestPostSchema = z.object({
+    remote: z.string().min(1),
+    number: z.int().positive(),
+    id: nodeId,
+    login: z.string().min(1),
+    post: z.discriminatedUnion("kind", [
+        z.object({ kind: z.literal("comment"), body: message, replyTo: z.string().regex(/^\d+$/).optional() }),
+        z.object({ kind: z.literal("reply"), body: message, threadId: nodeId }),
+        z.object({
+            kind: z.literal("review"),
+            headObjectId: objectId,
+            baseObjectId: objectId,
+            event: decision,
+            body: z.string(),
+            comments: z.array(reviewLine),
+        }).refine(
+            review => !!review.body.trim() || reviewMessageOptional(review.event, review.comments.length),
+            "Write a review message.",
+        ),
+    ]),
+})
+export type PullRequestPost = z.infer<typeof PullRequestPostSchema>
 
 export let PullRequestCommitsRequestSchema = z.object({
     remote: z.string().min(1).optional(),

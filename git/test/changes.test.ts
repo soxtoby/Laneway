@@ -15,6 +15,57 @@ let changed = (lines: { kind: string; text: string }[]) =>
     lines.filter(line => ["addition", "deletion"].includes(line.kind)).map(line => [line.kind, line.text])
 
 describe("branch tip comparisons", () => {
+    test("review targets follow the original patch when ignoring whitespace shifts a deletion, including later whole-file pages", async () => {
+        let { path, api } = await repository()
+        let repeated = "tick()\n".repeat(8) + "unchanged\n".repeat(2000)
+        await writeFile(resolve(path, "file.txt"), "    tick()\n" + repeated + "old\n")
+        git(path, "commit", "-qam", "base")
+        let base = git(path, "rev-parse", "HEAD").trim()
+        await writeFile(resolve(path, "file.txt"), repeated + "new\n")
+        git(path, "commit", "-qam", "remove the first tick and change the end")
+        let source: DiffSource = { kind: "comparison", fromObjectId: base, toObjectId: git(path, "rev-parse", "HEAD").trim() }
+        let request = { source, path: "file.txt" }
+        let original = await api.startReadFileDiff(request).result
+        expect(original.lines.find(line => line.kind == "deletion")?.oldLine).toBe(1)
+
+        let ignoring = { ...request, ignoreWhitespace: true, checkPatch: true }
+        let compact = await api.startReadFileDiff(ignoring).result
+        expect(compact.checkPatch).toBe(true)
+        let shifted = compact.lines.find(line => line.kind == "deletion")
+        expect(shifted?.oldLine).toBe(9)
+        expect(shifted?.inPatch).toBeFalsy()
+        expect(compact.lines.filter(line => line.inPatch && line.kind != "context").map(line => line.text)).toEqual(["old", "new"])
+
+        let whole = { ...ignoring, entireFile: true }
+        let first = await api.startReadFileDiff(whole).result
+        expect(first.lines.filter(line => line.inPatch).map(line => line.newLine)).toEqual([1, 2, 3])
+        let last = await api.startReadFileDiff({ ...whole, offset: first.nextOffset, expectedVersion: first.version }).result
+        expect(last.lines.filter(line => line.inPatch).map(line => line.text)).toEqual(["unchanged", "unchanged", "unchanged", "old", "new"])
+    })
+
+    test("an unchanged file opens as paged context at the comparison head, even when its working copy differs", async () => {
+        let { path, api } = await repository()
+        await writeFile(resolve(path, "file.txt"), "context\n".repeat(2000) + "last\n")
+        git(path, "commit", "-qam", "base")
+        let base = git(path, "rev-parse", "HEAD").trim()
+        await writeFile(resolve(path, "added.txt"), "new\n")
+        git(path, "add", ".")
+        git(path, "commit", "-qm", "change another file")
+        let source: DiffSource = { kind: "comparison", fromObjectId: base, toObjectId: git(path, "rev-parse", "HEAD").trim() }
+        await writeFile(resolve(path, "file.txt"), "local edit\n")
+        let request = { source, path: "file.txt", unchanged: true }
+        let page = await api.startReadFileDiff(request).result
+        expect(page.file.status).toBe("unchanged")
+        expect(page.selectable).toBe(false)
+        expect(page.nextOffset).toBe(2000)
+        let last = await api.startReadFileDiff({ ...request, offset: page.nextOffset, expectedVersion: page.version }).result
+        expect(last.lines).toMatchObject([{ kind: "context", oldLine: 2001, newLine: 2001, text: "last" }])
+        let missing = await api.startReadFileDiff({ ...request, path: "missing.txt" }).result
+        expect(missing.lines).toEqual([])
+        expect(missing.summary.join()).toContain("no longer present")
+        await expect(api.startReadFileDiff({ source, path: "file.txt" }).result).rejects.toThrow("no longer has inspectable changes")
+    })
+
     for (let format of ["sha1", "sha256"]) {
         test(`compares ordered diverged tips and freezes each read, ${format}`, async () => {
             let { path, api } = await repository(format)
@@ -104,6 +155,10 @@ describe("branch tip comparisons", () => {
         expect(second.files).toHaveLength(3)
         expect(second.nextOffset).toBeUndefined()
         expect(second.files.find(file => file.path == "renamed.txt")?.oldPath).toBe("file.txt")
+
+        let complete = await api.startReadChanges({ source, allFiles: true }).result
+        expect(complete.nextOffset).toBeUndefined()
+        expect(complete.files).toEqual([...first.files, ...second.files])
 
         let binary = await api.startReadFileDiff({ source: first.source, path: "binary.bin" }).result
         expect(binary.summary).toContain("Binary content changed.")

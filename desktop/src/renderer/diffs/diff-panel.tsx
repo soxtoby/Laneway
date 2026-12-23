@@ -1,5 +1,4 @@
 import type { DiffLayout, FileDiffPage, FileImagePage } from "@laneway/shared"
-import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
 import { createContext, Fragment, type ReactNode, type Ref, useContext, useRef, useState, useSyncExternalStore } from "react"
 import { Button as AriaButton, ToggleButton } from "react-aria-components"
 import { ChevronDownIcon, EntireFileIcon, ImageModeIcon, RenderedMarkdownIcon, SplitDiffIcon, TestsIcon, WhitespaceIcon, WrapLinesIcon } from "../ui/icons"
@@ -7,7 +6,8 @@ import { Button } from "../ui/kit/Button"
 import { Menu, MenuItem, MenuTrigger } from "../ui/kit/Menu"
 import { Tooltip, TooltipTrigger } from "../ui/kit/Tooltip"
 import { DiffLines } from "./diff-lines"
-import { annotationSlot, type DiffAnnotation, holdLine, holdReadLine } from "./diff-renderer"
+import { type DiffContext, lineNotes, type NoteAction } from "./diff-patch"
+import { annotationSlot, type DiffAnnotation, type DiffLinesProps, holdLine, holdReadLine } from "./diff-renderer"
 import { ImageDiff, imageKey } from "./image-diff"
 import { type ImageDiffMode, imageModes, isComparableImage, isImagePath, preferredImageMode, visibleSummary } from "./image-files"
 import { holdBlock, MarkdownDiff, type MarkdownReader } from "./markdown-diff"
@@ -59,7 +59,7 @@ export interface DiffController extends MarkdownReader {
     readDiff(columnId: string, key: string, more?: boolean): void
     cancelDiff(columnId: string, key: string): void
     /** Reads the whole file around a page, so hidden lines between hunks can be shown. */
-    readContext(page: FileDiffPage, signal: AbortSignal): Promise<FileDiffLoadedChangedFiles>
+    readContext(page: FileDiffPage, signal: AbortSignal): Promise<DiffContext>
     readImage(page: FileDiffPage, signal: AbortSignal, fetchLfs?: boolean): Promise<FileImagePage>
     selectLines(columnId: string, key: string, lineIds: number[]): void
     setImageMode(columnId: string, key: string, mode: ImageDiffMode): void
@@ -74,6 +74,8 @@ export interface DiffController extends MarkdownReader {
      */
     toggleIgnoreWhitespace?(): Promise<void>
 }
+
+export type { NoteAction } from "./diff-patch"
 
 /**
  * Something said about a file's diff, such as a comment on one of its lines. It shows in a row under the line it is
@@ -371,7 +373,8 @@ interface DiffPanelProps extends DiffProps {
     /** Whether its lines can be chosen; a page whose lines can be chosen elsewhere is drawn without the choice. */
     selectable: boolean
     /** Opens a line's menu where it was right-clicked, given the line's number in the file as it is now. */
-    lineMenu?(line: number, point: { x: number; y: number }): void
+    lineMenu?: DiffLinesProps["lineMenu"]
+    noteAction?: NoteAction
     /** Shown first, such as a choice of which side of a change to show. */
     views?: ReactNode
     /** What is said about the file, among its lines. */
@@ -384,20 +387,32 @@ interface DiffPanelProps extends DiffProps {
  * A file's diff under its row: its lines, a picture's versions, a Markdown document's, or a test file's tests, with the
  * diff's notices, a failed read's retry, the next page, and the progress of a read.
  */
-export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lineMenu, views, notes, children }: DiffPanelProps) {
+export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lineMenu, noteAction, views, notes, children }: DiffPanelProps) {
     let { layout } = useContext(DiffScopeContext)
     let wrapLines = useWrapLines(controller)
     let page = diff.page && !selectable ? { ...diff.page, selectable: false } : diff.page
-    let image = page != undefined && isImagePath(page.file.path)
+    let image = page != undefined && page.file.status != "unchanged" && isImagePath(page.file.path)
     let markdown = page != undefined && isMarkdownPath(page.file.path) && isRendered(diff)
     // A diff without changed lines, as a rename alone is, has no tests to compare.
     let tests = page != undefined && controller.setTestView != undefined && isTestPath(page.file.path) && showsTests(diff)
         && page.lines.some(line => line.kind == "addition" || line.kind == "deletion")
     let summary = page ? visibleSummary(page) : []
     let selection = selectable ? diff.selection : undefined
+    let lineProps = {
+        layout,
+        wrap: wrapLines,
+        showWhitespace: diff.showWhitespace,
+        selected: selection?.lineIds ?? [],
+        select(lineIds: number[]) {
+            if (selectable)
+                controller.selectLines(columnId, id, lineIds)
+        },
+        readContext: controller.readContext,
+        lineMenu,
+    }
     // The lines know which of them are drawn once they are: a line a gap folds away gets its row when the gap opens.
     let [drawn, setDrawn] = useState<string[]>()
-    let { rows, apart } = placeNotes(notes ?? [], page && !image && !markdown && !tests ? page : undefined, drawn)
+    let { rows, apart } = placeNotes(notes ?? [], page && page.file.status != "unchanged" && !image && !markdown && !tests ? page : undefined, drawn)
     return (
         <section ref={ref} className="diff-panel" aria-label={`Diff for ${diff.path}`}>
             {views}
@@ -407,6 +422,11 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
                     {diff.error} <Button variant="quiet" onPress={() => controller.readDiff(columnId, id)}>Retry diff</Button>
                 </p>
             )}
+            {(page || diff.error) && apart.length > 0 && (
+                <div className="diff-notes" data-apart>
+                    {apart.map(note => <Fragment key={note.id}>{note.content(false)}</Fragment>)}
+                </div>
+            )}
             {page && (
                 <>
                     {summary.map(text => <p key={text} className="diff-summary">{text}</p>)}
@@ -414,45 +434,17 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
                     {!image && !(markdown && page.ignoreWhitespace) && page.lines.length == 0 && page.summary.length == 0 && (
                         <p className="diff-message">{page.ignoreWhitespace ? "No difference except whitespace." : "No net content difference in this view."}</p>
                     )}
-                    {apart.length > 0 && (
-                        <div className="diff-notes" data-apart>
-                            {apart.map(note => <Fragment key={note.id}>{note.content(false)}</Fragment>)}
-                        </div>
-                    )}
                     {image
                         ? <ImageDiff key={imageKey(page)} page={page} mode={diff.imageMode ?? preferredImageMode()} read={controller.readImage} />
                         : markdown
                         ? <MarkdownDiff page={page} layout={layout} reader={controller} />
                         : tests
-                        ? (
-                            <TestDiff
-                                page={page}
-                                layout={layout}
-                                wrap={wrapLines}
-                                showWhitespace={diff.showWhitespace}
-                                selected={selection?.lineIds ?? []}
-                                select={lineIds => {
-                                    if (selectable)
-                                        controller.selectLines(columnId, id, lineIds)
-                                }}
-                                readContext={controller.readContext}
-                                lineMenu={lineMenu}
-                                showLines={() => controller.setTestView?.(columnId, id, "source")}
-                            />
-                        )
+                        ? <TestDiff {...lineProps} page={page} noteAction={noteAction} showLines={() => controller.setTestView?.(columnId, id, "source")} />
                         : (
                             <DiffLines
+                                {...lineProps}
                                 page={page}
-                                layout={layout}
-                                wrap={wrapLines}
-                                showWhitespace={diff.showWhitespace}
-                                selected={selection?.lineIds ?? []}
-                                readContext={controller.readContext}
-                                lineMenu={lineMenu}
-                                select={lineIds => {
-                                    if (selectable)
-                                        controller.selectLines(columnId, id, lineIds)
-                                }}
+                                noteAction={lineNotes(page, noteAction)}
                                 annotations={rows.length ? rows : undefined}
                                 onAnnotationsPlaced={setDrawn}
                             />
@@ -483,7 +475,7 @@ function placeNotes(notes: DiffNote[], page?: FileDiffPage, drawn?: string[]) {
     let apart: DiffNote[] = []
     for (let note of notes) {
         let { line, side } = note
-        if (!page || line == undefined || side == undefined) {
+        if (!page?.lines.length || line == undefined || side == undefined) {
             apart.push(note)
             continue
         }
@@ -505,7 +497,7 @@ function placeNotes(notes: DiffNote[], page?: FileDiffPage, drawn?: string[]) {
 
 /** Which of `page`'s lines a note is about, or -1 where it draws no such line. */
 function rowOf({ line, side }: DiffNote, page?: FileDiffPage) {
-    if (!page || line == undefined || side == undefined)
+    if (!page || page.file.status == "unchanged" || line == undefined || side == undefined)
         return -1
     return page.lines.findIndex(drawn =>
         side == "old"

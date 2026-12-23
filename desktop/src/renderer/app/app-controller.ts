@@ -447,7 +447,7 @@ export function createAppController(api: Api): AppController {
     })
     let lens = createCommandLens({ api, workspace: () => ready()?.workspace })
     let github = createGitHub({ api, settingsChanged: settings => settingsController.load(settings) })
-    let pullRequests = createPullRequests({ api, columns, github })
+    let pullRequests = createPullRequests({ api, columns, github, notify })
     let commitUsers = createCommitUsers({ api, github, pullRequests })
     let avatars = createAvatars(url => api.readRemoteImage(url))
 

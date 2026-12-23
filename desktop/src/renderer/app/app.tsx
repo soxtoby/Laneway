@@ -8,6 +8,7 @@ import { ComparisonPickerDialog } from "../columns/comparison-picker-dialog"
 import { ColumnTabs, WorkspaceColumns } from "../columns/workspace-columns"
 import { CommitProvider } from "../commits/working-changes"
 import { GitHubOffer } from "../pull-requests/github-offer"
+import { ReviewDialogs } from "../pull-requests/pull-request-column"
 import { defaultPullRequestsWidth, PullRequestsPanel } from "../pull-requests/pull-requests-panel"
 import { MissingRepository } from "../repositories/missing-repository"
 import { EntryDialogs } from "../repositories/repository-entry-dialogs"
@@ -157,6 +158,7 @@ function Shell({ api, controller, snapshot }: { api: IconImageApi; controller: A
             )}
             <EntryDialogs entry={entry} busy={snapshot.opening} />
             <SettingsDialog controller={settingsController} github={controller.github} />
+            <ReviewDialogs pullRequests={controller.pullRequests} />
             <LocalBranchDialog branches={branches} />
             <WorktreeDialog worktrees={worktrees} />
             <RebaseDialog rebase={controller.rebase} />

@@ -1,16 +1,22 @@
-import type { PullRequestComment, PullRequestDetails, PullRequestThread } from "@laneway/shared"
+import { type PullRequestComment, type PullRequestDetails, type PullRequestThread, unchangedFile } from "@laneway/shared"
 import { type KeyboardEvent, useSyncExternalStore } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import type { DiffNote } from "../diffs/diff-panel"
 import { MarkdownDocument, type MarkdownDocumentReader } from "../diffs/markdown-diff"
+import { isTestPath } from "../diffs/test-files"
 import type { DiffColumnNotes } from "../inspection/diff-column"
-import type { Inspection } from "../inspection/inspection"
-import { Avatar, loginInitial } from "../ui/avatar"
+import { diffKey, type Inspection, matchesFilter } from "../inspection/inspection"
+import { useSnapshotValue } from "../state/use-snapshot"
 import { CommitAge } from "../ui/commit-age"
-import { ChevronDownIcon } from "../ui/icons"
+import { IconButton } from "../ui/controls"
+import { ChevronDownIcon, DiffIcon, SendIcon } from "../ui/icons"
+import { Button } from "../ui/kit/Button"
 import { ChevronRight } from "../ui/kit/icons"
+import { TextArea } from "../ui/kit/TextField"
 import type { OpenPullRequest, PullRequests } from "./pull-requests"
 import { Author } from "./pull-requests-panel"
+import { canReply, type Draft, type ReplyTarget, type Review } from "./review"
+import { lineLabel, ReviewButton } from "./review-dialog"
 
 let reviews: Record<NonNullable<PullRequestComment["review"]>, string> = {
     approved: "Approved",
@@ -35,26 +41,28 @@ export interface ThreadScope {
  */
 export function goToThread({ pullRequests, inspection, columnId, number }: ThreadScope, thread: PullRequestThread) {
     pullRequests.readThread(number, thread.id)
-    inspection.openFileDiff(
-        columnId,
-        "comparison",
-        thread.path,
-        false,
-        thread.line && thread.side ? { line: thread.line, side: thread.side == "old" ? "deletions" : "additions" } : undefined,
-    )
+    let { path, line, side } = thread
+    let column = inspection.snapshot().columns[columnId]
+    let file = column?.files.comparison?.inventory?.files.find(file => file.path == path)
+    if (column?.filter && !matchesFilter(column.filter, file ?? unchangedFile(path)))
+        inspection.closeFilter(columnId)
+    let place = file && line && side ? { line, side: side == "old" ? "deletions" as const : "additions" as const } : undefined
+    inspection.openFileDiff(columnId, "comparison", path, false, file ? place : "unchanged")
+    if (place && isTestPath(path))
+        inspection.setTestView(columnId, diffKey("comparison", path), "source")
 }
 
 /**
  * A pull request's review threads as its diff column draws them: each a row under its line, or above its file's lines
  * for one about the file or about a line the diff has moved on from, with keys that step through them.
  */
-export function threadNotes(scope: ThreadScope, details: PullRequestDetails): DiffColumnNotes {
-    let files: Record<string, DiffNote[]> = {}
+export function threadNotes(scope: ThreadScope, details: PullRequestDetails, review: Review, revision?: string): DiffColumnNotes {
+    let files: Record<string, DiffNote[]> = Object.create(null)
     let threads = new Map<string, PullRequestThread>()
     // A thread keeps the line it was on once the diff moves on, which is a line of an older file.
     let line = (thread: PullRequestThread) => thread.side ? thread.line : undefined
     // Those about no line of the diff come first, then the others by line, which is how they read above a file's lines.
-    let byLine = details.discussion
+    let byLine = (revision ? details.discussion : [])
         .flatMap(entry => entry.kind == "thread" ? [entry.thread] : [])
         .sort((a, b) => (line(a) ?? 0) - (line(b) ?? 0))
     for (let thread of byLine) {
@@ -63,7 +71,7 @@ export function threadNotes(scope: ThreadScope, details: PullRequestDetails): Di
             id: thread.id,
             line: line(thread),
             side: thread.side,
-            content: placed => <ReviewThread scope={scope} thread={thread} placed={placed} />,
+            content: placed => <ReviewThread scope={scope} thread={thread} review={review} placed={placed} />,
         })
     }
     let step = (shown: string[], direction: 1 | -1) => {
@@ -75,15 +83,43 @@ export function threadNotes(scope: ThreadScope, details: PullRequestDetails): Di
     }
     return {
         files,
+        actions: <ReviewButton review={review} details={details} revision={revision} />,
+        noteAction: details.state == "open" && revision ? target => review.line({ ...target, body: "", revision }) : undefined,
         keyDown(event: KeyboardEvent, shown) {
             let key = event.key.toLowerCase()
             let typing = event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches("input, textarea, select"))
             if (typing || event.ctrlKey || event.metaKey || event.altKey || key != "n" && key != "p")
                 return
             event.preventDefault()
-            step(shown, key == "n" ? 1 : -1)
+            step(shown.filter(id => threads.has(id)), key == "n" ? 1 : -1)
         },
     }
+}
+
+/** Keep the other files' notes and line actions stable while editing a draft. */
+export function withDrafts(notes: DiffColumnNotes, review: Review, revision: string, drafts: Draft[]): DiffColumnNotes {
+    let files: Record<string, DiffNote[]> = Object.assign(Object.create(null), notes.files)
+    for (let [index, draft] of drafts.entries()) {
+        if (draft.revision != revision)
+            continue
+        let path = draft.path
+        if (files[path] == notes.files[path])
+            files[path] = [...files[path] ?? []]
+        files[path]!.push({
+            id: `draft-${index}`,
+            line: draft.line,
+            side: draft.side,
+            content: placed => (
+                <div className="review-draft">
+                    <strong>Pending{!placed && ` · ${lineLabel(draft)}`}</strong>
+                    <Button variant="quiet" onPress={() => review.line(draft)}>Edit</Button>
+                    <Button variant="quiet" onPress={() => review.remove(draft)}>Remove</Button>
+                    <p>{draft.body}</p>
+                </div>
+            ),
+        })
+    }
+    return { ...notes, files }
 }
 
 function openPullRequest({ pullRequests, repositoryId, number }: ThreadScope): OpenPullRequest | undefined {
@@ -95,7 +131,7 @@ function openPullRequest({ pullRequests, repositoryId, number }: ThreadScope): O
  * diff's threads can be skimmed without getting in the way of its code. Pressed, it shows every comment as it was
  * written, until it's pressed again.
  */
-function ReviewThread({ scope, thread, placed }: { scope: ThreadScope; thread: PullRequestThread; placed: boolean }) {
+function ReviewThread({ scope, thread, review, placed }: { scope: ThreadScope; thread: PullRequestThread; review: Review; placed: boolean }) {
     let expanded = useSyncExternalStore(scope.pullRequests.subscribe, () => openPullRequest(scope)?.expanded.includes(thread.id) ?? false)
     let current = useSyncExternalStore(scope.pullRequests.subscribe, () => openPullRequest(scope)?.current == thread.id)
     let first = thread.comments[0]
@@ -118,21 +154,88 @@ function ReviewThread({ scope, thread, placed }: { scope: ThreadScope; thread: P
                     ? <strong>{thread.comments.length == 1 ? "1 comment" : `${thread.comments.length} comments`}</strong>
                     : (
                         <>
-                            {first.author && <Avatar aria-hidden url={first.author.avatarUrl} initials={loginInitial(first.author.login)} />}
-                            <strong>{author}</strong>
-                            <span className="review-thread-text">{excerpt(first.body)}</span>
+                            <ThreadExcerpt comment={first} />
                             {replies > 0 && <span className="review-thread-replies">{replies == 1 ? "1 reply" : `${replies} replies`}</span>}
                         </>
                     )}
-                {thread.resolved && <span className="pull-request-chip">Resolved</span>}
-                {thread.outdated && <span className="pull-request-chip">Outdated</span>}
+                <ThreadStatus thread={thread} />
                 {!placed && line != undefined && <span className="review-thread-place">Line {line}</span>}
             </AriaButton>
             {expanded && (
-                <div className="review-thread-comments">
-                    {thread.comments.map(comment => <Comment key={comment.id} comment={comment} reader={scope.inspection} />)}
-                </div>
+                <>
+                    <div className="review-thread-comments">
+                        {thread.comments.map(comment => <Comment key={comment.id} comment={comment} reader={scope.inspection} />)}
+                    </div>
+                    <ThreadReply thread={thread} review={review} />
+                </>
             )}
+        </div>
+    )
+}
+
+export function ThreadExcerpt({ comment, reviewer }: { comment: PullRequestComment; reviewer?: string }) {
+    return (
+        <>
+            {!comment.author ? <strong>Someone</strong> : comment.author.login == reviewer ? <DiffIcon /> : <Author user={comment.author} strong />}
+            <span className="pull-request-thread-text">{excerpt(comment.body)}</span>
+        </>
+    )
+}
+
+export function ThreadStatus({ thread }: { thread: PullRequestThread }) {
+    return (
+        <>
+            {thread.resolved && <span className="pull-request-chip">Resolved</span>}
+            {thread.outdated && <span className="pull-request-chip">Outdated</span>}
+        </>
+    )
+}
+
+/** One reply field below the whole conversation, including when a diff shows it among its lines. */
+export function ThreadReply({ review, thread }: { review: Review; thread: ReplyTarget }) {
+    let draft = useSnapshotValue(review, state => state.replies.get(thread.id))
+    let author = "comments" in thread ? undefined : thread.author?.login
+    let toReview = "review" in thread && thread.review
+    let mention = author && author != review.login ? `@${author} ` : ""
+    let send = () => void review.sendReply(thread)
+    return (
+        <div className="review-reply">
+            <div className="review-reply-field inset">
+                <TextArea
+                    aria-label={toReview ? "Reply to review" : author ? `Reply to @${author}` : "Reply to thread"}
+                    aria-keyshortcuts="Control+Enter"
+                    placeholder={toReview ? "Reply to review…" : "Reply…"}
+                    value={draft?.body ?? ""}
+                    isReadOnly={draft?.sending}
+                    onFocus={event => {
+                        if (!mention || draft)
+                            return
+                        let input = event.currentTarget
+                        review.writeReply(thread.id, mention)
+                        // The click that focused the empty field places the caret after focus fires.
+                        requestAnimationFrame(() => {
+                            if (input.value == mention && document.activeElement == input)
+                                input.setSelectionRange(mention.length, mention.length)
+                        })
+                    }}
+                    onBlur={() => {
+                        if (draft?.body == mention)
+                            review.writeReply(thread.id, "")
+                    }}
+                    onChange={body => review.writeReply(thread.id, body)}
+                    onKeyDown={event => {
+                        if (event.key == "Enter" && event.ctrlKey && !event.shiftKey && !event.altKey && !event.nativeEvent.isComposing) {
+                            event.preventDefault()
+                            if (!event.repeat)
+                                send()
+                        }
+                    }}
+                />
+                <IconButton small label="Send reply (Ctrl+Enter)" isDisabled={!canReply(thread, draft)} onPress={send}>
+                    <SendIcon />
+                </IconButton>
+            </div>
+            {draft?.error && <p role="alert">{draft.error}</p>}
         </div>
     )
 }

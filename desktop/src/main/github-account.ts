@@ -105,13 +105,13 @@ export class GitHubAccount {
     }
 
     /** Asks GitHub something as the signed-in user, renewing the sign-in and asking again if its token has expired. */
-    async withToken<T>(ask: (token: string) => Promise<T>): Promise<T> {
+    async withToken<T>(ask: (token: string, account: ProviderAccount) => Promise<T>): Promise<T> {
         await this.load()
         let signedIn = this.signedIn
         if (!signedIn)
             throw new GitHubError("signed-out", "Sign in to GitHub in Settings.")
         try {
-            return await ask(signedIn.token)
+            return await ask(signedIn.token, signedIn.account)
         } catch (error) {
             if (!(error instanceof GitHubError) || error.code != "signed-out")
                 throw error
@@ -120,7 +120,7 @@ export class GitHubAccount {
                 await (this.renewing ??= this.renew(signedIn).finally(() => this.renewing = undefined))
             if (!this.signedIn)
                 throw error
-            return await ask(this.signedIn.token)
+            return await ask(this.signedIn.token, this.signedIn.account)
         }
     }
 

@@ -251,7 +251,8 @@ function AccountsPanel({ controller, github }: { controller: SettingsController;
                 {state.status == "signed-out" && !signIn && (
                     <>
                         <p className="ai-description">
-                            GitHub will ask to give Laneway access to your repositories, private ones included. Laneway only reads pull requests with it.
+                            GitHub will ask for access to your repositories, private ones included. Laneway uses it to read pull requests and post the comments
+                            and reviews you send.
                         </p>
                         <div className="account-actions">
                             <Button variant="accent" onPress={() => void github.signIn()}>Sign in to GitHub</Button>

@@ -148,7 +148,7 @@ interface ColumnState extends Omit<ColumnInspection, keyof TrailState | "diffs" 
     comparisonOutsideGraph?: boolean
     /** The ordered endpoints and visible tips at the last read. */
     comparisonKey?: string
-    /** A comparison ending at a worktree's files, read again with its Working Changes. */
+    /** The requested comparison, even when a failed refresh leaves the previous inventory on screen. */
     comparisonSource?: DiffSource
     /** For an auxiliary column's own state, the Workspace Column it descends from. */
     root?: ColumnState
@@ -435,7 +435,13 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
         try {
             let includeIgnored = group == "working" && state.showIgnored
             let refresh = paths?.length && files.inventory ? { version: files.inventory.version, paths } : undefined
-            let result = await api.readChanges(repositoryId, requestId(state, group), { source, includeIgnored, refresh })
+            // A review thread can be on any changed file. Only a path missing from the whole list is unchanged.
+            let result = await api.readChanges(repositoryId, requestId(state, group), {
+                source,
+                includeIgnored,
+                refresh,
+                ...state.review && { allFiles: true },
+            })
             if (state.generations[group] != generation)
                 return
             if (!result.ok)
@@ -564,6 +570,7 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
                     if (state)
                         dispose(states, state)
                     state = createState(repositoryId, column.id, worktreePath)
+                    state.review = column.review
                     states.set(column.id, state)
                     changed = true
                     void readWorkingFor(repositoryId, state, false, undefined, column.hidden)
@@ -649,9 +656,9 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
 
         retry(columnId, group) {
             let state = columnState(columnId)
-            let files = state?.files[group]
-            if (state && files && activeId)
-                void read(activeId, state, group, files.source)
+            let source = group == "comparison" ? state?.comparisonSource : state?.files[group]?.source
+            if (state && source && activeId)
+                void read(activeId, state, group, source)
         },
 
         toggleStash(columnId, objectId) {

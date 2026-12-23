@@ -238,6 +238,7 @@ export function fakeLaneway(overrides: Partial<Window["laneway"]> = {}): Window[
         providerRepository: async () => undefined,
         listPullRequests: async () => ({ ok: false, error: { code: "signed-out", message: "Not signed in to GitHub" } }),
         readPullRequest: async () => ({ ok: false, error: { code: "signed-out", message: "Not signed in to GitHub" } }),
+        postPullRequest: async () => ({ ok: false, error: { code: "signed-out", message: "Not signed in to GitHub" } }),
         branchPullRequests: async () => ({ ok: true, value: {} }),
         pullRequestCommits: async () => ({ ok: false, error: { code: "signed-out", message: "Not signed in to GitHub" } }),
         commitAuthors: async () => ({ ok: true, value: {} }),

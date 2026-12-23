@@ -10,7 +10,7 @@ import type { FetchRequest, PullProgress, PullRequest } from "@laneway/shared"
 import type { PublishProgress, PublishRequest } from "@laneway/shared"
 import type { RecoveryRequest } from "@laneway/shared"
 import type { HistoricalEditRequest } from "@laneway/shared"
-import type { BranchPullRequestsRequest, CommitAuthorsRequest, PullRequestCommitsRequest, PullRequestListRequest } from "@laneway/shared"
+import type { BranchPullRequestsRequest, CommitAuthorsRequest, PullRequestCommitsRequest, PullRequestListRequest, PullRequestPost } from "@laneway/shared"
 import { contextBridge, ipcRenderer } from "electron"
 
 contextBridge.exposeInMainWorld("laneway", {
@@ -128,6 +128,7 @@ contextBridge.exposeInMainWorld("laneway", {
     listPullRequests: (repositoryId: string, request: PullRequestListRequest) => ipcRenderer.invoke("github:pull-requests", repositoryId, request),
     readPullRequest: (repositoryId: string, remote: string | undefined, number: number) =>
         ipcRenderer.invoke("github:pull-request", repositoryId, remote, number),
+    postPullRequest: (repositoryId: string, request: PullRequestPost) => ipcRenderer.invoke("github:post", repositoryId, request),
     branchPullRequests: (repositoryId: string, request: BranchPullRequestsRequest) => ipcRenderer.invoke("github:branch-pull-requests", repositoryId, request),
     pullRequestCommits: (repositoryId: string, request: PullRequestCommitsRequest) => ipcRenderer.invoke("github:pull-request-commits", repositoryId, request),
     commitAuthors: (repositoryId: string, request: CommitAuthorsRequest) => ipcRenderer.invoke("github:commit-authors", repositoryId, request),

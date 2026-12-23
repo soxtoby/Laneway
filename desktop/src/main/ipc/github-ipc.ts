@@ -1,9 +1,9 @@
-import { BranchPullRequestsRequestSchema, CommitAuthorsRequestSchema, PullRequestCommitsRequestSchema, PullRequestListRequestSchema } from "@laneway/shared"
+import { BranchPullRequestsRequestSchema, CommitAuthorsRequestSchema, PullRequestCommitsRequestSchema, PullRequestListRequestSchema, PullRequestPostSchema } from "@laneway/shared"
 import { ipcMain } from "electron"
 import type { GitHub } from "../github"
 import type { OpenRepositories } from "../repositories"
 
-/** Signing in to GitHub, and what the renderer reads from it for an open repository. The sign-in's token never leaves main. */
+/** Signing in to GitHub and working with an open repository's pull requests. The token never leaves main. */
 export function registerGitHubHandlers(github: GitHub, repositories: OpenRepositories) {
     let remoteName = (value: unknown) => typeof value == "string" && value ? value : undefined
 
@@ -38,6 +38,11 @@ export function registerGitHubHandlers(github: GitHub, repositories: OpenReposit
             throw new Error("Invalid pull request.")
         return github.readPullRequest(repositoryId, remoteName(remote), number)
     })
+
+    ipcMain.handle(
+        "github:post",
+        (_event, repositoryId: string, request: unknown) => github.postPullRequest(repositoryId, PullRequestPostSchema.parse(request)),
+    )
 
     ipcMain.handle(
         "github:branch-pull-requests",

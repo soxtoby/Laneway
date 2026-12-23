@@ -3,7 +3,7 @@ import { Fragment, type KeyboardEvent, memo, type MouseEvent, type ReactNode, us
 import { Button as AriaButton } from "react-aria-components"
 import { eagerFiles, NearbyContext, scrollingKeys, useArrival, useNear, useNearby, useScrollSpy } from "../diffs/diff-files"
 import { DiffNavigationContext } from "../diffs/diff-navigation-context"
-import { DiffControls, type DiffNote, notesInOrder } from "../diffs/diff-panel"
+import { DiffControls, type DiffNote, type NoteAction, notesInOrder } from "../diffs/diff-panel"
 import { FileScriptButton, type FileScriptRunner, scriptsOn, useFileScripts } from "../scripts/file-scripts"
 import { Hint, IconButton } from "../ui/controls"
 import { useRowMenu } from "../ui/dense-row"
@@ -48,6 +48,9 @@ interface DiffColumnProps {
  * shows them.
  */
 export interface DiffColumnNotes {
+    actions?: ReactNode
+    /** Which lines of the displayed revision accept new notes. */
+    noteAction?: NoteAction
     /** Each file's notes, by its path; a file with none has no entry. */
     files: Record<string, DiffNote[]>
     /** Takes a key pressed in the column that nothing in it handled. */
@@ -77,6 +80,12 @@ export function DiffColumn(
     let listed = files?.inventory?.files.filter(file => !file.ignored && (!filter || matchesFilter(filter, file))) ?? []
     // Its files follow their order and groups in the source list; each diff's path stands in for its folders.
     let ordered = orderedFiles(listed, listView)
+    // An opened thread can belong to a file the comparison no longer changes. Keep it out of the source list.
+    for (let path of Object.keys(notes?.files ?? {})) {
+        let file = inspected?.diffs[diffKey(view.group, path)]?.unchanged
+        if (file && (!filter || matchesFilter(filter, file)))
+            ordered.push({ file, group: listView.grouping == "none" ? undefined : "Outside changes" })
+    }
     let paths = ordered.map(entry => entry.file.path)
     let shownNotes = notesShown(notes, paths, path => inspected?.diffs[diffKey(view.group, path)]?.page)
     let first = Math.max(0, ordered.findIndex(entry => entry.file.path == view.focus?.path))
@@ -146,14 +155,15 @@ export function DiffColumn(
                         {stacked && <small className="column-path auxiliary-source">From {sourceName}</small>}
                     </div>
                 </Hint>
+                {notes?.actions}
                 {tourButton}
                 <IconButton label="Find in diffs (Ctrl+F)" onPress={() => navigation.open("find")}>
                     <SearchIcon />
                 </IconButton>
-                <IconButton label="Expand all" onPress={() => fold(listed.map(file => file.path), false)}>
+                <IconButton label="Expand all" onPress={() => fold(paths, false)}>
                     <ExpandAllIcon />
                 </IconButton>
-                <IconButton label="Collapse all" onPress={() => fold(listed.map(file => file.path), true)}>
+                <IconButton label="Collapse all" onPress={() => fold(paths, true)}>
                     <CollapseAllIcon />
                 </IconButton>
                 <IconButton label={maximized ? "Restore column" : "Maximize column"} onPress={onMaximize}>
@@ -204,6 +214,7 @@ export function DiffColumn(
                                                 onFold={foldFile}
                                                 lineNavigation={file.path == navigation.linePath ? navigation.lineBar : undefined}
                                                 notes={notes?.files[file.path]}
+                                                noteAction={diff?.unchanged ? undefined : notes?.noteAction}
                                                 eager={index >= first && index < first + eagerFiles}
                                             />
                                         )}
@@ -239,6 +250,7 @@ interface DiffColumnFileProps {
     lineNavigation?: ReactNode
     /** What is said about the file, among its lines. */
     notes?: DiffNote[]
+    noteAction?: DiffColumnNotes["noteAction"]
     onFold(path: string, folded: boolean): void
 }
 
@@ -251,6 +263,8 @@ const DiffColumnFile = memo(function DiffColumnFile(props: DiffColumnFileProps &
     let { columnId, ownerId, eligible, collapsed, file, id, diff, inspection, scripts, eager, lineNavigation, notes } = props
     let section = useRef<HTMLDivElement>(null)
     let near = useNear(section, eager)
+    // A review must never show the previous revision's rendered document or tests while the next ones load.
+    let revision = props.noteAction && JSON.stringify(diff?.page?.source)
     return (
         <div ref={section} className="diff-column-file" data-diff-path={file.path}>
             {near
@@ -268,7 +282,19 @@ const DiffColumnFile = memo(function DiffColumnFile(props: DiffColumnFileProps &
             {!collapsed && (!near && diff?.loading && !diff.page
                 ? <section className="diff-panel" aria-label={`Diff for ${file.path}`} />
                 : diff
-                ? <ColumnDiffPanel columnId={ownerId} id={id} diff={diff} inspection={inspection} eligible={eligible} lineMenu={{ scripts }} notes={notes} />
+                ? (
+                    <ColumnDiffPanel
+                        key={revision}
+                        columnId={ownerId}
+                        id={id}
+                        diff={diff}
+                        inspection={inspection}
+                        eligible={eligible}
+                        lineMenu={{ scripts }}
+                        notes={notes}
+                        noteAction={props.noteAction}
+                    />
+                )
                 : (
                     <section className="diff-panel" aria-label={`Diff for ${file.path}`}>
                         <p className="diff-message">
@@ -314,15 +340,17 @@ function DiffToolbar({ columnId, ownerId, entireFiles, collapsed, file, id, diff
                 <FileLabel file={file} showFolder />
             </AriaButton>
             <FileScriptButton path={file.path} scripts={scripts} />
-            {diff && (
-                <DiffControls
-                    columnId={ownerId}
-                    id={id}
-                    diff={diff}
-                    controller={inspection}
-                    entireFiles={{ shown: entireFiles, toggle: () => inspection.toggleEntireFiles(columnId) }}
-                />
-            )}
+            {diff?.unchanged
+                ? <small>{diff.page?.lines.length ? "Unchanged" : "Outside changes"}</small>
+                : diff && (
+                    <DiffControls
+                        columnId={ownerId}
+                        id={id}
+                        diff={diff}
+                        controller={inspection}
+                        entireFiles={{ shown: entireFiles, toggle: () => inspection.toggleEntireFiles(columnId) }}
+                    />
+                )}
         </header>
     )
 }

@@ -1,10 +1,12 @@
 import type { ChangedFile, DiffView } from "@laneway/shared"
 import { useRef } from "react"
 import { TransferGrip, transferSource, useTransferScope } from "../changes/transfer"
-import { type DiffNote, DiffPanel } from "../diffs/diff-panel"
+import { type DiffNote, DiffPanel, type NoteAction } from "../diffs/diff-panel"
 import { FileLineItems, type FileScriptRunner } from "../scripts/file-scripts"
 import { useContextMenu } from "../ui/context-menu"
+import { CommentIcon } from "../ui/icons"
 import { Button } from "../ui/kit/Button"
+import { MenuItem, Text } from "../ui/kit/Menu"
 import { SegmentedControl, SegmentedControlItem } from "../ui/kit/SegmentedControl"
 import type { FileDiffState, Inspection } from "./inspection"
 
@@ -19,6 +21,7 @@ interface ColumnDiffPanelProps {
     lineMenu?: { scripts?: FileScriptRunner }
     /** What is said about the file, among its lines. */
     notes?: DiffNote[]
+    noteAction?: NoteAction
 }
 
 /**
@@ -26,17 +29,27 @@ interface ColumnDiffPanelProps {
  * comparison's, with the chosen lines' grip and discard; a Working Changes diff also switches between its staged and
  * unstaged sides.
  */
-export function ColumnDiffPanel({ columnId, id, diff, inspection, eligible, lineMenu, notes }: ColumnDiffPanelProps) {
+export function ColumnDiffPanel({ columnId, id, diff, inspection, eligible, lineMenu, notes, noteAction }: ColumnDiffPanelProps) {
     let panel = useRef<HTMLElement>(null)
     let openMenu = useContextMenu()
     let path = diff.path
-    let openLineMenu = (line: number, point: { x: number; y: number }) =>
+    let openLineMenu = (line: number, point: { x: number; y: number }, comment?: () => void) =>
         openMenu({
             target: panel,
             point: new DOMRect(point.x, point.y, 0, 0),
             keyboard: false,
             label: `Line ${line} of ${path}`,
-            items: () => <FileLineItems path={path} line={line} scripts={lineMenu?.scripts} />,
+            items: () => (
+                <>
+                    {comment && (
+                        <MenuItem textValue="Add review comment" onAction={comment}>
+                            <CommentIcon />
+                            <Text slot="label">Add review comment</Text>
+                        </MenuItem>
+                    )}
+                    <FileLineItems path={path} line={line} scripts={lineMenu?.scripts} />
+                </>
+            ),
         })
     let scope = useTransferScope()
     let page = diff.page
@@ -54,6 +67,7 @@ export function ColumnDiffPanel({ columnId, id, diff, inspection, eligible, line
             selectable={eligible}
             lineMenu={lineMenu && openLineMenu}
             notes={notes}
+            noteAction={noteAction}
             views={views.length > 1
                 ? (
                     <div className="diff-views">

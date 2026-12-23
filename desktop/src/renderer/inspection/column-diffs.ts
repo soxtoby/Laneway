@@ -1,6 +1,6 @@
-import type { ChangedFile, DiffLine, DiffView, FileDiffPage, FileImagePage, FileVersion, RemoteImageResult } from "@laneway/shared"
-import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
+import { type ChangedFile, type DiffLine, type DiffView, type FileDiffPage, type FileImagePage, type FileVersion, type RemoteImageResult, unchangedFile } from "@laneway/shared"
 import type { DiffSide } from "../diffs/diff-navigation"
+import type { DiffContext } from "../diffs/diff-patch"
 import { type ImageDiffMode, rememberImageMode } from "../diffs/image-files"
 import { type MarkdownVersions, type MarkdownView, rememberMarkdownView } from "../diffs/markdown-files"
 import type { TestView } from "../diffs/test-files"
@@ -71,6 +71,8 @@ export interface DiffColumnState<Column> {
 
 /** What a column's diffs keep, which only they change. */
 export interface DiffsState<Column> {
+    /** Only a pull request needs the original patch alongside a differently rendered comparison. */
+    review?: boolean
     /** Open diffs by `diffKey`. */
     diffs: Record<string, FileDiffState>
     session: ReturnType<typeof createDiffSession>
@@ -105,9 +107,9 @@ export interface ColumnDiffs {
     /**
      * Scrolls the column's diff column to a file, opening one there if it has none, and focuses it with `focus`. A
      * generated file's diff, which a diff column otherwise leaves until it is asked for, shows too. With `place`, it
-     * goes on to that line once the file has been read.
+     * goes on to that line once the file has been read. "unchanged" opens a file outside a comparison's changes.
      */
-    openFileDiff(columnId: string, group: string, path: string, focus?: boolean, place?: DiffPlace): void
+    openFileDiff(columnId: string, group: string, path: string, focus?: boolean, place?: DiffPlace | "unchanged"): void
     /** Opens the diff column on the Working Changes, staged first. */
     openWorkingDiffColumn(columnId: string): void
     /** Folds a diff column's files down to their toolbars, or unfolds them. */
@@ -138,7 +140,7 @@ export interface ColumnDiffs {
     /** Discards a Working Changes diff's chosen lines, with Undo while the notice shows. */
     discardLines(columnId: string, key: string): Promise<void>
     /** Reads the whole file around a diff page, so the lines between its hunks can show. */
-    readContext(page: FileDiffPage, signal: AbortSignal): Promise<FileDiffLoadedChangedFiles>
+    readContext(page: FileDiffPage, signal: AbortSignal): Promise<DiffContext>
     /** Reads a changed picture's old and new versions; `fetchLfs` downloads them through Git LFS. */
     readImage(page: FileDiffPage, signal: AbortSignal, fetchLfs?: boolean): Promise<FileImagePage>
     /** Compares a picture another way; every picture opens in the last mode chosen until Laneway restarts. */
@@ -227,6 +229,7 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
             inventoryVersion: files?.inventory?.version,
             workingVersions: files?.inventory?.workingVersions,
             entireFile: state.diffColumn?.entireFiles,
+            checkPatch: state.review && (ignoreWhitespace || state.diffColumn?.entireFiles),
             ...(ignoreWhitespace ? { ignoreWhitespace } : {}),
             unavailable: !!files?.error,
         }
@@ -266,8 +269,10 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
         subject: string | undefined,
         focus: boolean,
         opened = false,
-        place?: DiffPlace,
+        target?: DiffPlace | "unchanged",
     ) {
+        let place = target == "unchanged" ? undefined : target
+        let unchanged = target == "unchanged" ? path : undefined
         let current = state.diffColumn
         if (current?.group == group) {
             if (path) {
@@ -278,7 +283,7 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
                 if (opened && fileKind(path) == "generated")
                     current.shownGenerated.add(path)
                 if (current.collapsed.delete(path) || !state.diffs[diffKey(group, path)])
-                    populate(state, current)
+                    populate(state, current, unchanged)
                 state.session.prioritize()
             }
             if (focus)
@@ -315,7 +320,7 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
         if (!state.files[group]?.inventory && !group.startsWith("working") && group != "comparison" && group != "stash")
             await readCommit(state, group)
         else {
-            populate(state, column)
+            populate(state, column, unchanged)
             publishFor(state.repositoryId, state)
         }
     }
@@ -330,7 +335,7 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
     // Fold large lists once, leaving the chosen file and the next two open. Folded files still participate in Find.
     // A generated file's diff, rarely worth reading and often long, isn't opened until it is asked for, so nothing
     // reads it: not this, nor reading the column's diffs again.
-    function populate(state: Column, column: DiffColumnState<Column>) {
+    function populate(state: Column, column: DiffColumnState<Column>, unchanged?: string) {
         let files = state.files[column.group]
         if (files?.error || !files?.inventory)
             return
@@ -344,7 +349,8 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
                     column.collapsed.delete(file.path)
             }
         }
-        for (let file of files.inventory.files) {
+        let listed = files.inventory.files
+        for (let file of unchanged ? [unchangedFile(unchanged), ...listed] : listed) {
             let key = diffKey(column.group, file.path)
             if (file.ignored || state.filter && !matchesFilter(state.filter, file))
                 continue
@@ -353,6 +359,10 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
             let diff = state.diffs[key]
             if (!diff) {
                 diff = state.session.create(column.group, file.path, diffInput(state, column.group))
+                if (file.status == "unchanged") {
+                    diff.unchanged = file
+                    diff.markdownView = "source"
+                }
                 state.diffs[key] = diff
                 column.created.add(key)
             }
@@ -612,12 +622,17 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
                     update: () => publishFor(repositoryId, column()),
                     order: () => {
                         let state = column()
-                        let shown = state.diffColumn
-                        if (!shown)
+                        let view = state.diffColumn
+                        if (!view)
                             return []
-                        let { files, start } = visibleFiles(shown)
-                        return [...files.slice(start), ...files.slice(0, start).reverse()]
-                            .map(file => state.diffs[diffKey(shown.group, file.path)]).filter(diff => !!diff)
+                        let { files, start } = visibleFiles(view)
+                        let order = [...files.slice(start), ...files.slice(0, start).reverse()]
+                            .map(file => state.diffs[diffKey(view.group, file.path)]).filter(diff => !!diff)
+                        // A thread outside the list still gets the reserved slot for a jump.
+                        let current = view.shown ? state.diffs[diffKey(view.group, view.shown)] : undefined
+                        if (current?.unchanged)
+                            order.unshift(current)
+                        return order
                     },
                 }),
             }
@@ -674,7 +689,7 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
                         paths = new Set(state.files[diff.group]?.inventory?.files.filter(file => !file.ignored).map(file => file.path))
                         visible.set(diff.group, paths)
                     }
-                    if (!paths.has(diff.path))
+                    if (diff.unchanged || !paths.has(diff.path))
                         closeDiff(state, diff)
                     else if (quiet && !unread(diff) && (!unchanged(diff.path) || diff.error || files.error)) {
                         queueMicrotask(() => {

@@ -1,5 +1,4 @@
-import type { DiffLayout, FileDiffPage } from "@laneway/shared"
-import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
+import type { FileDiffPage } from "@laneway/shared"
 import { type ReactNode, useEffect, useEffectEvent, useMemo, useState } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import { AddIcon, ChevronDownIcon, DeletedIcon, ModifiedIcon } from "../ui/icons"
@@ -8,21 +7,15 @@ import { ChevronRight } from "../ui/kit/icons"
 import { DiffLines } from "./diff-lines"
 import type { DiffLocation } from "./diff-navigation"
 import { DiffNavigationContext, useDiffNavigation } from "./diff-navigation-context"
-import { holdLine, holdReadLine } from "./diff-renderer"
+import { type DiffContext, lineNotes, type NoteAction } from "./diff-patch"
+import { type DiffLinesProps, holdLine, holdReadLine } from "./diff-renderer"
 import { compareTests, type TestChange, type TestEntry, type TestVersions } from "./test-changes"
 import { testLanguage } from "./test-files"
 
-interface TestDiffProps {
-    page: FileDiffPage
-    layout: DiffLayout
-    wrap: boolean
-    showWhitespace: boolean
-    /** The page's chosen line IDs. */
-    selected: number[]
-    select(lineIds: number[]): void
+interface TestDiffProps extends Pick<DiffLinesProps, "page" | "layout" | "wrap" | "showWhitespace" | "selected" | "select" | "lineMenu"> {
     /** Reads the whole file around a page, which is where its tests are found. */
-    readContext(page: FileDiffPage, signal: AbortSignal): Promise<FileDiffLoadedChangedFiles>
-    lineMenu?(line: number, point: { x: number; y: number }): void
+    readContext(page: FileDiffPage, signal: AbortSignal): Promise<DiffContext>
+    noteAction?: NoteAction
     /** Shows the diff's lines instead, for a place in them that no test shows. */
     showLines(): void
 }
@@ -35,6 +28,7 @@ interface TestsRead {
     key: string
     page: FileDiffPage
     versions?: TestVersions
+    patch?: DiffContext["patch"]
     error?: string
 }
 
@@ -49,20 +43,22 @@ function versionsKey(page: FileDiffPage) {
  * in the file's lines, which a note offers. Where its tests can't be found, it shows the file's lines. Reading another
  * version keeps the current tests on screen until it arrives.
  */
-export function TestDiff({ page, layout, wrap, showWhitespace, selected, select, readContext, lineMenu, showLines }: TestDiffProps) {
+export function TestDiff({ page, readContext, noteAction, showLines, ...lineProps }: TestDiffProps) {
     let key = versionsKey(page)
     let language = testLanguage(page.file.path)
     let [read, setRead] = useState<TestsRead>()
     let [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
     let [unchangedShown, setUnchangedShown] = useState(false)
-    let current = useEffectEvent(() => ({ page, readContext }))
+    let current = useEffectEvent(() => ({ page, readContext, noteAction }))
     useEffect(() => {
         let controller = new AbortController()
-        let { page, readContext } = current()
-        readContext(page, controller.signal)
+        let { page, readContext, noteAction } = current()
+        // A test can show changes on a later page of the patch before anyone asks for that page.
+        let context = noteAction && page.nextOffset != undefined ? { ...page, checkPatch: true } : page
+        readContext(context, controller.signal)
             .then(files => {
                 if (!controller.signal.aborted)
-                    setRead({ key, page, versions: { old: files.oldFile.contents, new: files.newFile.contents } })
+                    setRead({ key, page, patch: files.patch, versions: { old: files.oldFile.contents, new: files.newFile.contents } })
             })
             .catch(failure => {
                 if (!controller.signal.aborted)
@@ -95,18 +91,8 @@ export function TestDiff({ page, layout, wrap, showWhitespace, selected, select,
         }
     }, [target, tested, placedKey, showLines])
 
-    let lines = (shown: FileDiffPage) => (
-        <DiffLines
-            page={shown}
-            layout={layout}
-            wrap={wrap}
-            showWhitespace={showWhitespace}
-            selected={selected}
-            select={select}
-            lineMenu={lineMenu}
-            separators="plain"
-        />
-    )
+    let action = read?.key == key ? lineNotes(page, noteAction, read.patch ?? page.lines) : undefined
+    let lines = (shown: FileDiffPage) => <DiffLines {...lineProps} page={shown} noteAction={action} separators="plain" />
     if (!read)
         return <p className="diff-progress" role="status">Reading tests…</p>
     if (read.error || !changes || !tested) {

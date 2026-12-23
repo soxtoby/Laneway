@@ -1,7 +1,7 @@
-import type { GitHubSignInResult, GitHubState, PullRequestDetails, PullRequestListRequest, PullRequestSummary, WorkspaceColumn } from "@laneway/shared"
+import { type GitHubSignInResult, type GitHubState, type PullRequestDetails, type PullRequestListRequest, type PullRequestPost, type PullRequestSummary, unchangedFile, type WorkspaceColumn } from "@laneway/shared"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import type { Window as HappyWindow } from "happy-dom"
-import { button, doubleClick, installReactDom, press, startReactApp, stopReactApps, type } from "./react-dom"
+import { button, doubleClick, hover, installReactDom, press, startReactApp, stopReactApps, type } from "./react-dom"
 import { fakeLaneway, inspectionScenario } from "./renderer-fixtures"
 
 let browserWindow: HappyWindow
@@ -18,6 +18,418 @@ let signedIn: GitHubState = { status: "signed-in", account: { login: "octocat", 
 let signedOut: GitHubState = { status: "signed-out" }
 
 describe("React pull requests", () => {
+    test("a review keeps drafts on both sides through a refresh, edits them, and submits them together with the chosen decision and message", async () => {
+        let { api, details, said } = scenario({ columns: [{ kind: "pull-request", id: "pull-request:7", number: 7, title: "Add gears", width: 380 }] })
+        let sent: PullRequestPost[] = []
+        api.postPullRequest = async (_id, request) => {
+            sent.push(request)
+            if (sent.length == 1)
+                return { ok: false, error: { code: "failed", message: "Try later." } }
+            details.discussion.push({ kind: "comment", comment: said("sent", request.post.body) })
+            return { ok: true, value: undefined }
+        }
+        let app = await startReactApp(api)
+        await settle(app)
+        let column = pullRequestColumn()!
+        let click = (within: Element, name: string) => app.act(() => press(button(within, name)))
+        let dialog = () => document.querySelector<HTMLElement>(".review-dialog")!
+        let write = (text: string) => app.act(() => type(dialog().querySelector("textarea")!, text))
+        await click(column, "2 comments")
+        await click(column, "Comment by hubot on src/file.txt:3")
+        await settle(app)
+        let diff = document.querySelector<HTMLElement>(".diff-column")!
+        let host = diff.querySelector<HTMLElement>(".pierre-diff")!
+        let gutter = (kind: string) => host.shadowRoot!.querySelector<HTMLElement>(`[aria-label="Add review comment on ${kind} line 1"]`)
+        for (let i = 0; i < 150 && !gutter("deletion"); i++)
+            await settle(app, 10)
+        for (let kind of ["deletion", "addition"]) {
+            await app.act(() => press(gutter(kind)!))
+            expect(dialog().querySelector("code")?.textContent).toBe(kind == "deletion" ? "old" : "new")
+            await write(kind)
+            await click(dialog(), "Add to review")
+        }
+        expect(host.querySelector('[slot="annotation-deletions-1"]')?.textContent).toContain("deletion")
+        let added = host.querySelector('[slot="annotation-additions-1"]')!
+        await click(added, "Edit")
+        await write("Revised")
+        await click(dialog(), "Save changes")
+        expect(added.textContent).toContain("Revised")
+        await click(document.body, "Show Pull Requests")
+        await settle(app)
+        await click(document.body, "Refresh pull requests")
+        await settle(app)
+        await click(diff, "Review (2)")
+        await click(dialog(), "Request changes")
+        expect(button(dialog(), "Submit review").hasAttribute("disabled")).toBe(true)
+        await write("Please update.")
+        expect(sent).toHaveLength(0)
+
+        // Main advanced while the dialog was open. Wait for Git to confirm the merge base hasn't moved.
+        let commits = api.pullRequestCommits
+        let fetching = Promise.withResolvers<void>()
+        api.pullRequestCommits = async (...args) => {
+            await fetching.promise
+            return commits(...args)
+        }
+        details.baseObjectId = "d".repeat(40)
+        await app.act(() => app.controller.pullRequests.refresh())
+        await settle(app)
+        expect(button(dialog(), "Submit review").hasAttribute("disabled")).toBe(true)
+        expect(dialog().textContent).not.toContain("Outdated")
+        await app.act(() => fetching.resolve())
+        await settle(app)
+        expect(button(dialog(), "Submit review").hasAttribute("disabled")).toBe(false)
+        expect(diff.querySelectorAll(".review-draft")).toHaveLength(2)
+        await click(dialog(), "Submit review")
+        await settle(app)
+        expect(dialog().querySelector("[role=alert]")?.textContent).toContain("Try later.")
+        expect(dialog().querySelector("textarea")?.value).toBe("Please update.")
+        expect(dialog().textContent).toContain("Revised")
+        await click(dialog(), "Submit review")
+        await settle(app)
+        expect(sent).toHaveLength(2)
+        expect(sent[1]).toEqual(sent[0]!)
+        expect(sent[1]).toMatchObject({
+            id: "PR_7",
+            remote: "origin",
+            number: 7,
+            login: "octocat",
+            post: {
+                kind: "review",
+                headObjectId: details.headObjectId,
+                baseObjectId: details.baseObjectId,
+                event: "request-changes",
+                body: "Please update.",
+                comments: [{ path: "src/file.txt", line: 1, side: "old", body: "deletion" }, { path: "src/file.txt", line: 1, side: "new", body: "Revised" }],
+            },
+        })
+        expect(column.textContent).toContain("Please update.")
+        expect(diff.querySelector(".review-draft") == null).toBe(true)
+        expect(dialog() == null).toBe(true)
+    })
+
+    test("a thread keeps its reply above an empty whitespace diff and returns to its line when shown again", async () => {
+        let { api, details } = scenario({ columns: [{ kind: "pull-request", id: "pull-request:7", number: 7, title: "Add gears", width: 380 }] })
+        let entry = details.discussion[1]
+        if (entry?.kind == "thread")
+            entry.thread.line = 1
+        let read = api.readFileDiff
+        api.readFileDiff = async (id, requestId, request) => {
+            let result = await read(id, requestId, request)
+            if (result.ok && request.ignoreWhitespace)
+                Object.assign(result.page, { lines: [], ignoreWhitespace: true, version: "empty" })
+            return result
+        }
+        let app = await startReactApp(api)
+        await settle(app)
+        let click = (name: string) => app.act(() => press(button(pullRequestColumn()!, name)))
+        await click("2 comments")
+        await click("Comment by hubot on src/file.txt:1")
+        await settle(app)
+        let field = (where: string) => document.querySelector<HTMLTextAreaElement>(`.diff-column ${where} .review-reply textarea`)
+        let row = '[slot="annotation-additions-1"]'
+        await app.act(() => type(field(row)!, "Please explain."))
+        await app.act(() => app.controller.inspection.toggleIgnoreWhitespace())
+        await settle(app)
+        expect(field("[data-apart]")?.value).toBe("Please explain.")
+        await app.act(() => app.controller.inspection.toggleIgnoreWhitespace())
+        await settle(app)
+        expect(field(row)?.value).toBe("Please explain.")
+    })
+
+    test("the gutter offers review comments only inside the patch, including in a whole file and an expanded test", async () => {
+        let { api, page, details } = scenario({ columns: [{ kind: "pull-request", id: "pull-request:7", number: 7, title: "Add gears", width: 380 }] })
+        page.file.path = "gears.test.ts"
+        let entry = details.discussion[1]
+        if (entry?.kind == "thread")
+            Object.assign(entry.thread, { path: page.file.path, line: 5 })
+        let context = (n: number, text: string) => ({ id: n, kind: "context" as const, text, oldLine: n, newLine: n, hunk: 0 })
+        let patch = [context(2, "    let gears = 1"), context(3, "    gears++"), context(4, "    gears++"), {
+            id: 5,
+            kind: "deletion" as const,
+            text: "    expect(gears).toBe(2)",
+            oldLine: 5,
+            hunk: 0,
+        }, { id: 6, kind: "addition" as const, text: "    expect(gears).toBe(3)", newLine: 5, hunk: 0 }]
+        let read = api.readFileDiff
+        api.readFileDiff = async (id, requestId, request) => {
+            let result = await read(id, requestId, request)
+            if (result.ok && request.path == page.file.path) {
+                let whole = request.entireFile
+                result.page.entireFile = whole
+                result.page.ignoreWhitespace = request.ignoreWhitespace
+                result.page.checkPatch = request.checkPatch
+                result.page.version = JSON.stringify([whole, request.ignoreWhitespace])
+                result.page.lines = [
+                    { id: 0, kind: "hunk", text: whole ? "@@ -1,6 +1,6 @@" : "@@ -2,5 +2,5 @@", hunk: 0 },
+                    ...whole ? [context(1, 'test("counts", () => {')] : [],
+                    ...patch,
+                    { ...context(6, "})"), id: 7 },
+                ]
+                // The first page ends between a deletion and its replacement. The test shows both.
+                if (!whole && !request.ignoreWhitespace) {
+                    result.page.nextOffset = 5
+                    result.page.lines = result.page.lines.slice(0, 5)
+                }
+                if (request.checkPatch) {
+                    result.page.lines = result.page.lines.map(line => ({
+                        ...line,
+                        inPatch: line.kind == "deletion" ? !request.ignoreWhitespace : !!line.newLine && (line.newLine > 1 || request.ignoreWhitespace),
+                    }))
+                }
+            }
+            return result
+        }
+        let app = await startReactApp(api)
+        await settle(app)
+        let click = (within: Element, name: string) => app.act(() => press(button(within, name)))
+        await click(pullRequestColumn()!, "Open diff column")
+        await settle(app)
+        let file = document.querySelector("[data-diff-path='gears.test.ts']")!
+        let check = async () => {
+            let root = () => file.querySelector(".pierre-diff")?.shadowRoot
+            for (let i = 0; i < 150 && !root()?.querySelector(".add-note"); i++)
+                await settle(app, 10)
+            expect(root()?.querySelector("[data-column-number='1']")).not.toBeNull()
+            expect(root()?.querySelector("[data-column-number='1'] .add-note") == null).toBe(true)
+            expect(root()?.querySelector("[data-column-number='2'] .add-note")).not.toBeNull()
+            expect(root()?.querySelectorAll("[data-column-number='5'] .add-note")).toHaveLength(2)
+        }
+        await click(file, "counts")
+        await check()
+        await click(file, "Show entire files")
+        await settle(app)
+        await check()
+        await click(file, "Show tests")
+        await check()
+        await click(file, "Show tests")
+        await click(pullRequestColumn()!, "2 comments")
+        await click(pullRequestColumn()!, "Comment by hubot on gears.test.ts:5")
+        await settle(app)
+        expect(button(file, "Show tests").getAttribute("aria-pressed")).toBe("false")
+        expect(file.querySelector('[slot="annotation-additions-5"] .review-reply textarea')).not.toBeNull()
+        await app.act(() => app.controller.inspection.toggleIgnoreWhitespace())
+        await settle(app)
+        let root = file.querySelector(".pierre-diff")!.shadowRoot!
+        expect(root.querySelector('[aria-label="Add review comment on deletion line 5"]') == null).toBe(true)
+        expect(root.querySelector('[aria-label="Add review comment on addition line 5"]')).not.toBeNull()
+        expect(file.querySelector(".review-reply textarea")).not.toBeNull()
+        // A whitespace change on line 1 belongs to the original patch, outside the compact patch shown now.
+        await click(file, "Show entire files")
+        await settle(app)
+        let expanded = () => file.querySelector(".pierre-diff")?.shadowRoot?.querySelector("[data-column-number='1'] .add-note")
+        let expand = file.querySelector(".pierre-diff")!.shadowRoot!.querySelector<HTMLElement>(".expand-context")!
+        await app.act(() => press(expand))
+        await settle(app)
+        expect(expanded() != null).toBe(true)
+        await click(file, "Show tests")
+        await settle(app)
+        expect(button(file, "counts").getAttribute("aria-expanded")).toBe("true")
+        expect(expanded() != null).toBe(true)
+    })
+
+    test("a rendered PR diff drops the previous document while reading a new revision", async () => {
+        let { api, page, details } = scenario({ columns: [{ kind: "pull-request", id: "pull-request:7", number: 7, title: "Add gears", width: 380 }] })
+        page.file.path = "guide.md"
+        let first = details.headObjectId
+        let reading = Promise.withResolvers<void>()
+        api.readFileVersion = async (_id, _requestId, request) => {
+            let previous = request.source.kind == "comparison" && request.source.toObjectId == first
+            if (!previous)
+                await reading.promise
+            let text = request.side == "old" ? "Base" : previous ? "Earlier" : "Latest"
+            return { ok: true, content: { state: "ready", bytes: new TextEncoder().encode(text), size: text.length } }
+        }
+        let app = await startReactApp(api)
+        await settle(app)
+        await app.act(() => press(button(pullRequestColumn()!, "Open diff column")))
+        let file = () => document.querySelector("[data-diff-path='guide.md']")?.textContent
+        for (let i = 0; i < 100 && !file()?.includes("Earlier"); i++)
+            await settle(app, 10)
+        expect(file()).toContain("Earlier")
+        details.headObjectId = "e".repeat(40)
+        await app.act(() => app.controller.pullRequests.refresh())
+        await settle(app)
+        expect(file()).not.toContain("Earlier")
+        expect(file()).toContain("Reading document")
+        await app.act(() => reading.resolve())
+        await settle(app)
+        expect(file()).toContain("Latest")
+    })
+
+    test("approval and threads wait for a successful retry of the latest commits and file list", async () => {
+        let { api, details } = scenario({ columns: [{ kind: "pull-request", id: "pull-request:7", number: 7, title: "Add gears", width: 380 }] })
+        let app = await startReactApp(api)
+        await settle(app)
+        let column = pullRequestColumn()!
+        let click = (within: Element, name: string) => app.act(() => press(button(within, name)))
+        let dialog = () => document.querySelector<HTMLElement>(".review-dialog")!
+        await click(column, "Open diff column")
+        await settle(app)
+        await click(column, "2 comments")
+        let thread = () => button(column, "Comment by hubot on src/file.txt:3")
+        expect(document.querySelector(".diff-column .review-thread")).not.toBeNull()
+        let commits = api.pullRequestCommits
+        api.pullRequestCommits = async () => ({ ok: false, error: { code: "failed", message: "Unable to fetch." } })
+        details.headObjectId = "e".repeat(40)
+        await app.act(() => app.controller.pullRequests.refresh())
+        await settle(app)
+        expect(column.textContent).toContain("Unable to fetch.")
+        expect(thread().hasAttribute("disabled")).toBe(true)
+        expect(document.querySelector(".diff-column .review-thread") == null).toBe(true)
+        await click(document.querySelector(".diff-column")!, "Review")
+        await click(dialog(), "Approve")
+        expect(button(dialog(), "Submit review").hasAttribute("disabled")).toBe(true)
+        await click(dialog(), "Cancel")
+        api.pullRequestCommits = commits
+        // Fetching the commits succeeds, but reading their comparison fails. Retry must use the new head.
+        let read = api.readChanges
+        api.readChanges = async (...args) =>
+            args[2].source.kind == "refs"
+                ? { ok: false, error: { code: "git.command-failed", message: "Unable to list files." } }
+                : read(...args)
+        await click(column, "Retry")
+        await settle(app)
+        expect(column.textContent).toContain("Unable to list files.")
+        expect(thread().hasAttribute("disabled")).toBe(true)
+        api.readChanges = read
+        await click(column, "Retry")
+        await settle(app)
+        expect(thread().hasAttribute("disabled")).toBe(false)
+        expect(document.querySelector(".diff-column .review-thread")).not.toBeNull()
+        await click(column, "Review")
+        await click(dialog(), "Approve")
+        expect(button(dialog(), "Submit review").hasAttribute("disabled")).toBe(false)
+    })
+
+    test.each(["head", "merge base"])("a comment from the line menu stays with the reviewed revision when the %s changes", async changed => {
+        let { api, details } = scenario({ columns: [{ kind: "pull-request", id: "pull-request:7", number: 7, title: "Add gears", width: 380 }] })
+        let app = await startReactApp(api)
+        await settle(app)
+        let column = pullRequestColumn()!
+        let click = (within: Element, name: string) => app.act(() => press(button(within, name)))
+        let dialog = () => document.querySelector<HTMLElement>(".review-dialog")!
+        await click(column, "Open diff column")
+        await settle(app)
+        let shadow = document.querySelector(".diff-column .pierre-diff")!.shadowRoot!
+        let line = () => shadow.querySelector<HTMLElement>("[data-line][data-line-type*='deletion']")
+        for (let i = 0; i < 150 && !line(); i++)
+            await settle(app, 10)
+        await app.act(() => line()!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, composed: true, cancelable: true, button: 2 })))
+        let item = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find(element => element.textContent.includes("Add review comment"))
+        await app.act(() => press(item!))
+        expect(dialog().textContent).toContain("src/file.txt:1 (deleted)")
+        await app.act(() => type(dialog().querySelector("textarea")!, "Keep this."))
+        await click(dialog(), "Add to review")
+        await click(column, "Review (1)")
+        expect(button(dialog(), "Submit review").hasAttribute("disabled")).toBe(false)
+        if (changed == "head")
+            details.headObjectId = "e".repeat(40)
+        else {
+            details.baseObjectId = "d".repeat(40)
+            api.pullRequestCommits = async () => ({ ok: true, value: { fromObjectId: "c".repeat(40), toObjectId: details.headObjectId } })
+        }
+        await app.act(() => app.controller.pullRequests.refresh())
+        await settle(app)
+        expect(button(dialog(), "Submit review").hasAttribute("disabled")).toBe(true)
+        expect(dialog().textContent).toContain("The diff changed")
+        expect(document.querySelector(".diff-column .review-draft") == null).toBe(true)
+        await click(dialog(), "Cancel")
+        await click(column, "Review (1)")
+        expect(dialog().textContent).toContain("Keep this.")
+        expect(dialog().textContent).toContain("Outdated")
+        expect(button(dialog(), "Submit review").hasAttribute("disabled")).toBe(true)
+        await click(dialog(), "Remove")
+        await click(dialog(), "Approve")
+        expect(button(dialog(), "Submit review").hasAttribute("disabled")).toBe(false)
+    })
+
+    test("posting comments, conversation replies and thread replies keeps their destinations separate", async () => {
+        let { api } = scenario({ columns: [{ kind: "pull-request", id: "pull-request:7", number: 7, title: "Add gears", width: 380 }] })
+        let sent: PullRequestPost["post"][] = []
+        api.postPullRequest = async (_id, { post }) => {
+            sent.push(post)
+            return { ok: true, value: undefined }
+        }
+        let app = await startReactApp(api)
+        await settle(app)
+        let column = pullRequestColumn()!
+        await app.act(() => press(button(column, "2 comments")))
+        await app.act(() => press(button(column, "Comment by hubot on src/file.txt:3")))
+        await settle(app)
+        let send = async (action: string, message: string, send: string) => {
+            await app.act(() => press(button(column, action)))
+            let dialog = document.querySelector<HTMLElement>(".review-dialog")!
+            let field = dialog.querySelector("textarea")!
+            await app.act(() => type(field, message))
+            await app.act(() => press(button(dialog, send)))
+            await settle(app)
+        }
+        await send("Comment", "Hello", "Post comment")
+        let card = column.querySelector(".pull-request-comment")!
+        let input = card.querySelector("textarea")!
+        await app.act(() => {
+            input.focus()
+            // Clicking the start of the empty field can put the caret before the mention.
+            input.setSelectionRange(0, 0)
+        })
+        await app.act(() => new Promise(resolve => requestAnimationFrame(resolve)))
+        expect(input.value).toBe("@hubot ")
+        expect(input.selectionStart).toBe(input.value.length)
+        expect(button(card, "Send reply (Ctrl+Enter)").hasAttribute("disabled")).toBe(true)
+        await app.act(() => type(input, input.value + "Thanks"))
+        await app.act(() => press(button(card, "Send reply (Ctrl+Enter)")))
+        await settle(app)
+        expect(input.value).toBe("")
+        let field = document.querySelector<HTMLTextAreaElement>(".diff-column .review-reply textarea")!
+        await app.act(() => type(field, "Three is enough"))
+        await app.act(() => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true })))
+        await settle(app)
+        await send("Review", "Looks good", "Submit review")
+        expect(sent).toMatchObject([{ kind: "comment", body: "Hello" }, { kind: "comment", replyTo: "20", body: "@hubot Thanks" }, {
+            kind: "reply",
+            threadId: "thread",
+            body: "Three is enough",
+        }, { kind: "review", event: "comment", body: "Looks good", comments: [] }])
+    })
+
+    test("a code comment opens its only reply field in the diff and keeps the draft on failure", async () => {
+        let { api } = scenario({ columns: [{ kind: "pull-request", id: "pull-request:7", number: 7, title: "Add gears", width: 380 }] })
+        let sent: string[] = []
+        api.postPullRequest = async (_id, { post }) => {
+            sent.push(post.body)
+            return sent.length == 1 ? { ok: false, error: { code: "failed", message: "Try later." } } : { ok: true, value: undefined }
+        }
+        let app = await startReactApp(api)
+        await settle(app)
+        let column = pullRequestColumn()!
+        await app.act(() => press(button(column, "2 comments")))
+        let other = column.querySelector<HTMLTextAreaElement>(".pull-request-comment textarea")!
+        let thread = column.querySelector(".pull-request-thread")!
+        expect(thread.querySelector("textarea") == null).toBe(true)
+        await app.act(() => type(other, "Another reply"))
+        await app.act(() => press(button(thread, "Comment by hubot on src/file.txt:3")))
+        await settle(app)
+        let diff = document.querySelector(".diff-column .review-reply")!
+        let field = diff.querySelector("textarea")!
+        await app.act(() => type(field, "First"))
+        let enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
+        await app.act(() => field.dispatchEvent(enter))
+        expect(enter.defaultPrevented).toBe(false)
+        expect(sent).toHaveLength(0)
+        let message = "First\nSecond"
+        await app.act(() => type(field, message))
+        await app.act(() => field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true })))
+        await settle(app)
+        expect(diff.querySelector("[role=alert]")?.textContent).toBe("Try later.")
+        expect(field.value).toBe(message)
+        await app.act(() => press(button(diff, "Send reply (Ctrl+Enter)")))
+        await settle(app)
+        expect(sent).toEqual([message, message])
+        expect(field.value).toBe("")
+        expect(other.value).toBe("Another reply")
+    })
+
     test("the Pull Requests toggle shows once signed in for a repository on GitHub, and its panel lists others' open pull requests", async () => {
         let { api, listed } = scenario()
         let app = await startReactApp(api)
@@ -107,6 +519,72 @@ describe("React pull requests", () => {
         expect(button(column, "Comment by hubot on src/file.txt:3").textContent).toContain("Why three?")
     })
 
+    test("code threads share their review's card, even across other comments and when a review has no summary", async () => {
+        let { api, details, said } = scenario({ columns: [{ kind: "pull-request", id: "pull-request:7", number: 7, title: "Add gears", width: 380 }] })
+        let code = (reviewId: string, line: number, ...comments: ReturnType<typeof said>[]) => ({
+            kind: "thread" as const,
+            thread: { id: "thread" + line, reviewId, path: "src/file.txt", line, side: "new" as const, resolved: false, outdated: false, comments },
+        })
+        details.discussion = [
+            code("review", 1, said("first", "First line"), said("answer", "Fixed")),
+            { kind: "comment", comment: said("aside", "Unrelated") },
+            { kind: "comment", comment: { ...said("review", "Check this"), review: "changes-requested" }, replies: [said("reply", "Thanks")] },
+            code("silent", 2, said("second", "Second line")),
+            code("review", 3, said("third", "Third line")),
+            code("silent", 4, said("fourth", "Fourth line")),
+        ]
+        let app = await startReactApp(api)
+        await settle(app)
+        let column = pullRequestColumn()!
+        await app.act(() => press(button(column, "8 comments")))
+        let cards = [...column.querySelectorAll(".pull-request-discussion > li")]
+        expect(cards.map(card => [...card.querySelectorAll(".pull-request-thread-text")].map(row => row.textContent))).toEqual([[], [
+            "First line",
+            "Fixed",
+            "Third line",
+        ], ["Second line", "Fourth line"]])
+        expect(cards[0]!.textContent).toContain("Unrelated")
+        expect(cards[1]!.textContent).toContain("Check this")
+        expect(cards[1]!.querySelector(".pull-request-replies")?.textContent).toContain("Thanks")
+        expect(cards[1]!.querySelectorAll("textarea")).toHaveLength(1)
+        expect(cards[1]!.querySelector("textarea")?.placeholder).toBe("Reply to review…")
+        expect(cards[2]!.querySelector("textarea") == null).toBe(true)
+        await app.act(() => press(button(cards[1]!, "Comment by hubot on src/file.txt:1")))
+        await settle(app)
+        expect(document.querySelector(".diff-column .review-thread[data-current]")?.textContent).toContain("Fixed")
+        expect(document.querySelectorAll(".diff-column .review-thread")).toHaveLength(4)
+    })
+
+    test("only clipped code comments show a short plain-text preview and the diff keeps the whole thread", async () => {
+        let { api, details, said } = scenario({ columns: [{ kind: "pull-request", id: "pull-request:7", number: 7, title: "Add gears", width: 380 }] })
+        let comments = [
+            said("first", "**Check the `total` calculation**\n\nMore context.\n\n<details><summary>Steps</summary>Try again.</details>"),
+            said("answer", "Thanks."),
+            said("more", "Very long reply. ".repeat(100)),
+        ]
+        details.discussion = [{ kind: "thread", thread: { id: "t", path: "src/file.txt", line: 1, side: "new", resolved: false, outdated: false, comments } }]
+        let app = await startReactApp(api)
+        await settle(app)
+        let column = pullRequestColumn()!
+        await app.act(() => press(button(column, "3 comments")))
+        let rows = column.querySelectorAll<HTMLElement>(".pull-request-thread-row")
+        // Happy DOM has no layout. Only the first comment overflows its row.
+        Object.defineProperty(rows[0]!.querySelector(".pull-request-thread-text")!, "scrollWidth", { value: 200 })
+        await app.act(() => hover(rows[0]!))
+        await settle(app, 1800)
+        expect(document.querySelector("[role=tooltip]")?.textContent).toBe("Check the total calculation")
+        await app.act(() => hover(rows[1]!, rows[0]!))
+        await settle(app, 400)
+        expect(document.querySelector("[role=tooltip]") == null).toBe(true)
+        let preview = rows[2]!.getAttribute("aria-description")!
+        expect(preview.length).toBeLessThanOrEqual(120)
+        expect(preview).toEndWith("reply.…")
+        await app.act(() => press(rows[0]!.querySelector("button")!))
+        await settle(app)
+        expect(document.querySelector(".review-thread-comments")?.textContent).toContain("More context.")
+        expect(document.querySelector(".review-thread-comments summary")?.textContent).toBe("Steps")
+    })
+
     test("a comment on the diff is one line that opens its line in the diff column, or only its file once the diff has moved on from the line", async () => {
         let { api, details, said } = scenario()
         let thread = (id: string, path: string, place: { line: number; side?: "old" | "new" }, ...comments: ReturnType<typeof said>[]) => ({
@@ -123,7 +601,6 @@ describe("React pull requests", () => {
             ),
             thread("past-the-end", "src/file.txt", { line: 30, side: "new" }, said("beyond", "And this?")),
             thread("moved-on", "other.txt", { line: 9 }, said("stale", "Rename this.")),
-            thread("gone", "gone.txt", { line: 1, side: "new" }, said("lost", "Why delete it?")),
         ]
         let app = await startReactApp(api)
         await settle(app)
@@ -132,16 +609,20 @@ describe("React pull requests", () => {
         await app.act(() => doubleClick(rows()[0]!.querySelector<HTMLElement>(".pull-request-row-title")!))
         await settle(app)
         let column = pullRequestColumn()!
-        await app.act(() => press(button(column, "5 comments")))
+        await app.act(() => press(button(column, "4 comments")))
         let diffColumn = () => app.controller.inspection.snapshot().auxiliary["pull-request:7"]?.find(view => view.kind == "diff")
 
         let ask = button(column, "Comment by hubot on src/file.txt:1")
+        let inspection = app.controller.inspection
+        let filter = () => inspection.snapshot().columns["pull-request:7"]?.filter
+        await app.act(() => inspection.setFilter("pull-request:7", { text: "src", status: "all" }))
         // The author's initial stands in for a picture that hasn't been downloaded.
         expect(ask.textContent).toBe("HhubotWhy three gears? See the spec.file.txt:1")
         await app.act(() => press(ask))
         await settle(app)
 
         expect(diffColumn()?.focus).toMatchObject({ path: "src/file.txt", line: 1, side: "deletions" })
+        expect(filter()?.text).toBe("src")
         let marked = () => document.querySelector(".diff-column .pierre-diff")?.shadowRoot?.querySelector("[data-line='1'][data-revealed]")
         for (let attempt = 0; attempt < 200 && !marked(); attempt++)
             await app.act(() => new Promise(resolve => setTimeout(resolve, 10)))
@@ -158,9 +639,63 @@ describe("React pull requests", () => {
         await settle(app)
 
         expect(diffColumn()?.focus?.path).toBe("other.txt")
+        expect(filter()).toBeUndefined()
+        expect(document.querySelector("[data-diff-path='other.txt'] .review-reply textarea")).not.toBeNull()
         expect(diffColumn()?.focus?.line).toBeUndefined()
-        // The pull request no longer changes this file, so its comment has nowhere to go.
-        expect(button(column, "Comment by hubot on gone.txt:1").hasAttribute("disabled")).toBe(true)
+    })
+
+    test("an unchanged file opens for replies on demand even while the changed files are still loading", async () => {
+        let { api } = scenario({
+            columns: [{ kind: "pull-request", id: "pull-request:7", number: 7, title: "Add gears", width: 380 }],
+            paths: Array.from({ length: 9 }, (_, i) => `file-${i}.txt`),
+        })
+        let sent: PullRequestPost["post"][] = []
+        api.postPullRequest = async (_id, { post }) => {
+            sent.push(post)
+            return { ok: true, value: undefined }
+        }
+        let read = api.readFileDiff
+        let delayed = Promise.withResolvers<void>()
+        api.readFileDiff = async (id, requestId, request) => {
+            if (!request.unchanged) {
+                await delayed.promise
+                return read(id, requestId, request)
+            }
+            return {
+                ok: true,
+                page: {
+                    file: unchangedFile(request.path),
+                    source: request.source,
+                    view: "combined",
+                    version: "unchanged",
+                    lines: [{ id: 0, kind: "context", text: "Still here", oldLine: 3, newLine: 3, hunk: 0 }],
+                    selectable: false,
+                    summary: [],
+                },
+            }
+        }
+        let app = await startReactApp(api)
+        await settle(app)
+        let column = pullRequestColumn()!
+        await app.act(() => press(button(column, "Open diff column")))
+        await app.act(() => press(button(column, "2 comments")))
+        let file = () => document.querySelector("[data-diff-path='src/file.txt']")
+        expect(file() == null).toBe(true)
+        await app.act(() => press(button(column, "Comment by hubot on src/file.txt:3")))
+        await settle(app)
+        expect(column.querySelector(".pull-request-files-heading")?.textContent).toBe("9 files")
+        expect(file()?.querySelector(".diff-toolbar")?.textContent).toContain("Unchanged")
+        await app.act(() => delayed.resolve())
+        let root = () => file()?.querySelector(".pierre-diff")?.shadowRoot
+        for (let i = 0; i < 150 && !root()?.querySelector("[data-line]"); i++)
+            await settle(app, 10)
+        expect(root()?.querySelector("[data-line]")?.textContent).toContain("Still here")
+        expect(root()?.querySelector(".add-note") == null).toBe(true)
+        let field = file()!.querySelector<HTMLTextAreaElement>(".diff-notes[data-apart] .review-reply textarea")!
+        await app.act(() => type(field, "Restored"))
+        await app.act(() => press(button(file()!, "Send reply (Ctrl+Enter)")))
+        await settle(app)
+        expect(sent).toEqual([{ kind: "reply", threadId: "thread", body: "Restored" }])
     })
 
     test("a pull request's diff column shows its comments on the diff folded under their lines, and whole once pressed or gone to", async () => {
@@ -280,6 +815,7 @@ describe("React pull requests", () => {
             )
         )
         expect(cards).toEqual([["comment by hubot", "reply by monalisa", "reply by hubot"], ["comment by hubot"]])
+        expect(column.querySelector(".pull-request-comment")!.querySelectorAll("textarea")).toHaveLength(1)
         // The mark Linear leaves to say what a reply answers isn't part of what it says.
         expect(column.textContent).toContain("Keep the headings.")
         expect(column.textContent).not.toContain("linear:replyTo")
@@ -555,8 +1091,8 @@ async function settle(app: { act(action: () => unknown): Promise<void> }, pause 
  * A repository on GitHub whose `feature/laneway` branch, open in a column, is published and has pull request #7.
  * Signed in unless `github` says otherwise.
  */
-function scenario(options: { github?: GitHubState; offerDismissed?: boolean; next?: string; columns?: WorkspaceColumn[] } = {}) {
-    let inspected = inspectionScenario()
+function scenario(options: { github?: GitHubState; offerDismissed?: boolean; next?: string; columns?: WorkspaceColumn[]; paths?: string[] } = {}) {
+    let inspected = inspectionScenario(options.paths)
     let { graph } = inspected
     let [main, feature] = graph.branches
     let upstream = "refs/remotes/origin/feature/laneway"
@@ -584,10 +1120,15 @@ function scenario(options: { github?: GitHubState; offerDismissed?: boolean; nex
     let said = (id: string, body: string) => ({ id, author: { login: "hubot" }, body, createdAt: "2026-01-02T00:00:00Z", url: `${summary.url}#${id}` })
     let details: PullRequestDetails = {
         ...summary,
+        id: "PR_7",
         body: "Adds gears to the widget.",
         discussion: [{
             kind: "comment",
-            comment: { ...said("review", "Looks good\n\n<details>\n<summary>Test log</summary>\n\nAll **green**.\n\n</details>\n"), review: "approved" },
+            comment: {
+                ...said("review", "Looks good\n\n<details>\n<summary>Test log</summary>\n\nAll **green**.\n\n</details>\n"),
+                databaseId: "20",
+                review: "approved",
+            },
         }, {
             kind: "thread",
             thread: { id: "thread", path: "src/file.txt", line: 3, side: "new", resolved: false, outdated: false, comments: [said("line", "Why three?")] },
@@ -612,8 +1153,25 @@ function scenario(options: { github?: GitHubState; offerDismissed?: boolean; nex
             }
         },
         readChanges: async (id, requestId, request) => {
-            sources.push(request.source)
+            let { source } = request
+            sources.push(source)
+            // Git resolves the refs for the inventory and the diffs subsequently read from it.
+            if (source.kind == "refs" && source.from.kind == "commit" && source.to.kind == "commit") {
+                let result = await inspected.api.readChanges(id, requestId, {
+                    ...request,
+                    source: { kind: "comparison", fromObjectId: source.from.objectId, toObjectId: source.to.objectId },
+                })
+                if (result.ok)
+                    result.inventory.version = JSON.stringify(result.inventory.source)
+                return result
+            }
             return inspected.api.readChanges(id, requestId, request)
+        },
+        readFileDiff: async (id, requestId, request) => {
+            let result = await inspected.api.readFileDiff(id, requestId, request)
+            if (result.ok)
+                result.page.version = JSON.stringify(request.source)
+            return result
         },
         openLink: async url => void opened.push(url),
         signOutOfGitHub: async () => signedOut,
@@ -632,7 +1190,7 @@ function scenario(options: { github?: GitHubState; offerDismissed?: boolean; nex
         // Each read answers with a copy, as GitHub does.
         readPullRequest: async () => ({ ok: true, value: structuredClone(details) }),
         branchPullRequests: async () => ({ ok: true, value: { "feature/laneway": summary } }),
-        pullRequestCommits: async () => ({ ok: true, value: { fromObjectId: main!.tip, toObjectId: feature!.tip } }),
+        pullRequestCommits: async (_id, request) => ({ ok: true, value: { fromObjectId: main!.tip, toObjectId: request.headObjectId } }),
     })
-    return { api, graph, saved: inspected.saved, listed, sources, opened, copied, details, said, dismissed: () => dismissals }
+    return { api, page: inspected.page, graph, saved: inspected.saved, listed, sources, opened, copied, details, said, dismissed: () => dismissals }
 }

@@ -1,9 +1,9 @@
 import type { DiffLayout, DiffLine, FileDiffPage } from "@laneway/shared"
-import { canUseWASM, createGutterItem, DEFAULT_THEMES, DiffHunksRenderer, type FileDiffLoadedChangedFiles, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, type HighlighterTypes, type Hunk, preloadHighlighter, renderFileWithHighlighter, wrapCoreCSS, wrapThemeCSS } from "@pierre/diffs"
+import { canUseWASM, createGutterItem, DEFAULT_THEMES, DiffHunksRenderer, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, type HighlighterTypes, type Hunk, preloadHighlighter, renderFileWithHighlighter, wrapCoreCSS, wrapThemeCSS } from "@pierre/diffs"
 import { expandAllNode } from "../ui/icon-nodes"
 import { contextDiff, currentLine, diffLinePosition, drawnRow, visibleDiffLines } from "./diff-context"
 import type { DiffLocation } from "./diff-navigation"
-import type { pierrePatch } from "./diff-patch"
+import type { DiffContext, pierrePatch } from "./diff-patch"
 import { lineSide, markSearch } from "./diff-search-marks"
 import { createStickyHeaders, type HeaderTarget } from "./sticky-headers"
 
@@ -18,9 +18,11 @@ export interface DiffLinesProps {
     search?: { query: string; active?: DiffLocation }
     select(ids: number[]): void
     /** Reads the whole file around the page, so hidden lines between hunks can be shown. */
-    readContext?(page: FileDiffPage, signal: AbortSignal): Promise<FileDiffLoadedChangedFiles>
+    readContext?(page: FileDiffPage, signal: AbortSignal): Promise<DiffContext>
     /** Opens a line's menu where it was right-clicked, given the line's number in the file as it is now. */
-    lineMenu?(line: number, point: { x: number; y: number }): void
+    lineMenu?(line: number, point: { x: number; y: number }, addNote?: () => void): void
+    /** Only lines in the original patch offer an action, before File Scripts map deletions to replacements. */
+    noteAction?(line: DiffLine): (() => void) | undefined
     /**
      * Rows drawn after lines of the diff, each showing what its host puts in the slot `annotationSlot` names, and as
      * tall as that is: what it shows can grow and shrink while it's drawn. One on a line the diff doesn't draw, such
@@ -52,12 +54,6 @@ export interface DiffAnnotation {
 /** The slot an annotation's row shows: its host's child with this `slot` attribute. */
 export function annotationSlot(annotation: DiffAnnotation) {
     return `annotation-${annotation.side}-${annotation.lineNumber}`
-}
-
-/** Lookups built once per page, so decorating rendered lines never scans the whole page. */
-interface LineIndex {
-    /** Keyed by `addition:<new>`, `deletion:<old>`, `context:old:<old>` and `context:new:<new>`. */
-    lines: Map<string, DiffLine>
 }
 
 /** A drawn line, by its row in the whole file in each layout, and where its top was on screen. */
@@ -154,6 +150,11 @@ let diffCSS = `:host { --diffs-font-family: var(--font-family-mono); --diffs-fon
     [data-whitespace=line-ending][data-ending=CRLF]::before { content: "↵"; }
     .selected { background: var(--diff-selection) !important; }
     [data-gutter] button { all: unset; cursor: pointer; width: 100%; text-align: right; }
+    [data-gutter] .add-note { position: relative; }
+    [data-gutter] .add-note:is(:hover, :focus-visible, [data-hovered])::before {
+        content: "+"; position: absolute; inset: 2px auto auto -5px; width: 19px; text-align: center;
+        font: bold 16px/19px var(--font-family); background: var(--tint); color: var(--highlight-foreground); border-radius: var(--radius-sm);
+    }
     [data-gutter] button:focus-visible, .expand-context:focus-visible { outline: 2px solid var(--focus-ring-color); }
     .expand-context { all: unset; display: inline-flex; align-items: center; gap: 6px; font: inherit; color: var(--text-color-placeholder);
         cursor: pointer; border-radius: 3px; padding: 0 4px; }
@@ -201,8 +202,8 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
     let scrollContainer: HTMLElement | null = null
     let previous: FileDiffPage | undefined
     let diff: ReturnType<typeof pierrePatch>
-    let index: LineIndex | undefined
-    let contextFiles: FileDiffLoadedChangedFiles | undefined
+    let index: Map<string, DiffLine> | undefined
+    let contextFiles: DiffContext | undefined
     let contextRead: AbortController | undefined
     let headers = createStickyHeaders(host, lineHeight, renderHeader, jumpToHeader)
     let rendered = ""
@@ -258,6 +259,30 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         if (pane instanceof HTMLElement && pane.hasAttribute("data-code"))
             syncHorizontal(pane)
     }, { capture: true, passive: true })
+
+    function sourceLine(element: HTMLElement, number: number, includeContext = true) {
+        let type = element.dataset.lineType ?? ""
+        if (type.includes("deletion"))
+            return index?.get(`deletion:${number}`)
+        if (type.includes("addition"))
+            return index?.get(`addition:${number}`)
+        if (includeContext)
+            return index?.get(`context:${isOldSide(element) ? "old" : "new"}:${number}`)
+    }
+
+    // Pierre draws the code and its gutter in separate columns with matching row indices.
+    function hoverNote(event: Event) {
+        if (!props.noteAction || !(event.target instanceof Element))
+            return
+        let line = event.target.closest<HTMLElement>("[data-line]")
+        if (!line || event instanceof PointerEvent && event.relatedTarget instanceof Node && line.contains(event.relatedTarget))
+            return
+        let button = line.closest("[data-code]")?.querySelector(`[data-column-number][data-line-index="${line.dataset.lineIndex}"] .add-note`)
+        button?.toggleAttribute("data-hovered", event.type == "pointerover")
+    }
+    shadow.addEventListener("pointerover", hoverNote)
+    shadow.addEventListener("pointerout", hoverNote)
+
     // A right-click on a line or its number opens the line's menu. Pierre redraws its lines, so the root listens for
     // them all, and keeps the click from the menu of a row the diff sits in.
     shadow.addEventListener("contextmenu", event => {
@@ -269,7 +294,12 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         event.stopPropagation()
         // A deleted line, and any line on the old side, has an old line's number, which is all a deleted file's lines have.
         let moved = isOldSide(element) && props.page.file.status != "deleted"
-        props.lineMenu(moved ? currentLine(props.page.lines, number) : number, { x: event.clientX, y: event.clientY })
+        let source = props.noteAction && sourceLine(element, number)
+        props.lineMenu(
+            moved ? currentLine(props.page.lines, number) : number,
+            { x: event.clientX, y: event.clientY },
+            source && props.noteAction?.(source),
+        )
     })
     // A click on a linked name follows it, unless the pointer was selecting text.
     shadow.addEventListener("click", event => {
@@ -377,13 +407,13 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
                 contextRead?.abort()
                 contextRead = undefined
                 contextFiles = undefined
+                index = indexLines(page.lines)
                 headers.reset()
                 onContextError(undefined)
                 viewer.setExpandedHunksMap(new Map())
                 forgetHeights()
             }
             diff = contextDiff(page, diff?.isPartial ? undefined : contextFiles)
-            index = indexLines(page)
             previous = page
             rendered = ""
             drawn = ""
@@ -398,7 +428,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         let appearance = dark.matches ? "dark" as const : "light" as const
         let total = visibleDiffLines(diff, layout, viewer.getExpandedHunksMap())
         let first = Math.min(start, Math.max(0, total - 60))
-        let content = `${layout}:${wrap}:${appearance}:${props.showWhitespace}:${props.separators}:${annotations}`
+        let content = `${layout}:${wrap}:${appearance}:${props.showWhitespace}:${props.separators}:${!!props.noteAction}:${annotations}`
         let key = `${content}:${first}`
         if (!shown)
             headers.disconnect()
@@ -517,7 +547,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
 
     function headerLocation({ line, side }: HeaderTarget): DiffLocation {
         // A deletion can sit in an unchanged block. Unified context appears only on the new side.
-        if (props.layout == "unified" && side == "deletions" && !index?.lines.has(`deletion:${line}`)) {
+        if (props.layout == "unified" && side == "deletions" && !index?.has(`deletion:${line}`)) {
             line = currentLine(props.page.lines, line)
             side = "additions"
         }
@@ -551,7 +581,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         pre.appendChild(code)
         root.append(pre)
         if (index)
-            decorateRows(root, index.lines)
+            decorateRows(root)
         return wrapper
     }
 
@@ -644,7 +674,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             let placed = (props.annotations ?? []).flatMap(annotation => {
                 let { lineNumber, side } = annotation
                 // Unified draws an unchanged line once, as the new file's, and Pierre puts its old side's annotation under it.
-                let row = props.layout == "unified" && side == "deletions" && !index?.lines.has(`deletion:${lineNumber}`)
+                let row = props.layout == "unified" && side == "deletions" && !index?.has(`deletion:${lineNumber}`)
                     ? rowOf(currentLine(props.page.lines, lineNumber), "additions")
                     : rowOf(lineNumber, side)
                 return row == undefined ? [] : [{ row, slot: annotationSlot(annotation) }]
@@ -767,6 +797,8 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         if (props.page.version != page.version || props.page.lines != page.lines)
             throw new Error("The diff changed. Try again.")
         contextFiles = files
+        if (files.patch)
+            indexLines(files.patch, index)
         return files
     }
 
@@ -846,7 +878,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         if (decorated != stamp)
             headers.clear()
         decorated = stamp
-        decorateRows(shadow, index.lines)
+        decorateRows(shadow)
 
         for (let header of shadow.querySelectorAll<HTMLElement>("[data-separator-wrapper]")) {
             if (header.closest("[data-gutter]"))
@@ -877,43 +909,51 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         }
     }
 
-    function decorateRows(root: ShadowRoot, lines: Map<string, DiffLine>) {
+    function decorateRows(root: ShadowRoot) {
         let { page, selected } = props
         if (props.showWhitespace)
-            markWhitespace(root, lines)
+            markWhitespace(root)
         if (props.marked)
             markLines(root, props.marked)
         if (props.links)
             markLinks(root, props.links)
         markSearch(root, props.search?.query ?? "", props.search?.active)
 
+        let reviewable = root == shadow && !page.selectable && !!props.noteAction
         for (let element of root.querySelectorAll<HTMLElement>("[data-line], [data-column-number]")) {
-            let kind = element.dataset.lineType?.includes("addition") ? "addition" : element.dataset.lineType?.includes("deletion") ? "deletion" : undefined
-            if (!kind)
-                continue
+            let gutter = element.hasAttribute("data-column-number")
             let number = Number(element.dataset.line ?? element.dataset.columnNumber)
-            let line = lines.get(`${kind}:${number}`)
+            let line = sourceLine(element, number, reviewable && gutter)
             if (!line)
                 continue
-            element.classList.toggle("selected", selected.includes(line.id))
-            if (element.hasAttribute("data-line")) {
-                element.classList.add("diff-line", kind)
+            if (!gutter || !reviewable)
+                element.classList.toggle("selected", selected.includes(line.id))
+            if (!gutter) {
+                element.classList.add("diff-line", line.kind)
                 element.dataset.lineId = String(line.id)
-            } else if (root == shadow && page.selectable) {
+            } else if (root == shadow && (page.selectable || reviewable)) {
                 let button = element.querySelector("button")
                 if (!button) {
+                    if (reviewable && !props.noteAction?.(line))
+                        continue
                     button = document.createElement("button")
                     button.type = "button"
                     button.textContent = String(number)
-                    button.setAttribute("aria-label", `Select ${kind} line ${number}`)
+                    let action = reviewable ? "Add review comment on" : "Select"
+                    button.setAttribute("aria-label", `${action} ${line.kind} line ${number}`)
+                    if (reviewable)
+                        button.className = "add-note"
+                    button.onclick = event => {
+                        event.stopPropagation()
+                        if (reviewable)
+                            props.noteAction?.(line)?.()
+                        else
+                            props.select([line.id])
+                    }
                     element.replaceChildren(button)
                 }
-                let id = line.id
-                button.onclick = event => {
-                    event.stopPropagation()
-                    props.select([id])
-                }
-                button.setAttribute("aria-pressed", String(selected.includes(line.id)))
+                if (page.selectable)
+                    button.setAttribute("aria-pressed", String(selected.includes(line.id)))
             }
         }
     }
@@ -958,8 +998,8 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
     }
 
     // Spaces and tabs become marked spans, and each line ends with a mark for its line ending.
-    function markWhitespace(root: ShadowRoot, lines: Map<string, DiffLine>) {
-        for (let line of root.querySelectorAll("[data-line]")) {
+    function markWhitespace(root: ShadowRoot) {
+        for (let line of root.querySelectorAll<HTMLElement>("[data-line]")) {
             let walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT)
             let whitespace: Text[] = []
             while (walker.nextNode()) {
@@ -979,17 +1019,10 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
                     }),
                 )
             }
-            let number = Number(line.getAttribute("data-line"))
-            let kind = line.getAttribute("data-line-type") ?? ""
-            let source = lines.get(
-                kind.includes("deletion")
-                    ? `deletion:${number}`
-                    : kind.includes("addition")
-                    ? `addition:${number}`
-                    : `context:${line.closest("[data-deletions]") ? "old" : "new"}:${number}`,
-            )
-            let deleted = line.closest("[data-deletions]") || kind.includes("deletion")
-            let text = source?.text ?? (!diff?.isPartial ? (deleted ? diff?.deletionLines : diff?.additionLines)?.[number - 1]?.replace(/\n$/, "") : undefined)
+            let number = Number(line.dataset.line)
+            let text = sourceLine(line, number)?.text
+            if (text == undefined && diff && !diff.isPartial)
+                text = (isOldSide(line) ? diff.deletionLines : diff.additionLines)[number - 1]?.replace(/\n$/, "")
             let ending = `${text?.endsWith("\r") ? "CR" : ""}${line.nextElementSibling?.hasAttribute("data-no-newline") ? "" : "LF"}`
             if (ending && !line.querySelector("[data-whitespace=line-ending]")) {
                 let marker = document.createElement("span")
@@ -1178,7 +1211,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         let page = props.page
         render()
         // Unified draws an unchanged line once, as the new file's, so a place on its old side is the line it became.
-        if (props.layout == "unified" && location.side == "deletions" && !index?.lines.has(`deletion:${location.line}`))
+        if (props.layout == "unified" && location.side == "deletions" && !index?.has(`deletion:${location.line}`))
             location = { ...location, line: currentLine(page.lines, location.line), side: "additions" }
         if (rowOf(location.line, location.side) == undefined && props.readContext && diff?.isPartial) {
             let files = await readContext(signal)
@@ -1272,13 +1305,13 @@ function hiddenLines(count: number) {
     return `${count} hidden ${count == 1 ? "line" : "lines"}`
 }
 
-function indexLines(page: FileDiffPage): LineIndex {
-    let lines = new Map<string, DiffLine>()
+/** Build once per page, keeping its own lines when adding context from the whole file. */
+function indexLines(rows: DiffLine[], lines = new Map<string, DiffLine>()) {
     let record = (key: string, line: DiffLine) => {
         if (!lines.has(key))
             lines.set(key, line)
     }
-    for (let line of page.lines) {
+    for (let line of rows) {
         if (line.kind == "addition")
             record(`addition:${line.newLine}`, line)
         else if (line.kind == "deletion")
@@ -1288,7 +1321,7 @@ function indexLines(page: FileDiffPage): LineIndex {
             record(`context:new:${line.newLine ?? line.oldLine}`, line)
         }
     }
-    return { lines }
+    return lines
 }
 
 // Pierre's HAST goes in through DOM and CSSOM calls: the strict Content Security Policy rejects style attributes

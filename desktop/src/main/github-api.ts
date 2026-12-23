@@ -1,8 +1,6 @@
-import type { CommitAuthors, ProviderAccount, ProviderError, ProviderRepository, ProviderUser, PullRequestComment, PullRequestDetails, PullRequestDiscussion, PullRequestListRequest, PullRequestPage, PullRequestSummary } from "@laneway/shared"
+import type { CommitAuthors, ProviderAccount, ProviderError, ProviderRepository, ProviderUser, PullRequestComment, PullRequestDetails, PullRequestDiscussion, PullRequestListRequest, PullRequestPage, PullRequestPost, PullRequestSummary } from "@laneway/shared"
 
-// What Laneway reads from GitHub, over its GraphQL API: who signed in, a repository's pull requests, one pull request
-// with its conversation, the pull requests of the branches the Branch Graph shows, and whose commits are whose. It
-// only reads.
+// GitHub's GraphQL API. Only postPullRequest sends mutations.
 
 export type GitHubFetch = (url: string, init: RequestInit) => Promise<Response>
 
@@ -45,7 +43,7 @@ export async function graphql<T>(fetch: GitHubFetch, api: string, token: string,
     if (failure?.type == "RATE_LIMITED")
         throw new GitHubError("rate-limited", rateLimited(response))
     // Search answers what it can read beside an error for what it can't, such as an organization that wants its own sign-in.
-    if (answer?.data == undefined || failure && Object.values(answer.data as object).every(value => value == null))
+    if (answer?.data == undefined || failure && (query.startsWith("mutation") || Object.values(answer.data as object).every(value => value == null)))
         throw new GitHubError(failure?.type == "NOT_FOUND" ? "not-found" : "failed", failure?.message ?? "GitHub gave no answer.")
     return answer.data
 }
@@ -155,9 +153,15 @@ export async function readPullRequest(query: GitHubQuery, repository: ProviderRe
         line?: number | null
         originalLine?: number | null
         diffSide: "LEFT" | "RIGHT"
-        comments: Connection<CommentNode>
+        comments: Connection<CommentNode & { pullRequestReview?: { id: string } | null }>
     }
-    type Details = PullRequestNode & { body: string; comments: Connection<CommentNode>; reviews: Connection<Review>; reviewThreads: Connection<Thread> }
+    type Details = PullRequestNode & {
+        id: string
+        body: string
+        comments: Connection<CommentNode>
+        reviews: Connection<Review>
+        reviewThreads: Connection<Thread>
+    }
     let answer = await query<{ repository?: { pullRequest?: Details | null } | null }>(
         `${summary}
         fragment comment on Comment { id body createdAt author { login ${avatar} } }
@@ -165,12 +169,15 @@ export async function readPullRequest(query: GitHubQuery, repository: ProviderRe
             repository(owner: $owner, name: $name) {
                 pullRequest(number: $number) {
                     ...summary
-                    body
+                    id body
                     comments(first: 100) { pageInfo { hasNextPage } nodes { ...comment url fullDatabaseId } }
                     reviews(first: 100) { pageInfo { hasNextPage } nodes { ...comment url fullDatabaseId state submittedAt } }
                     reviewThreads(first: 100) {
                         pageInfo { hasNextPage }
-                        nodes { id isResolved isOutdated path line originalLine diffSide comments(first: 50) { pageInfo { hasNextPage } nodes { ...comment url } } }
+                        nodes {
+                            id isResolved isOutdated path line originalLine diffSide
+                            comments(first: 50) { pageInfo { hasNextPage } nodes { ...comment url pullRequestReview { id } } }
+                        }
                     }
                 }
             }
@@ -185,24 +192,36 @@ export async function readPullRequest(query: GitHubQuery, repository: ProviderRe
     let reviews = { APPROVED: "approved", CHANGES_REQUESTED: "changes-requested", COMMENTED: "commented", DISMISSED: "dismissed" } as const
     let entries: { at: string; entry: PullRequestDiscussion }[] = [
         ...connectReplies([
-            ...present(found.comments.nodes).map(node => ({ number: node.fullDatabaseId, comment: comment(node) })),
+            ...present(found.comments.nodes).map(comment),
             // A review without a summary only holds its comments on the diff, which their threads show. One not yet sent is its author's alone.
             ...present(found.reviews.nodes).filter(node => node.state != "PENDING" && (node.body.trim() || node.state != "COMMENTED")).map(node => ({
-                number: node.fullDatabaseId,
-                comment: { ...comment(node), createdAt: node.submittedAt ?? node.createdAt, review: reviews[node.state as keyof typeof reviews] },
+                ...comment(node),
+                createdAt: node.submittedAt ?? node.createdAt,
+                review: reviews[node.state as keyof typeof reviews],
             })),
         ]),
         ...present(found.reviewThreads.nodes).flatMap(node => {
+            let reviewId = node.comments.nodes[0]?.pullRequestReview?.id
             let comments = present(node.comments.nodes).map(comment)
             let line = node.line ?? node.originalLine
             // A line the diff has moved on from is in an older commit's file, so it names no place in this diff.
             let side = node.line ? { side: node.diffSide == "LEFT" ? "old" as const : "new" as const } : {}
-            let thread = { id: node.id, path: node.path, ...line ? { line } : {}, ...side, resolved: node.isResolved, outdated: node.isOutdated, comments }
+            let thread = {
+                id: node.id,
+                reviewId,
+                path: node.path,
+                ...line ? { line } : {},
+                ...side,
+                resolved: node.isResolved,
+                outdated: node.isOutdated,
+                comments,
+            }
             return comments.length ? [{ at: comments[0]!.createdAt, entry: { kind: "thread" as const, thread } }] : []
         }),
     ]
     return {
         ...summarize(found),
+        id: found.id,
         body: found.body,
         discussion: entries.sort((a, b) => a.at.localeCompare(b.at)).map(item => item.entry),
         discussionTruncated: found.comments.pageInfo.hasNextPage || found.reviews.pageInfo.hasNextPage || found.reviewThreads.pageInfo.hasNextPage
@@ -210,20 +229,79 @@ export async function readPullRequest(query: GitHubQuery, repository: ProviderRe
     }
 }
 
+/** Resolve the selected remote again before posting. Never follow a thread ID into a different pull request. */
+export async function postPullRequest(query: GitHubQuery, repository: ProviderRepository, { id, number, post }: PullRequestPost) {
+    let reply = post.kind == "reply" ? post.threadId : undefined
+    let target = await query<{
+        repository?: { pullRequest?: { id: string; headRefOid: string; baseRefOid: string } }
+        thread?: { pullRequest?: { id: string } }
+    }>(
+        `query($owner: String!, $name: String!, $number: Int!${reply ? ", $thread: ID!" : ""}) {
+            repository(owner: $owner, name: $name) {
+                pullRequest(number: $number) { id headRefOid baseRefOid }
+            }
+            ${reply ? "thread: node(id: $thread) { ... on PullRequestReviewThread { pullRequest { id } } }" : ""}
+        }`,
+        { owner: repository.owner, name: repository.name, number, ...reply ? { thread: reply } : {} },
+    )
+    let found = target.repository?.pullRequest
+    if (found?.id != id || reply && target.thread?.pullRequest?.id != id)
+        throw new GitHubError("failed", "This conversation is no longer on the selected pull request. Refresh and try again.")
+
+    let sent: string | undefined
+    if (post.kind == "review") {
+        if (found.headRefOid != post.headObjectId || found.baseRefOid != post.baseObjectId)
+            throw new GitHubError("failed", "The pull request changed. Refresh and check the new diff before submitting.")
+        let events = { comment: "COMMENT", approve: "APPROVE", "request-changes": "REQUEST_CHANGES" }
+        let input = {
+            pullRequestId: id,
+            commitOID: post.headObjectId,
+            event: events[post.event],
+            ...post.body.trim() ? { body: post.body } : {},
+            threads: post.comments.map(({ path, side, line, body }) => ({ path, side: side == "old" ? "LEFT" : "RIGHT", line, body })),
+        }
+        let result = await query<{ addPullRequestReview?: { pullRequestReview?: { id: string } } }>(
+            `mutation($input: AddPullRequestReviewInput!) { addPullRequestReview(input: $input) { pullRequestReview { id } } }`,
+            { input },
+        )
+        sent = result.addPullRequestReview?.pullRequestReview?.id
+    } else if (post.kind == "reply") {
+        let result = await query<{ addPullRequestReviewThreadReply?: { comment?: { id: string } } }>(
+            `mutation($input: AddPullRequestReviewThreadReplyInput!) { addPullRequestReviewThreadReply(input: $input) { comment { id } } }`,
+            { input: { pullRequestReviewThreadId: post.threadId, body: post.body } },
+        )
+        sent = result.addPullRequestReviewThreadReply?.comment?.id
+    } else {
+        // GitHub has no reply link for a conversation comment. Linear ends its replies with the numeric ID.
+        let body = post.replyTo ? `${post.body}\n\n<!-- linear:replyTo:${post.replyTo} -->` : post.body
+        let result = await query<{ addComment?: { commentEdge?: { node?: { id: string } } } }>(
+            `mutation($input: AddCommentInput!) { addComment(input: $input) { commentEdge { node { id } } } }`,
+            { input: { subjectId: id, body } },
+        )
+        sent = result.addComment?.commentEdge?.node?.id
+    }
+    if (!sent)
+        throw new GitHubError("failed", "GitHub didn't confirm the post. Check the conversation before trying again.")
+}
+
 /**
  * Puts a pull request's comments and reviews in order, each comment that answers another under the one it answers.
- * GitHub keeps no such link between them, so it is read from what a comment says: Linear ends a reply written there
- * with the number of what it answers, and a comment that opens by mentioning someone answers what they last said.
+ * GitHub keeps no such link between them. Linear's marker names the comment a reply answers. Otherwise a comment
+ * that opens by mentioning someone answers what they last said.
  * An answer to an answer joins the same conversation. A review is never an answer.
  */
-function connectReplies(said: { number?: string | null; comment: PullRequestComment }[]) {
+function connectReplies(said: PullRequestComment[]) {
     type Started = { at: string; entry: { kind: "comment"; comment: PullRequestComment; replies?: PullRequestComment[] } }
     let started: Started[] = []
     let byNumber = new Map<string, Started>()
     let lastBy = new Map<string, Started>()
-    for (let { number, comment } of said.sort((a, b) => a.comment.createdAt.localeCompare(b.comment.createdAt))) {
+    for (let comment of said.sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
         let author = comment.author?.login.toLowerCase()
-        let answered = /<!--\s*linear:replyTo:(\d+)\s*-->/.exec(comment.body)?.[1]
+        // A pasted quote can contain its own marker. The one we append comes last, even inside an unclosed code fence.
+        let marker = [...comment.body.matchAll(/<!--\s*linear:replyTo:(\d+)\s*-->/g)].at(-1)
+        let answered = marker?.[1]
+        if (marker && !comment.body.slice(marker.index + marker[0].length).trim())
+            comment.body = comment.body.slice(0, marker.index).trimEnd()
         let mentioned = /^@([a-z\d](?:[a-z\d-]*[a-z\d])?)/i.exec(comment.body.trimStart())?.[1]?.toLowerCase()
         let conversation = comment.review
             ? undefined
@@ -232,8 +310,8 @@ function connectReplies(said: { number?: string | null; comment: PullRequestComm
             (conversation.entry.replies ??= []).push(comment)
         else
             started.push(conversation = { at: comment.createdAt, entry: { kind: "comment", comment } })
-        if (number)
-            byNumber.set(number, conversation)
+        if (comment.databaseId)
+            byNumber.set(comment.databaseId, conversation)
         if (author)
             lastBy.set(author, conversation)
     }
@@ -329,7 +407,14 @@ function summarize(node: PullRequestNode): PullRequestSummary {
 
 function comment(node: CommentNode): PullRequestComment {
     let author = person(node.author)
-    return { id: node.id, ...author ? { author } : {}, body: node.body, createdAt: node.createdAt, url: node.url }
+    return {
+        id: node.id,
+        ...node.fullDatabaseId ? { databaseId: node.fullDatabaseId } : {},
+        ...author ? { author } : {},
+        body: node.body,
+        createdAt: node.createdAt,
+        url: node.url,
+    }
 }
 
 function person(author?: Author | null): ProviderUser | undefined {

@@ -1,9 +1,19 @@
-import type { DiffLine } from "@laneway/shared"
+import { type DiffLine, indexPatchLines } from "@laneway/shared"
 import { createHash } from "node:crypto"
 import { StringDecoder } from "node:string_decoder"
 
+/** Match only the displayed page as the original patch streams past, regardless of where its hunks fall. */
+export function originalPatch(lines: DiffLine[]) {
+    let displayed = indexPatchLines(lines)
+    return patchCollector(0, false, (old, next) => {
+        let line = displayed(old, next)
+        if (line)
+            line.inPatch = true
+    })
+}
+
 // Retain one page, even when Git produces a multi-gigabyte patch or one huge line.
-export function patchCollector(offset: number, plain: boolean) {
+export function patchCollector(offset: number, plain: boolean, visit?: (old?: number, next?: number) => void) {
     let digest = createHash("sha256")
     let decoder = new StringDecoder("utf8")
     let validator = new TextDecoder("utf-8", { fatal: true })
@@ -13,6 +23,8 @@ export function patchCollector(offset: number, plain: boolean) {
     let oldLine = 0, newLine = 0, hunk = -1, count = 0
 
     let accept = (kind: DiffLine["kind"], text: string, old?: number, next?: number) => {
+        if (visit)
+            return visit(old, next)
         let id = count++
         if (id >= offset && lines.length < 2000)
             lines.push({ id, kind, text, hunk, ...(old != undefined ? { oldLine: old } : {}), ...(next != undefined ? { newLine: next } : {}) })

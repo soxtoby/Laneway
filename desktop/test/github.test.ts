@@ -1,5 +1,5 @@
 import { openRepository } from "@laneway/git"
-import type { ProviderRepository } from "@laneway/shared"
+import { type ProviderRepository, PullRequestPostSchema } from "@laneway/shared"
 import { afterAll, afterEach, beforeEach, expect, test } from "bun:test"
 import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -260,7 +260,10 @@ test("GitHub reads a pull request's conversation in the order it was started, le
                     path: "src/gears.ts",
                     line: 12,
                     diffSide: "LEFT",
-                    comments: page([said("first", "2026-01-02T00:00:00Z"), said("reply", "2026-01-05T00:00:00Z")]),
+                    comments: page([{ ...said("first", "2026-01-02T00:00:00Z"), pullRequestReview: { id: "silent" } }, {
+                        ...said("reply", "2026-01-05T00:00:00Z"),
+                        pullRequestReview: { id: "approval" },
+                    }]),
                 }, {
                     id: "moved-on",
                     isResolved: false,
@@ -284,7 +287,10 @@ test("GitHub reads a pull request's conversation in the order it was started, le
             body: "Adds **gears**.",
             discussionTruncated: false,
             discussion: [
-                { kind: "thread", thread: { path: "src/gears.ts", line: 12, side: "old", resolved: true, comments: [{ id: "first" }, { id: "reply" }] } },
+                {
+                    kind: "thread",
+                    thread: { reviewId: "silent", path: "src/gears.ts", line: 12, side: "old", resolved: true, comments: [{ id: "first" }, { id: "reply" }] },
+                },
                 { kind: "comment", comment: { id: "comment", author: { login: "hubot" } } },
                 { kind: "comment", comment: { id: "approval", review: "approved" } },
                 { kind: "thread", thread: { path: "src/gears.ts", line: 4, outdated: true, comments: [{ id: "stale" }] } },
@@ -332,6 +338,7 @@ test("GitHub puts a comment that answers another under it: one Linear marked as 
 
     let result = await sut.readPullRequest("repo", undefined, 7)
 
+    expect(result.ok && result.value.discussion[1]).toMatchObject({ comment: { id: "review", databaseId: "20" } })
     let conversation = result.ok
         ? result.value.discussion.map(entry => entry.kind == "comment" ? [entry.comment.id, ...entry.replies?.map(reply => reply.id) ?? []] : [])
         : []
@@ -346,6 +353,107 @@ test("GitHub puts a comment that answers another under it: one Linear marked as 
         // A review starts a conversation, whoever it mentions.
         ["approval"],
     ])
+})
+
+let target = { remote: "origin", number: 7, id: "PR_7", login: "octocat" }
+let pullRequest = { id: target.id, headRefOid: "b".repeat(40), baseRefOid: "a".repeat(40) }
+let review = {
+    kind: "review" as const,
+    headObjectId: pullRequest.headRefOid,
+    baseObjectId: pullRequest.baseRefOid,
+    event: "request-changes" as const,
+    body: "Please fix both.",
+    comments: [{ path: "before.txt", side: "old" as const, line: 17, body: "Keep this." }, { path: "after.txt", side: "new" as const, line: 2, body: "Typo." }],
+}
+
+test("GitHub sends the message, decision and both sides of the reviewed diff in one review on the commit that was read", async () => {
+    let { sut } = await gitHub("https://github.com/octo/widgets.git")
+    answer = query => query.includes("addPullRequestReview") ? { addPullRequestReview: { pullRequestReview: { id: "sent" } } } : { repository: { pullRequest } }
+    let request = PullRequestPostSchema.parse({ ...target, post: review })
+    expect((await sut.postPullRequest("repo", request)).ok).toBe(true)
+    expect(asked.at(-2)?.variables).toEqual({ owner: "octo", name: "widgets", number: 7 })
+    expect(asked.filter(item => item.query.startsWith("mutation")).map(item => item.variables.input)).toEqual([{
+        pullRequestId: "PR_7",
+        commitOID: pullRequest.headRefOid,
+        event: "REQUEST_CHANGES",
+        body: "Please fix both.",
+        threads: [{ path: "before.txt", side: "LEFT", line: 17, body: "Keep this." }, { path: "after.txt", side: "RIGHT", line: 2, body: "Typo." }],
+    }])
+    expect(PullRequestPostSchema.safeParse({ ...target, post: { ...review, body: "  " } }).success).toBe(false)
+    expect(PullRequestPostSchema.safeParse({ ...target, post: { ...review, comments: [{ ...review.comments[0], line: 0 }] } }).success).toBe(false)
+})
+
+test("GitHub replies to the chosen conversation comment even if its author has since started another, and to a line by thread ID", async () => {
+    let { sut } = await gitHub("https://github.com/octo/widgets.git")
+    answer = query =>
+        query.includes("addComment")
+            ? { addComment: { commentEdge: { node: { id: "sent" } } } }
+            : query.includes("addPullRequestReviewThreadReply")
+            ? { addPullRequestReviewThreadReply: { comment: { id: "reply" } } }
+            : { repository: { pullRequest }, thread: { pullRequest } }
+    expect((await sut.postPullRequest("repo", { ...target, post: { kind: "reply", threadId: "thread", body: "Fixed." } })).ok).toBe(true)
+    expect(asked.at(-1)?.variables.input).toEqual({ pullRequestReviewThreadId: "thread", body: "Fixed." })
+    let replyTo = "9007199254740993"
+    let body = "@hubot yes\n\n```\n<!-- linear:replyTo:1 -->"
+    let request = PullRequestPostSchema.parse({ ...target, post: { kind: "comment", replyTo, body } })
+    expect((await sut.postPullRequest("repo", request)).ok).toBe(true)
+    let input = asked.at(-1)!.variables.input as { subjectId: string; body: string }
+    expect(input.subjectId).toBe(target.id)
+    expect(input.body).toBe(`${body}\n\n<!-- linear:replyTo:9007199254740993 -->`)
+    let page = (nodes: object[]) => ({ pageInfo: { hasNextPage: false }, nodes })
+    answer = () => ({
+        repository: {
+            pullRequest: {
+                ...node({ number: 7 }),
+                body: "",
+                reviews: page([]),
+                reviewThreads: page([]),
+                comments: page(["first", "second", "sent"].map((id, index) => ({
+                    id,
+                    fullDatabaseId: index == 0 ? replyTo : String(index),
+                    createdAt: String(index),
+                    author: { login: index == 2 ? "octocat" : "hubot" },
+                    body: index == 2 ? input.body : id,
+                }))),
+            },
+        },
+    })
+    let result = await sut.readPullRequest("repo", "origin", 7)
+    expect(result.ok && result.value.discussion).toMatchObject([{
+        comment: { id: "first", databaseId: replyTo },
+        replies: [{ id: "sent", body }],
+    }, {
+        comment: { id: "second" },
+    }])
+})
+
+test("only conversation replies with a numeric parent ID get a Linear marker", async () => {
+    let { sut } = await gitHub("https://github.com/octo/widgets.git")
+    answer = query => query.includes("addComment") ? { addComment: { commentEdge: { node: { id: "sent" } } } } : { repository: { pullRequest } }
+    let post = { kind: "comment" as const, body: "Yes." }
+    expect((await sut.postPullRequest("repo", { ...target, post })).ok).toBe(true)
+    expect(asked.at(-1)?.variables.input).toEqual({ subjectId: target.id, body: "Yes." })
+    expect(PullRequestPostSchema.safeParse({ ...target, post: { ...post, replyTo: "IC_first" } }).success).toBe(false)
+})
+
+test("GitHub rejects stale reviews, other accounts, and threads on other pull requests before writing anything", async () => {
+    let { sut } = await gitHub("https://github.com/octo/widgets.git")
+    answer = () => ({ repository: { pullRequest }, thread: { pullRequest: { id: "another" } } })
+    expect((await sut.postPullRequest("repo", { ...target, post: { ...review, headObjectId: "c".repeat(40) } })).ok).toBe(false)
+    expect((await sut.postPullRequest("repo", { ...target, post: { ...review, baseObjectId: "d".repeat(40) } })).ok).toBe(false)
+    expect((await sut.postPullRequest("repo", { ...target, id: "another", post: review })).ok).toBe(false)
+    expect((await sut.postPullRequest("repo", { ...target, login: "different", post: review })).ok).toBe(false)
+    expect((await sut.postPullRequest("repo", { ...target, post: { kind: "reply", threadId: "elsewhere", body: "Hi" } })).ok).toBe(false)
+    expect(asked.filter(item => item.query.startsWith("mutation"))).toEqual([])
+})
+
+test("a mutation with partial data and an error fails even though a read can use partial data", async () => {
+    let { sut } = await gitHub("https://github.com/octo/widgets.git")
+    answer = query =>
+        query.startsWith("mutation")
+            ? Response.json({ data: { addPullRequestReview: { pullRequestReview: null } }, errors: [{ message: "Line is outside the diff." }] })
+            : { repository: { pullRequest } }
+    expect(await sut.postPullRequest("repo", { ...target, post: review })).toMatchObject({ ok: false, error: { message: "Line is outside the diff." } })
 })
 
 test("GitHub gives a branch its open pull request, and a merged one only while the branch is still at its head", async () => {

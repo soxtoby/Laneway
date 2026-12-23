@@ -1,4 +1,4 @@
-import type { FileListView, PullRequestDetails, PullRequestDiscussion, PullRequestThread } from "@laneway/shared"
+import type { DiffSource, FileListView, PullRequestComment, PullRequestDetails, PullRequestDiscussion, PullRequestThread } from "@laneway/shared"
 import { useMemo, useSyncExternalStore } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import { MarkdownDocument, type MarkdownDocumentReader, pictureSet } from "../diffs/markdown-diff"
@@ -6,7 +6,6 @@ import type { DiffColumnNotes } from "../inspection/diff-column"
 import { FileList } from "../inspection/file-list"
 import type { ColumnInspection, Inspection } from "../inspection/inspection"
 import { useRepositorySnapshot } from "../state/use-snapshot"
-import { Avatar, loginInitial } from "../ui/avatar"
 import { CommitAge } from "../ui/commit-age"
 import { Hint } from "../ui/controls"
 import { baseName } from "../ui/file-paths"
@@ -14,9 +13,13 @@ import { BranchIcon } from "../ui/icons"
 import { Button } from "../ui/kit/Button"
 import { Disclosure, DisclosureHeader, DisclosurePanel } from "../ui/kit/Disclosure"
 import type { ColumnView } from "../workspace/branch-workspace"
-import type { PullRequests } from "./pull-requests"
+import type { OpenPullRequest, PullRequests } from "./pull-requests"
 import { Author, PullRequestStateIcon, pullRequestStateName } from "./pull-requests-panel"
-import { Comment, excerpt, goToThread, threadNotes } from "./review-threads"
+import { type Review, reviewRevision } from "./review"
+import { ReviewButton } from "./review-dialog"
+import { Comment, excerpt, goToThread, ThreadExcerpt, threadNotes, ThreadReply, ThreadStatus, withDrafts } from "./review-threads"
+
+export { ReviewDialogs } from "./review-dialog"
 
 let decisions: Record<NonNullable<PullRequestDetails["reviewDecision"]>, string> = {
     approved: "Approved",
@@ -24,10 +27,20 @@ let decisions: Record<NonNullable<PullRequestDetails["reviewDecision"]>, string>
     "review-required": "Review required",
 }
 
+/** A refresh can leave the old list or some old pages visible while the new comparison loads. */
+function currentRevision(entry?: OpenPullRequest, column?: ColumnInspection) {
+    let revision = entry?.revision
+    let matches = (source?: DiffSource) => source?.kind == "comparison" && reviewRevision(source) == revision
+    let files = column?.files.comparison
+    if (!revision || !column || files?.error || !matches(files?.inventory?.source))
+        return
+    if (Object.values(column.diffs).every(diff => !diff.page || matches(diff.page.source)))
+        return revision
+}
+
 /**
  * A Pull Request Column's pull request: what it proposes, its description, its conversation folded away until asked
- * for, and every file it changes, which open in the diff column as a comparison's do. It only reads, so nothing in it
- * can be chosen to move.
+ * for, and every file it changes, which opens in the diff column as a comparison's does.
  */
 export function PullRequestColumnBody({ pullRequests, inspection, repositoryId, column, inspected, view, onSignIn }: {
     pullRequests: PullRequests
@@ -42,9 +55,9 @@ export function PullRequestColumnBody({ pullRequests, inspection, repositoryId, 
     let snapshot = useRepositorySnapshot(pullRequests, repositoryId)
     let entry = snapshot?.open[column.number]
     let details = entry?.details
-    // A comment on a file goes to where the diff column shows it, once the pull request's files are known to hold its file.
+    let review = entry?.review
+    let revision = currentRevision(entry, inspected)
     let changed = column.comparison ? inspected?.files.comparison?.inventory?.files : undefined
-    let showThread = (thread: PullRequestThread) => goToThread({ pullRequests, inspection, repositoryId, columnId: column.id, number: column.number }, thread)
     return (
         <section className="pull-request-column" aria-label={column.description} {...pictureSet}>
             {snapshot?.status == "signed-out" && (
@@ -67,7 +80,7 @@ export function PullRequestColumnBody({ pullRequests, inspection, repositoryId, 
             {!details && (!snapshot || snapshot.status == "reading" || entry?.loading) && (
                 <p className="pull-request-progress" role="status">Reading pull request…</p>
             )}
-            {details && (
+            {details && review && (
                 <>
                     <div className="pull-request-summary">
                         <p className="pull-request-summary-title">
@@ -89,13 +102,23 @@ export function PullRequestColumnBody({ pullRequests, inspection, repositoryId, 
                             <span className="pull-request-summary-into">into</span>
                             <span>{details.baseRef}</span>
                         </p>
+                        <div className="pull-request-actions">
+                            <Button variant="secondary" onPress={review.comment}>Comment</Button>
+                            <ReviewButton details={details} review={review} revision={revision} />
+                        </div>
                     </div>
                     <section className="pull-request-description" aria-label="Description">
                         {details.body.trim()
                             ? <MarkdownDocument source={details.body} reader={inspection} label="Pull request description" />
                             : <p className="pull-request-empty">No description.</p>}
                     </section>
-                    <Discussion details={details} reader={inspection} shows={path => !!changed?.some(file => file.path == path)} onShow={showThread} />
+                    <Discussion
+                        review={review}
+                        details={details}
+                        reader={inspection}
+                        ready={!!revision}
+                        onShow={thread => goToThread({ pullRequests, inspection, repositoryId, columnId: column.id, number: column.number }, thread)}
+                    />
                 </>
             )}
             {entry?.filesError && (
@@ -134,31 +157,77 @@ export function PullRequestColumnBody({ pullRequests, inspection, repositoryId, 
  * What a Pull Request Column's diff column shows of its pull request among its files' lines: its review threads. A
  * column that isn't a pull request's has none.
  */
-export function usePullRequestNotes(pullRequests: PullRequests, inspection: Inspection, repositoryId: string, column: ColumnView): DiffColumnNotes | undefined {
+export function usePullRequestNotes(
+    pullRequests: PullRequests,
+    inspection: Inspection,
+    repositoryId: string,
+    column: ColumnView,
+    inspected?: ColumnInspection,
+): DiffColumnNotes | undefined {
     let number = column.kind == "pull-request" ? column.number : undefined
-    let details = useSyncExternalStore(
+    let entry = useSyncExternalStore(
         pullRequests.subscribe,
-        () => number == undefined ? undefined : pullRequests.snapshotFor(repositoryId)?.open[number]?.details,
+        () => number == undefined ? undefined : pullRequests.snapshotFor(repositoryId)?.open[number],
     )
+    let { details, review } = entry ?? {}
+    let revision = currentRevision(entry, inspected)
+    let drafts = useSyncExternalStore(review?.subscribe ?? idle, () => review?.snapshot().drafts)
     let columnId = column.id
+    let notes = useMemo(
+        () =>
+            details && review && number != undefined
+                ? threadNotes({ pullRequests, inspection, repositoryId, columnId, number }, details, review, revision)
+                : undefined,
+        [pullRequests, inspection, repositoryId, columnId, number, details, review, revision],
+    )
     return useMemo(
-        () => details && number != undefined ? threadNotes({ pullRequests, inspection, repositoryId, columnId, number }, details) : undefined,
-        [pullRequests, inspection, repositoryId, columnId, number, details],
+        () => notes && review && revision && drafts?.length ? withDrafts(notes, review, revision, drafts) : notes,
+        [notes, review, revision, drafts],
     )
 }
 
+let idle = () => () => {}
+
 interface ThreadPlaces {
-    /** Whether the pull request's files, once listed, hold this one. */
-    shows(path: string): boolean
+    /** Whether the diff column shows the comparison these threads belong to. */
+    ready: boolean
     /** Shows a thread's place in the diff column. */
     onShow(thread: PullRequestThread): void
+}
+
+interface DiscussionCard {
+    id: string
+    comment?: PullRequestComment
+    replies?: PullRequestComment[]
+    threads: PullRequestThread[]
+}
+
+/** A thread can predate its review's submission. Keep the card at the summary, or at the first thread if there's no summary. */
+function discussionCards(entries: PullRequestDiscussion[]) {
+    let cards = new Map<string, DiscussionCard>()
+    for (let entry of entries) {
+        if (entry.kind == "comment") {
+            let id = entry.comment.id
+            let threads = cards.get(id)?.threads ?? []
+            // Reinsert at the summary's position, keeping any earlier threads with it.
+            cards.delete(id)
+            cards.set(id, { id, comment: entry.comment, replies: entry.replies, threads })
+        } else {
+            let { thread } = entry
+            let id = thread.reviewId ?? thread.id
+            let card = cards.get(id) ?? { id, threads: [] }
+            card.threads.push(thread)
+            cards.set(id, card)
+        }
+    }
+    return [...cards.values()]
 }
 
 /**
  * A pull request's conversation, oldest first, shown when asked for: its comments and reviews as they read, and each
  * comment on its diff as one line that goes to the code it's about.
  */
-function Discussion({ details, reader, ...places }: { details: PullRequestDetails; reader: MarkdownDocumentReader } & ThreadPlaces) {
+function Discussion({ details, reader, review, ...places }: { details: PullRequestDetails; reader: MarkdownDocumentReader; review: Review } & ThreadPlaces) {
     let count = details.discussion.reduce(
         (total, entry) => total + (entry.kind == "thread" ? entry.thread.comments.length : 1 + (entry.replies?.length ?? 0)),
         0,
@@ -171,8 +240,21 @@ function Discussion({ details, reader, ...places }: { details: PullRequestDetail
             <DisclosurePanel>
                 {details.discussionTruncated && <p className="pull-request-empty">GitHub holds more of this conversation than shows here.</p>}
                 <ol className="pull-request-discussion">
-                    {details.discussion.map(entry => (
-                        <DiscussionEntry key={entry.kind == "thread" ? entry.thread.id : entry.comment.id} entry={entry} reader={reader} {...places} />
+                    {discussionCards(details.discussion).map(({ id, comment, replies, threads }) => (
+                        <li key={id} className={comment ? "pull-request-comment" : "pull-request-thread"}>
+                            {comment && <Comment comment={comment} reader={reader} />}
+                            {threads.length > 0 && (
+                                <div className="pull-request-code">
+                                    {threads.map(thread => <ThreadRows key={thread.id} thread={thread} reviewer={comment?.author?.login} {...places} />)}
+                                </div>
+                            )}
+                            {replies && (
+                                <div className="pull-request-replies">
+                                    {replies.map(reply => <Comment key={reply.id} comment={reply} reader={reader} />)}
+                                </div>
+                            )}
+                            {comment && <ThreadReply review={review} thread={comment} />}
+                        </li>
                     ))}
                 </ol>
             </DisclosurePanel>
@@ -180,58 +262,43 @@ function Discussion({ details, reader, ...places }: { details: PullRequestDetail
     )
 }
 
-function DiscussionEntry({ entry, reader, shows, onShow }: { entry: PullRequestDiscussion; reader: MarkdownDocumentReader } & ThreadPlaces) {
-    if (entry.kind == "comment") {
-        return (
-            <li className="pull-request-comment">
-                <Comment comment={entry.comment} reader={reader} />
-                {entry.replies && (
-                    <div className="pull-request-replies">
-                        {entry.replies.map(reply => <Comment key={reply.id} comment={reply} reader={reader} />)}
-                    </div>
-                )}
-            </li>
-        )
-    }
-    let { thread } = entry
+function ThreadRows({ thread, reviewer, ready, onShow }: { thread: PullRequestThread; reviewer?: string } & ThreadPlaces) {
     let place = thread.line ? `${thread.path}:${thread.line}` : thread.path
-    let shown = shows(thread.path)
-    return (
-        <li className="pull-request-thread">
-            {thread.comments.map((comment, index) => {
-                let author = comment.author?.login ?? "Someone"
-                return (
-                    // The hint holds the comment as it was written, which the line only starts.
-                    <Hint key={comment.id} text={clip(comment.body.trim(), 1200)} forControl>
-                        <span className="pull-request-thread-row">
-                            <AriaButton
-                                className="pull-request-thread-comment"
-                                aria-label={`Comment by ${author} on ${place}`}
-                                data-reply={index > 0 || undefined}
-                                isDisabled={!shown}
-                                onPress={() => onShow(thread)}
-                            >
-                                {comment.author && <Avatar aria-hidden url={comment.author.avatarUrl} initials={loginInitial(comment.author.login)} />}
-                                <strong>{author}</strong>
-                                <span className="pull-request-thread-text">{excerpt(comment.body)}</span>
-                                {index == 0 && (
-                                    <>
-                                        {thread.resolved && <span className="pull-request-chip">Resolved</span>}
-                                        {thread.outdated && <span className="pull-request-chip">Outdated</span>}
-                                        <span className="pull-request-thread-place">
-                                            {thread.line ? `${baseName(thread.path)}:${thread.line}` : baseName(thread.path)}
-                                        </span>
-                                    </>
-                                )}
-                            </AriaButton>
-                        </span>
-                    </Hint>
-                )
-            })}
-        </li>
-    )
+    return thread.comments.map((comment, index) => (
+        <Hint key={comment.id} text={commentPreview(comment.body)} when={commentClipped} forControl>
+            <span className="pull-request-thread-row">
+                <AriaButton
+                    className="pull-request-thread-comment"
+                    aria-label={`Comment by ${comment.author?.login ?? "Someone"} on ${place}`}
+                    data-reply={index > 0 || undefined}
+                    isDisabled={!ready}
+                    onPress={() => onShow(thread)}
+                >
+                    <ThreadExcerpt comment={comment} reviewer={index == 0 ? reviewer : undefined} />
+                    {index == 0 && (
+                        <>
+                            <ThreadStatus thread={thread} />
+                            <span className="pull-request-thread-place">{baseName(place)}</span>
+                        </>
+                    )}
+                </AriaButton>
+            </span>
+        </Hint>
+    ))
 }
 
-function clip(text: string, length: number) {
-    return text.length > length ? `${text.slice(0, length).trimEnd()}…` : text
+function commentClipped(row: Element) {
+    let text = row.querySelector(".pull-request-thread-text")
+    return !!text && text.scrollWidth > text.clientWidth
+}
+
+/** Preview the opening paragraph. The diff shows the rest, including code blocks and folded details. */
+function commentPreview(body: string) {
+    let opening = body.trimStart().split(/\n\s*\n|<details\b|^ *(?:```|~~~)/im, 1)[0]!
+    let text = excerpt(opening)
+    let limit = 120
+    if (text.length <= limit)
+        return text
+    let space = text.lastIndexOf(" ", limit - 1)
+    return `${text.slice(0, space > 0 ? space : limit - 1)}…`
 }

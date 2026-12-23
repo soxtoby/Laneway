@@ -1,12 +1,16 @@
 import type { BranchGraph, BranchGraphBranchNode, BranchPullRequestsRequest, ProviderError, ProviderRepository, ProviderResult, PullRequestAuthorFilter, PullRequestDetails, PullRequestStateFilter, PullRequestSummary } from "@laneway/shared"
-import { errorMessage } from "../state/notice"
+import { errorMessage, type Notice } from "../state/notice"
 import { sharedSnapshot } from "../state/shared-snapshot"
 import { createStore, type RepositoryStore } from "../state/store"
 import { type BackgroundFetchEnvironment, windowEnvironment } from "../sync/background-fetch"
 import type { BranchWorkspace } from "../workspace/branch-workspace"
 import type { GitHub } from "./github"
+import { createReview, type Review, reviewRevision } from "./review"
 
-type Api = Pick<Window["laneway"], "providerRepository" | "listPullRequests" | "readPullRequest" | "branchPullRequests" | "pullRequestCommits">
+type Api = Pick<
+    Window["laneway"],
+    "providerRepository" | "listPullRequests" | "readPullRequest" | "postPullRequest" | "branchPullRequests" | "pullRequestCommits"
+>
 
 /** The Pull Requests Panel: its filters, and the pull requests they match. */
 export interface PullRequestsPanelView {
@@ -27,6 +31,9 @@ export interface PullRequestsPanelView {
 /** What an open Pull Request Column shows of its pull request. */
 export interface OpenPullRequest {
     details?: PullRequestDetails
+    review?: Review
+    /** The actual comparison for this revision, once both commits are available. */
+    revision?: string
     loading: boolean
     error?: ProviderError
     /** Why the commits its diff runs between couldn't be fetched, so its files may be missing or out of date. */
@@ -77,6 +84,7 @@ export interface PullRequests extends RepositoryStore<PullRequestsSnapshot> {
 
 interface PullRequestsOptions {
     api: Api
+    notify(notice: Notice): void
     columns: Pick<BranchWorkspace, "subscribe" | "snapshot" | "openPullRequest" | "resolvePullRequest">
     github: Pick<GitHub, "subscribe" | "snapshot" | "offerSignIn" | "refresh">
     environment?: BackgroundFetchEnvironment
@@ -98,8 +106,9 @@ interface RepositoryPullRequests {
     /** The branches last asked about, which another read waits for a change in. */
     branchesKey?: string
     open: Record<number, OpenPullRequest>
-    /** The base and head each open pull request's commits were last fetched for. */
-    fetched: Record<number, string>
+    /** Only the latest read may replace a conversation, in particular after a post. */
+    reads: Record<number, symbol>
+    reviews: Map<string, Review>
     /** When everything was last read, in milliseconds since the epoch. */
     readAt: number
 }
@@ -115,19 +124,33 @@ let branchLimit = 500
 let closedPanel: PullRequestsPanelView = { shown: false, author: "others", state: "open", query: "", total: 0, more: false, loading: false }
 let inactive: PullRequestsSnapshot = { status: "reading", panel: closedPanel, branches: {}, open: {} }
 
-export function createPullRequests({ api, columns, github, environment = windowEnvironment() }: PullRequestsOptions): PullRequests {
+export function createPullRequests({ api, columns, github, notify, environment = windowEnvironment() }: PullRequestsOptions): PullRequests {
     let store = createStore<PullRequestsSnapshot>(inactive)
     let states = new Map<string, RepositoryPullRequests>()
     let published = new Map<string, PullRequestsSnapshot>()
     let activeId: string | undefined
     let typing: ReturnType<typeof setTimeout> | undefined
-    let signedIn = () => github.snapshot().state.status == "signed-in"
-    let wasSignedIn = signedIn()
+    let login = () => {
+        let { state } = github.snapshot()
+        return state.status == "signed-in" ? state.account.login : undefined
+    }
+    let signedIn = () => !!login()
+    let lastLogin = login()
 
     function stateFor(repositoryId: string) {
         let state = states.get(repositoryId)
         if (!state) {
-            state = { providerRead: false, panel: { ...closedPanel }, extended: false, listing: 0, branches: {}, open: {}, fetched: {}, readAt: 0 }
+            state = {
+                providerRead: false,
+                panel: { ...closedPanel },
+                extended: false,
+                listing: 0,
+                branches: {},
+                open: {},
+                reads: {},
+                reviews: new Map(),
+                readAt: 0,
+            }
             states.set(repositoryId, state)
         }
         return state
@@ -164,6 +187,7 @@ export function createPullRequests({ api, columns, github, environment = windowE
 
         let remote = graph.selectedRemote ?? null
         if (state.remote !== remote) {
+            resetReads(state)
             state.remote = remote
             state.provider = undefined
             state.providerRead = remote == null
@@ -176,8 +200,12 @@ export function createPullRequests({ api, columns, github, environment = windowE
             let numbers = views.flatMap(view => view.kind == "pull-request" ? [view.number] : [])
             for (let number of Object.keys(state.open).map(Number)) {
                 if (!numbers.includes(number)) {
+                    let entry = state.open[number]
+                    let review = entry?.review?.snapshot()
+                    if (entry?.details && !review?.drafts.length && !review?.summary && !review?.replies.size)
+                        state.reviews.delete(entry.details.id)
                     delete state.open[number]
-                    delete state.fetched[number]
+                    delete state.reads[number]
                 }
             }
             for (let number of numbers) {
@@ -225,11 +253,36 @@ export function createPullRequests({ api, columns, github, environment = windowE
             publish()
     }
 
+    function reviewFor(repositoryId: string, state: RepositoryPullRequests, details: PullRequestDetails) {
+        let existing = state.reviews.get(details.id)
+        if (existing)
+            return existing
+        let { number, id } = details
+        let reviewer = login()!
+        let review = createReview(reviewer, async post => {
+            if (!state.remote || state.open[number]?.review != review)
+                return "Reopen the pull request before posting."
+            let result = await api.postPullRequest(repositoryId, { remote: state.remote, number, id, login: reviewer, post }).catch(failure)
+            if (!result.ok) {
+                rejected(result.error)
+                return result.error.message
+            }
+            if (state.open[number]?.review == review) {
+                let sent = post.kind == "review" ? "Review submitted" : post.kind == "reply" || post.replyTo ? "Reply posted" : "Comment posted"
+                notify({ code: "github.posted", message: `${sent} on #${number}.`, transient: true })
+                void readPullRequest(repositoryId, state, number)
+            }
+        })
+        state.reviews.set(id, review)
+        return review
+    }
+
     async function readPullRequest(repositoryId: string, state: RepositoryPullRequests, number: number) {
+        let read = state.reads[number] = Symbol()
         let remote = state.remote ?? undefined
         let result = await api.readPullRequest(repositoryId, remote, number).catch(failure)
         let entry = state.open[number]
-        if (!entry)
+        if (!entry || state.reads[number] != read)
             return
         if (!result.ok) {
             state.open[number] = { ...entry, loading: false, error: result.error }
@@ -237,13 +290,14 @@ export function createPullRequests({ api, columns, github, environment = windowE
             return shown(repositoryId)
         }
         let details = result.value
-        state.open[number] = { ...entry, details, loading: false, error: undefined }
+        let review = reviewFor(repositoryId, state, details)
+        // Either tip moving requires a fresh merge base. Drafts only go stale if the comparison itself changes.
+        let revision = entry.details?.baseObjectId == details.baseObjectId && entry.details.headObjectId == details.headObjectId ? entry.revision : undefined
+        state.open[number] = { ...entry, details, review, revision, loading: false, error: undefined }
         shown(repositoryId)
         columns.resolvePullRequest(repositoryId, number, { title: details.title })
 
-        // Its files change only when its head or base does.
-        let key = `${details.baseObjectId}..${details.headObjectId}`
-        if (state.fetched[number] == key)
+        if (revision)
             return
         let commits = await api.pullRequestCommits(repositoryId, {
             remote,
@@ -252,11 +306,10 @@ export function createPullRequests({ api, columns, github, environment = windowE
             baseObjectId: details.baseObjectId,
         }).catch(failure)
         let current = state.open[number]
-        if (!current)
+        if (!current || state.reads[number] != read)
             return
         if (commits.ok) {
-            state.fetched[number] = key
-            state.open[number] = { ...current, filesError: undefined }
+            state.open[number] = { ...current, revision: reviewRevision(commits.value), filesError: undefined }
             columns.resolvePullRequest(repositoryId, number, {
                 title: details.title,
                 range: { ...commits.value, baseRef: details.baseRef, headRef: details.headRef },
@@ -341,23 +394,28 @@ export function createPullRequests({ api, columns, github, environment = windowE
         }, pause)
     }
 
+    function resetReads(state: RepositoryPullRequests) {
+        state.listing++
+        state.next = undefined
+        state.extended = false
+        state.panel = { ...state.panel, pullRequests: undefined, total: 0, more: false, loading: false, error: undefined }
+        state.branches = {}
+        state.branchesKey = undefined
+        state.open = {}
+        state.reads = {}
+        state.readAt = 0
+    }
+
     let stops = [
         columns.subscribe(sync),
         github.subscribe(() => {
-            if (signedIn() == wasSignedIn)
+            if (login() == lastLogin)
                 return
-            wasSignedIn = signedIn()
+            lastLogin = login()
             // Nothing read as one account shows for another, or once signed out.
             for (let state of states.values()) {
-                state.listing++
-                state.next = undefined
-                state.extended = false
-                state.panel = { ...state.panel, pullRequests: undefined, total: 0, more: false, loading: false, error: undefined }
-                state.branches = {}
-                state.branchesKey = undefined
-                state.open = {}
-                state.fetched = {}
-                state.readAt = 0
+                resetReads(state)
+                state.reviews.clear()
             }
             sync()
         }),
@@ -402,8 +460,7 @@ export function createPullRequests({ api, columns, github, environment = windowE
             let entry = state?.open[number]
             if (!activeId || !state || !entry || entry.loading)
                 return
-            state.open[number] = { ...entry, loading: true, error: undefined, filesError: undefined }
-            delete state.fetched[number]
+            state.open[number] = { ...entry, loading: true, error: undefined, filesError: undefined, revision: undefined }
             publish()
             void readPullRequest(activeId, state, number)
         },

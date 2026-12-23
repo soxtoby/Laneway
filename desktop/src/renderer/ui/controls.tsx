@@ -80,6 +80,8 @@ interface HintProps {
     placement?: TooltipProps["placement"]
     /** The hint is the wrapped control's own, shown over it even while it is disabled, which a control's tooltip isn't. */
     forControl?: boolean
+    /** Checked once the pointer settles, so rows can test for overflow without measuring on every render. */
+    when?: (target: Element) => boolean
     /** React Aria's tooltip delay after the pointer settles, in milliseconds; a child that exists to be read shortens it. */
     delay?: number
     children: ReactElement<HTMLAttributes<HTMLElement>>
@@ -90,7 +92,7 @@ interface HintProps {
  * descendant without one, buttons included, so a hint shows only while the pointer rests on its child but not
  * on a control or another hint inside it, which shows its own.
  */
-export function Hint({ text, placement, forControl, delay, children }: HintProps) {
+export function Hint({ text, placement, forControl, when, delay, children }: HintProps) {
     let triggerRef = useRef<HintTrigger>(null)
     let resting = useRef(false)
     let opened = useRef(false)
@@ -107,6 +109,8 @@ export function Hint({ text, placement, forControl, delay, children }: HintProps
         clearTimeout(settleRef.current)
         if (now) {
             settleRef.current = setTimeout(() => {
+                if (when && (!trigger.anchor.current || !when(trigger.anchor.current)))
+                    return
                 opened.current = true
                 trigger.state.open()
             }, settleDelay)
