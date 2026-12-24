@@ -89,8 +89,6 @@ export interface FileDiffRequest {
     path: string
     /** Show a path outside a comparison's changes as read-only context. */
     unchanged?: boolean
-    /** Mark which lines of a different view still belong to the original comparison patch. */
-    checkPatch?: boolean
     view?: DiffView
     entireFile?: boolean
     /** Compares lines without their whitespace, so changes to it alone don't show and its lines can't be chosen. */
@@ -107,21 +105,49 @@ export interface DiffLine {
     text: string
     oldLine?: number
     newLine?: number
-    /** A review can target this line on its side of the original patch, when checkPatch was requested. */
-    inPatch?: boolean
     hunk: number
 }
 
+/** Inclusive line-number ranges on each side of a file's standard `--unified=3` patch. */
+export interface PatchLines {
+    /** Deleted lines on the old side. */
+    old: [number, number][]
+    /** Added and context lines on the new side. */
+    new: [number, number][]
+}
+
+export interface PatchLinesRequest {
+    source: DiffSource
+    path: string
+    oldPath?: string
+}
+
+export type PatchLinesResult = { ok: true; patch: PatchLines } | { ok: false; error: EntryError }
+
+export function addPatchRange(ranges: [number, number][], line: number) {
+    let last = ranges.at(-1)
+    if (last && line >= last[0] && line <= last[1] + 1)
+        last[1] = Math.max(last[1], line)
+    else
+        ranges.push([line, line])
+}
+
+/** Whether a line on `side` belongs to `patch`. */
+export function hasPatchLine(patch: PatchLines, side: "old" | "new", line: number) {
+    return patch[side].some(([start, end]) => line >= start && line <= end)
+}
+
 /** Context and additions target the new side. Only a deletion can match an old line number. */
-export function indexPatchLines(lines: DiffLine[]) {
-    let deletions = new Map<number, DiffLine>(), current = new Map<number, DiffLine>()
+export function patchLinesFromDiff(lines: DiffLine[]): PatchLines {
+    let old: [number, number][] = []
+    let current: [number, number][] = []
     for (let line of lines) {
         if (line.newLine != undefined)
-            current.set(line.newLine, line)
+            addPatchRange(current, line.newLine)
         else if (line.oldLine != undefined)
-            deletions.set(line.oldLine, line)
+            addPatchRange(old, line.oldLine)
     }
-    return (old?: number, next?: number) => next != undefined ? current.get(next) : old != undefined ? deletions.get(old) : undefined
+    return { old, new: current }
 }
 
 export interface FileDiffPage {
@@ -130,8 +156,6 @@ export interface FileDiffPage {
     view: DiffView
     entireFile?: boolean
     ignoreWhitespace?: boolean
-    /** Keep checking the original patch when expanding hidden lines. */
-    checkPatch?: boolean
     version: string
     lines: DiffLine[]
     nextOffset?: number
@@ -250,13 +274,18 @@ export let FileDiffRequestSchema = z.object({
     source: DiffSourceSchema,
     path: z.string().min(1),
     unchanged: z.boolean().optional(),
-    checkPatch: z.boolean().optional(),
     view: z.enum(["combined", "staged", "unstaged", "base", "ours", "theirs"]).optional(),
     entireFile: z.boolean().optional(),
     ignoreWhitespace: z.boolean().optional(),
     offset: z.number().int().nonnegative().optional(),
     inventoryVersion: z.string().optional(),
     expectedVersion: z.string().optional(),
+})
+
+export let PatchLinesRequestSchema = z.object({
+    source: DiffSourceSchema,
+    path: z.string().min(1),
+    oldPath: z.string().min(1).optional(),
 })
 
 export let FileImageRequestSchema = z.object({

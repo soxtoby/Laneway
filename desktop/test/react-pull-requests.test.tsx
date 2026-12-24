@@ -151,6 +151,12 @@ describe("React pull requests", () => {
             oldLine: 5,
             hunk: 0,
         }, { id: 6, kind: "addition" as const, text: "    expect(gears).toBe(3)", newLine: 5, hunk: 0 }]
+        let patchReads = 0
+        // Original --unified=3 patch covers lines 2..6 (new) and deleted line 5 (old), not line 1 or shifted deletion line 4.
+        api.readPatchLines = async () => {
+            patchReads++
+            return { ok: true, patch: { old: [[5, 5]], new: [[2, 6]] } }
+        }
         let read = api.readFileDiff
         api.readFileDiff = async (id, requestId, request) => {
             let result = await read(id, requestId, request)
@@ -158,24 +164,29 @@ describe("React pull requests", () => {
                 let whole = request.entireFile
                 result.page.entireFile = whole
                 result.page.ignoreWhitespace = request.ignoreWhitespace
-                result.page.checkPatch = request.checkPatch
                 result.page.version = JSON.stringify([whole, request.ignoreWhitespace])
-                result.page.lines = [
-                    { id: 0, kind: "hunk", text: whole ? "@@ -1,6 +1,6 @@" : "@@ -2,5 +2,5 @@", hunk: 0 },
-                    ...whole ? [context(1, 'test("counts", () => {')] : [],
-                    ...patch,
-                    { ...context(6, "})"), id: 7 },
-                ]
+                let lines = request.ignoreWhitespace
+                    ? [
+                        { id: 0, kind: "hunk" as const, text: whole ? "@@ -1,6 +1,6 @@" : "@@ -3,4 +3,4 @@", hunk: 0 },
+                        ...whole ? [context(1, 'test("counts", () => {'), context(2, "    let gears = 1")] : [],
+                        context(3, "    gears++"),
+                        // Shifted deletion on old line 4 is not in the original patch; line 2 was hidden by Ignore whitespace.
+                        { id: 4, kind: "deletion" as const, text: "    gears++", oldLine: 4, hunk: 0 },
+                        { id: 5, kind: "addition" as const, text: "    gears++", newLine: 4, hunk: 0 },
+                        { id: 6, kind: "addition" as const, text: "    expect(gears).toBe(3)", newLine: 5, hunk: 0 },
+                        { ...context(6, "})"), id: 7 },
+                    ]
+                    : [
+                        { id: 0, kind: "hunk" as const, text: whole ? "@@ -1,6 +1,6 @@" : "@@ -2,5 +2,5 @@", hunk: 0 },
+                        ...whole ? [context(1, 'test("counts", () => {')] : [],
+                        ...patch,
+                        { ...context(6, "})"), id: 7 },
+                    ]
+                result.page.lines = lines
                 // The first page ends between a deletion and its replacement. The test shows both.
                 if (!whole && !request.ignoreWhitespace) {
                     result.page.nextOffset = 5
                     result.page.lines = result.page.lines.slice(0, 5)
-                }
-                if (request.checkPatch) {
-                    result.page.lines = result.page.lines.map(line => ({
-                        ...line,
-                        inPatch: line.kind == "deletion" ? !request.ignoreWhitespace : !!line.newLine && (line.newLine > 1 || request.ignoreWhitespace),
-                    }))
                 }
             }
             return result
@@ -211,21 +222,24 @@ describe("React pull requests", () => {
         await app.act(() => app.controller.inspection.toggleIgnoreWhitespace())
         await settle(app)
         let root = file.querySelector(".pierre-diff")!.shadowRoot!
-        expect(root.querySelector('[aria-label="Add review comment on deletion line 5"]') == null).toBe(true)
+        expect(root.querySelector('[aria-label="Add review comment on deletion line 4"]') == null).toBe(true)
         expect(root.querySelector('[aria-label="Add review comment on addition line 5"]')).not.toBeNull()
         expect(file.querySelector(".review-reply textarea")).not.toBeNull()
-        // A whitespace change on line 1 belongs to the original patch, outside the compact patch shown now.
+        // Line 2 belongs to the original patch, hidden by Ignore whitespace until the gap opens.
         await click(file, "Show entire files")
         await settle(app)
-        let expanded = () => file.querySelector(".pierre-diff")?.shadowRoot?.querySelector("[data-column-number='1'] .add-note")
+        let expanded = () => file.querySelector(".pierre-diff")?.shadowRoot?.querySelector("[data-column-number='2'] .add-note")
         let expand = file.querySelector(".pierre-diff")!.shadowRoot!.querySelector<HTMLElement>(".expand-context")!
         await app.act(() => press(expand))
         await settle(app)
         expect(expanded() != null).toBe(true)
+        expect(file.querySelector(".pierre-diff")?.shadowRoot?.querySelector("[data-column-number='1'] .add-note") == null).toBe(true)
         await click(file, "Show tests")
         await settle(app)
         expect(button(file, "counts").getAttribute("aria-expanded")).toBe("true")
         expect(expanded() != null).toBe(true)
+        // Patch line ranges are read once and cached across view switches.
+        expect(patchReads).toBe(1)
     })
 
     test("a rendered PR diff drops the previous document while reading a new revision", async () => {

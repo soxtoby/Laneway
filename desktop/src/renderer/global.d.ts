@@ -1,5 +1,5 @@
 import type { Appearance, AuthorIdentitySettings, BranchGraphResult, BranchHistoryRequest, BranchHistoryResult, EntryDefaults, EntryProgress, EntryResult, RepositoryGraphSettings, RepositoryImageFile, ScriptFile, ScriptRunResult, SettingsState, Workspace } from "@laneway/shared"
-import type { ChangedWorktreesResult, ChangesRequest, ChangesResult, CommitDetails, ComparisonCommitResult, ComparisonRefsResult, FileDiffRequest, FileDiffResult, FileImageRequest, FileImageResult, FileListView, FileVersionRequest, FileVersionResult, RemoteImageResult } from "@laneway/shared"
+import type { ChangedWorktreesResult, ChangesRequest, ChangesResult, CommitDetails, ComparisonCommitResult, ComparisonRefsResult, FileDiffRequest, FileDiffResult, FileImageRequest, FileImageResult, FileListView, FileVersionRequest, FileVersionResult, PatchLinesRequest, PatchLinesResult, RemoteImageResult } from "@laneway/shared"
 import type { WorktreeActionResult, WorktreePreviewResult, WorktreeRequest } from "@laneway/shared"
 import type { GenerateTour, TourCheckResult, TourImageResult, TourOpenResult, TourProgress, TourSettings } from "@laneway/shared"
 import type { AIOptions, AISettings, CommitDraft, LocalActionResult, LocalRequest } from "@laneway/shared"
@@ -96,6 +96,8 @@ declare global {
             readChangedWorktrees(repositoryId: string): Promise<ChangedWorktreesResult>
             readFileHistory(repositoryId: string, requestId: string, request: FileHistoryRequest): Promise<FileHistoryResult>
             readFileDiff(repositoryId: string, requestId: string, request: FileDiffRequest): Promise<FileDiffResult>
+            /** Line-number ranges in a comparison file's standard `--unified=3` patch. */
+            readPatchLines(repositoryId: string, requestId: string, request: PatchLinesRequest): Promise<PatchLinesResult>
             readFileImage(repositoryId: string, requestId: string, request: FileImageRequest): Promise<FileImageResult>
             /** One version of any file as a side of a comparison has it, changed or not. */
             readFileVersion(repositoryId: string, requestId: string, request: FileVersionRequest): Promise<FileVersionResult>

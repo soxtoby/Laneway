@@ -1,15 +1,24 @@
-import { type DiffLine, indexPatchLines } from "@laneway/shared"
+import { addPatchRange, type DiffLine, type PatchLines } from "@laneway/shared"
 import { createHash } from "node:crypto"
 import { StringDecoder } from "node:string_decoder"
 
-/** Match only the displayed page as the original patch streams past, regardless of where its hunks fall. */
-export function originalPatch(lines: DiffLine[]) {
-    let displayed = indexPatchLines(lines)
-    return patchCollector(0, false, (old, next) => {
-        let line = displayed(old, next)
-        if (line)
-            line.inPatch = true
+/** Collects the line-number ranges of a `--unified=3` patch as it streams past, retaining no line text. */
+export function patchLinesCollector() {
+    let old: [number, number][] = []
+    let current: [number, number][] = []
+    let collector = patchCollector(0, false, (oldLine, nextLine) => {
+        if (nextLine != undefined)
+            addPatchRange(current, nextLine)
+        else if (oldLine != undefined)
+            addPatchRange(old, oldLine)
     })
+    return {
+        write: collector.write,
+        finish(): PatchLines {
+            collector.finish()
+            return { old, new: current }
+        },
+    }
 }
 
 // Retain one page, even when Git produces a multi-gigabyte patch or one huge line.

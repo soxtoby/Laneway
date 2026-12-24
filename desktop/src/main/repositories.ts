@@ -1,6 +1,6 @@
 import { GitError, type GitInstallation, type GitTask, inferCloneDirectoryName, initializeRepository, openRepository, type RepositoryGit, selectGit, startCloneRepository } from "@laneway/git"
 import { defaultSettingsPath, readSettings, SettingsError, WorkspaceStateError, writeSettings } from "@laneway/settings"
-import type { Appearance, AuthorIdentitySettings, BranchGraph, BranchGraphReadOptions, BranchHistoryPage, BranchHistoryRequest, ChangesRequest, EntryError, FileDiffRequest, FileImageRequest, FileListView, FileVersionRequest, RepositoryGraphSettings, RepositoryInfo, SettingsState } from "@laneway/shared"
+import type { Appearance, AuthorIdentitySettings, BranchGraph, BranchGraphReadOptions, BranchHistoryPage, BranchHistoryRequest, ChangesRequest, EntryError, FileDiffRequest, FileImageRequest, FileListView, FileVersionRequest, PatchLinesRequest, RepositoryGraphSettings, RepositoryInfo, SettingsState } from "@laneway/shared"
 import type { FileHistoryRequest } from "@laneway/shared"
 import { type AISettings, defaultFileListView, type GitHubSettings, type TourSettings } from "@laneway/shared"
 import { basename, dirname, resolve } from "node:path"
@@ -244,6 +244,10 @@ export class OpenRepositories {
 
     readFileDiff(repositoryId: string, requestId: string, request: FileDiffRequest) {
         return this.trackInspection(repositoryId, requestId, () => this.requireRepository(repositoryId).git.startReadFileDiff(request))
+    }
+
+    readPatchLines(repositoryId: string, requestId: string, request: PatchLinesRequest) {
+        return this.trackInspection(repositoryId, requestId, () => this.requireRepository(repositoryId).git.startReadPatchLines(request))
     }
 
     readFileImage(repositoryId: string, requestId: string, request: FileImageRequest) {

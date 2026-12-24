@@ -435,12 +435,12 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
         try {
             let includeIgnored = group == "working" && state.showIgnored
             let refresh = paths?.length && files.inventory ? { version: files.inventory.version, paths } : undefined
-            // A review thread can be on any changed file. Only a path missing from the whole list is unchanged.
+            // The desktop file list is virtualized and doesn't paginate comparisons, so always list every changed file.
             let result = await api.readChanges(repositoryId, requestId(state, group), {
                 source,
                 includeIgnored,
                 refresh,
-                ...state.review && { allFiles: true },
+                ...(source.kind == "comparison" || source.kind == "refs" ? { allFiles: true } : {}),
             })
             if (state.generations[group] != generation)
                 return
@@ -570,7 +570,6 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
                     if (state)
                         dispose(states, state)
                     state = createState(repositoryId, column.id, worktreePath)
-                    state.review = column.review
                     states.set(column.id, state)
                     changed = true
                     void readWorkingFor(repositoryId, state, false, undefined, column.hidden)

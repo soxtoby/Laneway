@@ -1,10 +1,10 @@
-import { type ChangedFile, type DiffLine, type DiffView, type FileDiffPage, type FileImagePage, type FileVersion, type RemoteImageResult, unchangedFile } from "@laneway/shared"
+import { type ChangedFile, type DiffLine, type DiffView, type FileDiffPage, type FileImagePage, type FileVersion, type PatchLines, type RemoteImageResult, unchangedFile } from "@laneway/shared"
+import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
 import type { DiffSide } from "../diffs/diff-navigation"
-import type { DiffContext } from "../diffs/diff-patch"
 import { type ImageDiffMode, rememberImageMode } from "../diffs/image-files"
 import { type MarkdownVersions, type MarkdownView, rememberMarkdownView } from "../diffs/markdown-files"
 import type { TestView } from "../diffs/test-files"
-import { readDiffContext, readDiffImage, readFileVersion, readMarkdownVersions } from "./diff-readers"
+import { readDiffContext, readDiffImage, readFileVersion, readMarkdownVersions, readPatchLines } from "./diff-readers"
 import { type FileFilter, fileKind, matchesFilter } from "./file-list-view"
 import type { FilesState } from "./inspection"
 import { createDiffSession, type FileDiffState, unread } from "./inspection-diff-session"
@@ -71,8 +71,6 @@ export interface DiffColumnState<Column> {
 
 /** What a column's diffs keep, which only they change. */
 export interface DiffsState<Column> {
-    /** Only a pull request needs the original patch alongside a differently rendered comparison. */
-    review?: boolean
     /** Open diffs by `diffKey`. */
     diffs: Record<string, FileDiffState>
     session: ReturnType<typeof createDiffSession>
@@ -140,7 +138,9 @@ export interface ColumnDiffs {
     /** Discards a Working Changes diff's chosen lines, with Undo while the notice shows. */
     discardLines(columnId: string, key: string): Promise<void>
     /** Reads the whole file around a diff page, so the lines between its hunks can show. */
-    readContext(page: FileDiffPage, signal: AbortSignal): Promise<DiffContext>
+    readContext(page: FileDiffPage, signal: AbortSignal): Promise<FileDiffLoadedChangedFiles>
+    /** Reads the standard `--unified=3` line ranges for a comparison file. */
+    readPatchLines(page: FileDiffPage, signal: AbortSignal): Promise<PatchLines>
     /** Reads a changed picture's old and new versions; `fetchLfs` downloads them through Git LFS. */
     readImage(page: FileDiffPage, signal: AbortSignal, fetchLfs?: boolean): Promise<FileImagePage>
     /** Compares a picture another way; every picture opens in the last mode chosen until Laneway restarts. */
@@ -205,6 +205,7 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
     let wrapLines = true
     let ignoreWhitespace = false
     let diffViews = new WeakMap<FileDiffState, FileDiffState>()
+    let patchCache = new Map<string, Promise<PatchLines>>()
 
     // A diff's reads and choices change it in place, so the snapshot shows a copy, kept until the diff changes again:
     // a view can then skip the diffs that didn't change, which in a large diff column is nearly all of them.
@@ -229,7 +230,6 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
             inventoryVersion: files?.inventory?.version,
             workingVersions: files?.inventory?.workingVersions,
             entireFile: state.diffColumn?.entireFiles,
-            checkPatch: state.review && (ignoreWhitespace || state.diffColumn?.entireFiles),
             ...(ignoreWhitespace ? { ignoreWhitespace } : {}),
             unavailable: !!files?.error,
         }
@@ -569,6 +569,8 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
         },
 
         readContext: (page, signal) => readDiffContext(api, activeId() ?? "", page, signal),
+
+        readPatchLines: (page, signal) => readPatchLines(api, activeId() ?? "", page, signal, patchCache),
 
         readImage: (page, signal, fetchLfs) => readDiffImage(api, activeId() ?? "", page, signal, fetchLfs),
 

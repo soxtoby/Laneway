@@ -1,8 +1,8 @@
-import type { BranchGraphReadOptions, BranchHistoryRequest, ChangesRequest, ComparisonRef, DiffSource, FileDiffRequest, FileImageRequest, FileVersionRequest } from "@laneway/shared"
+import type { BranchGraphReadOptions, BranchHistoryRequest, ChangesRequest, ComparisonRef, DiffSource, FileDiffRequest, FileImageRequest, FileVersionRequest, PatchLinesRequest } from "@laneway/shared"
 import { access, lstat, mkdir, readdir, readFile, realpath } from "node:fs/promises"
 import { isAbsolute, resolve } from "node:path"
 import { type BranchGraphReadCache, startBranchGraphRead, startBranchHistoryRead } from "./branch-graph"
-import { type ChangesReadCache, readWorkingVersion, startChangesRead, startFileDiffRead, startFileImageRead, startFileVersionRead } from "./changes"
+import { type ChangesReadCache, readWorkingVersion, startChangesRead, startFileDiffRead, startFileImageRead, startFileVersionRead, startPatchLinesRead } from "./changes"
 import { readCommitDetails } from "./commit-details"
 import { conflictComparisonSource, conflictHistoryRequest, projectConflictGraph } from "./conflict-graph"
 import { temporaryBranchPrefix } from "./conflicts"
@@ -125,6 +125,15 @@ export class RepositoryGit {
                 (cwd, args, onOutput, input) => startGitProcess({ installation: this.descriptor.git, cwd, args, readOnly: true, onOutput, input }),
                 prepared,
                 this.changesCache,
+            ))
+    }
+
+    startReadPatchLines(request: PatchLinesRequest) {
+        return this.withConflictComparison(request, prepared =>
+            startPatchLinesRead(
+                this.readDescriptor,
+                (cwd, args, onOutput, input) => startGitProcess({ installation: this.descriptor.git, cwd, args, readOnly: true, onOutput, input }),
+                prepared,
             ))
     }
 

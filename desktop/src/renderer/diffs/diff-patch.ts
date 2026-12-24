@@ -1,26 +1,12 @@
-import { type DiffLine, type FileDiffPage, indexPatchLines } from "@laneway/shared"
-import { type FileDiffLoadedChangedFiles, processFile } from "@pierre/diffs"
-
-export interface DiffContext extends FileDiffLoadedChangedFiles {
-    /** Lines in the original patch, including those hidden by Ignore whitespace. */
-    patch?: DiffLine[]
-}
+import type { DiffLine, FileDiffPage } from "@laneway/shared"
+import { processFile } from "@pierre/diffs"
 
 export type NoteAction = (target: { path: string; side: "old" | "new"; line: number; code: string }) => void
 
-/** Source rows come from Git. Only Test Diffs need to match synthesized rows back to the file's patch. */
-export function lineNotes(page: FileDiffPage, add?: NoteAction, testPatch?: DiffLine[]) {
-    if (!add)
-        return
-    let lookup = testPatch && indexPatchLines(testPatch)
-    return (row: DiffLine) => {
-        let source = lookup ? lookup(row.oldLine, row.newLine) : row
-        if (!source || (page.entireFile || page.ignoreWhitespace) && !source.inPatch)
-            return
-        let line = row.newLine ?? row.oldLine
-        if (line != undefined)
-            return () => add({ path: page.file.path, side: row.newLine == undefined ? "old" : "new", line, code: row.text })
-    }
+/** Per-file line-comment hook passed to `DiffLines`, already gated to the original `--unified=3` patch. */
+export interface LineNoteAction {
+    accepts(side: "old" | "new", line: number): boolean
+    add(side: "old" | "new", line: number, code: string): void
 }
 
 // Rebuild only the loaded patch, retaining Git's line numbers and hunk boundaries.

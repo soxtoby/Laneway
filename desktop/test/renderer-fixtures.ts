@@ -1,4 +1,4 @@
-import type { BranchGraph, BranchHistoryRequest, BranchHistoryResult, ChangedFile, FileDiffPage, GitHubState, Workspace } from "@laneway/shared"
+import { type BranchGraph, type BranchHistoryRequest, type BranchHistoryResult, type ChangedFile, type FileDiffPage, type GitHubState, patchLinesFromDiff, type Workspace } from "@laneway/shared"
 
 /** A worktree column on a branch with one commit, whose Working Changes and commit both change the files at `paths`. */
 export function inspectionScenario(paths = ["src/file.txt", "other.txt"]) {
@@ -58,6 +58,7 @@ export function inspectionScenario(paths = ["src/file.txt", "other.txt"]) {
                 selectable: !request.view || ["combined", "staged", "unstaged"].includes(request.view),
             },
         }),
+        readPatchLines: async () => ({ ok: true, patch: patchLinesFromDiff(page.lines) }),
         readBranchHistory: async () => ({
             ok: true,
             page: {
@@ -253,6 +254,7 @@ export function fakeLaneway(overrides: Partial<Window["laneway"]> = {}): Window[
         readChangedWorktrees: async () => ({ ok: true, changes: { count: 0, version: "clean" } }),
         markChangesSeen: async () => {},
         readFileDiff: async () => ({ ok: false, error: { code: "git.command-failed", message: "Diff unavailable" } }),
+        readPatchLines: async () => ({ ok: false, error: { code: "git.command-failed", message: "Patch unavailable" } }),
         readFileImage: async () => ({ ok: false, error: { code: "git.command-failed", message: "Image unavailable" } }),
         readFileVersion: async () => ({ ok: false, error: { code: "git.command-failed", message: "File unavailable" } }),
         cancelInspection: async () => false,

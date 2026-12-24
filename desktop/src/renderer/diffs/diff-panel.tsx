@@ -1,12 +1,13 @@
-import type { DiffLayout, FileDiffPage, FileImagePage } from "@laneway/shared"
-import { createContext, Fragment, type ReactNode, type Ref, useContext, useRef, useState, useSyncExternalStore } from "react"
+import { type DiffLayout, type FileDiffPage, type FileImagePage, hasPatchLine, type PatchLines, patchLinesFromDiff } from "@laneway/shared"
+import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
+import { createContext, Fragment, type ReactNode, type Ref, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { Button as AriaButton, ToggleButton } from "react-aria-components"
 import { ChevronDownIcon, EntireFileIcon, ImageModeIcon, RenderedMarkdownIcon, SplitDiffIcon, TestsIcon, WhitespaceIcon, WrapLinesIcon } from "../ui/icons"
 import { Button } from "../ui/kit/Button"
 import { Menu, MenuItem, MenuTrigger } from "../ui/kit/Menu"
 import { Tooltip, TooltipTrigger } from "../ui/kit/Tooltip"
 import { DiffLines } from "./diff-lines"
-import { type DiffContext, lineNotes, type NoteAction } from "./diff-patch"
+import type { LineNoteAction, NoteAction } from "./diff-patch"
 import { annotationSlot, type DiffAnnotation, type DiffLinesProps, holdLine, holdReadLine } from "./diff-renderer"
 import { ImageDiff, imageKey } from "./image-diff"
 import { type ImageDiffMode, imageModes, isComparableImage, isImagePath, preferredImageMode, visibleSummary } from "./image-files"
@@ -59,7 +60,9 @@ export interface DiffController extends MarkdownReader {
     readDiff(columnId: string, key: string, more?: boolean): void
     cancelDiff(columnId: string, key: string): void
     /** Reads the whole file around a page, so hidden lines between hunks can be shown. */
-    readContext(page: FileDiffPage, signal: AbortSignal): Promise<DiffContext>
+    readContext(page: FileDiffPage, signal: AbortSignal): Promise<FileDiffLoadedChangedFiles>
+    /** Reads the standard `--unified=3` line ranges for a comparison file; absent where diffs aren't reviewable. */
+    readPatchLines?(page: FileDiffPage, signal: AbortSignal): Promise<PatchLines>
     readImage(page: FileDiffPage, signal: AbortSignal, fetchLfs?: boolean): Promise<FileImagePage>
     selectLines(columnId: string, key: string, lineIds: number[]): void
     setImageMode(columnId: string, key: string, mode: ImageDiffMode): void
@@ -398,6 +401,18 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
         && page.lines.some(line => line.kind == "addition" || line.kind == "deletion")
     let summary = page ? visibleSummary(page) : []
     let selection = selectable ? diff.selection : undefined
+    let path = diff.page?.file.path
+    let patch = usePatchLines(diff.page, !!noteAction && !image && !markdown, controller.readPatchLines)
+    let lineNoteAction = useMemo<LineNoteAction | undefined>(
+        () =>
+            noteAction && patch && path != undefined
+                ? {
+                    accepts: (side, line) => hasPatchLine(patch, side, line),
+                    add: (side, line, code) => noteAction({ path, side, line, code }),
+                }
+                : undefined,
+        [noteAction, patch, path],
+    )
     let lineProps = {
         layout,
         wrap: wrapLines,
@@ -439,12 +454,12 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
                         : markdown
                         ? <MarkdownDiff page={page} layout={layout} reader={controller} />
                         : tests
-                        ? <TestDiff {...lineProps} page={page} noteAction={noteAction} showLines={() => controller.setTestView?.(columnId, id, "source")} />
+                        ? <TestDiff {...lineProps} page={page} noteAction={lineNoteAction} showLines={() => controller.setTestView?.(columnId, id, "source")} />
                         : (
                             <DiffLines
                                 {...lineProps}
                                 page={page}
-                                noteAction={lineNotes(page, noteAction)}
+                                noteAction={lineNoteAction}
                                 annotations={rows.length ? rows : undefined}
                                 onAnnotationsPlaced={setDrawn}
                             />
@@ -462,6 +477,39 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
             )}
         </section>
     )
+}
+
+/**
+ * Line ranges in the original `--unified=3` patch for a reviewable diff. A complete compact diff already is that
+ * patch; whole-file, ignore-whitespace, and multi-page diffs read the ranges once per file.
+ */
+function usePatchLines(page: FileDiffPage | undefined, active: boolean, read?: DiffController["readPatchLines"]) {
+    let needsRead = active && !!page && page.file.status != "unchanged" && (!!page.entireFile || !!page.ignoreWhitespace || page.nextOffset != undefined)
+    let key = needsRead && page?.source.kind == "comparison"
+        ? `${page.source.fromObjectId}:${page.source.toObjectId}:${page.file.oldPath ?? ""}:${page.file.path}`
+        : undefined
+    let [loaded, setLoaded] = useState<{ key: string; patch: PatchLines }>()
+    let current = useEffectEvent(() => ({ page, read }))
+    useEffect(() => {
+        if (!key)
+            return
+        let { page, read } = current()
+        if (!page || !read)
+            return
+        let controller = new AbortController()
+        void read(page, controller.signal)
+            .then(patch => {
+                if (!controller.signal.aborted)
+                    setLoaded({ key, patch })
+            })
+            .catch(() => {})
+        return () => controller.abort()
+    }, [key])
+    if (!active || !page || page.file.status == "unchanged")
+        return undefined
+    if (!needsRead)
+        return patchLinesFromDiff(page.lines)
+    return key != undefined && loaded?.key == key ? loaded.patch : undefined
 }
 
 /**

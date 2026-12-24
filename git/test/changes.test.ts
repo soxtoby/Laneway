@@ -1,4 +1,4 @@
-import type { ComparisonRef, DiffSource } from "@laneway/shared"
+import { type ComparisonRef, type DiffSource, hasPatchLine } from "@laneway/shared"
 import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -28,19 +28,22 @@ describe("branch tip comparisons", () => {
         let original = await api.startReadFileDiff(request).result
         expect(original.lines.find(line => line.kind == "deletion")?.oldLine).toBe(1)
 
-        let ignoring = { ...request, ignoreWhitespace: true, checkPatch: true }
+        let patch = await api.startReadPatchLines(request).result
+        let inPatch = (line: { kind: string; oldLine?: number; newLine?: number }) =>
+            line.newLine != undefined ? hasPatchLine(patch, "new", line.newLine) : line.oldLine != undefined && hasPatchLine(patch, "old", line.oldLine)
+
+        let ignoring = { ...request, ignoreWhitespace: true }
         let compact = await api.startReadFileDiff(ignoring).result
-        expect(compact.checkPatch).toBe(true)
         let shifted = compact.lines.find(line => line.kind == "deletion")
         expect(shifted?.oldLine).toBe(9)
-        expect(shifted?.inPatch).toBeFalsy()
-        expect(compact.lines.filter(line => line.inPatch && line.kind != "context").map(line => line.text)).toEqual(["old", "new"])
+        expect(inPatch(shifted!)).toBe(false)
+        expect(compact.lines.filter(line => inPatch(line) && line.kind != "context").map(line => line.text)).toEqual(["old", "new"])
 
         let whole = { ...ignoring, entireFile: true }
         let first = await api.startReadFileDiff(whole).result
-        expect(first.lines.filter(line => line.inPatch).map(line => line.newLine)).toEqual([1, 2, 3])
+        expect(first.lines.filter(inPatch).map(line => line.newLine)).toEqual([1, 2, 3])
         let last = await api.startReadFileDiff({ ...whole, offset: first.nextOffset, expectedVersion: first.version }).result
-        expect(last.lines.filter(line => line.inPatch).map(line => line.text)).toEqual(["unchanged", "unchanged", "unchanged", "old", "new"])
+        expect(last.lines.filter(inPatch).map(line => line.text)).toEqual(["unchanged", "unchanged", "unchanged", "old", "new"])
     })
 
     test("an unchanged file opens as paged context at the comparison head, even when its working copy differs", async () => {

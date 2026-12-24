@@ -1,9 +1,9 @@
-import { type ChangedFile, type ChangesInventory, type ChangesRequest, type ComparisonRef, type DiffSource, type DiffView, type FileContent, type FileDiffPage, type FileDiffRequest, type FileImagePage, type FileImageRequest, type FileVersion, type FileVersionRequest, unchangedFile } from "@laneway/shared"
+import { type ChangedFile, type ChangesInventory, type ChangesRequest, type ComparisonRef, type DiffSource, type DiffView, type FileContent, type FileDiffPage, type FileDiffRequest, type FileImagePage, type FileImageRequest, type FileVersion, type FileVersionRequest, type PatchLines, type PatchLinesRequest, unchangedFile } from "@laneway/shared"
 import { createHash } from "node:crypto"
 import { lstat, readFile, realpath } from "node:fs/promises"
 import { isAbsolute, relative, resolve, sep } from "node:path"
 import { GitError, type GitTask, redactGitText, type RepositoryDescriptor } from "./index"
-import { originalPatch, patchCollector } from "./patch-collector"
+import { patchCollector, patchLinesCollector } from "./patch-collector"
 
 interface Command {
     result: Promise<{ exitCode: number; stdout: Buffer; stderr: Buffer }>
@@ -76,6 +76,16 @@ export function startFileDiffRead(
 ): GitTask<FileDiffPage> {
     let reader = operation(start, cache)
     return { cancel: reader.cancel, result: fileDiff(descriptor, reader, request, cache) }
+}
+
+/** Reads the line-number ranges belonging to a comparison file's standard `--unified=3` patch. */
+export function startPatchLinesRead(
+    descriptor: RepositoryDescriptor,
+    start: StartCommand,
+    request: PatchLinesRequest,
+): GitTask<PatchLines> {
+    let reader = operation(start)
+    return { cancel: reader.cancel, result: patchLines(descriptor, reader, request) }
 }
 
 /** Images above this size are reported as unavailable rather than sent to the renderer. */
@@ -176,7 +186,6 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
         ])
         : undefined
     let collector = patchCollector(request.offset ?? 0, !!stage || !!unchanged)
-    let original: string[] | undefined
     let summary = collector.summary
 
     let values = attributes.split("\0")
@@ -215,15 +224,24 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
             summary.push(`This file is absent from ${view}.`)
         summary.push(`${view[0].toUpperCase()}${view.slice(1)} version, read-only`)
     } else {
-        let common = ["--no-ext-diff", "--no-textconv", "--no-color", "--no-relative", "--no-prefix", "--submodule=short", "--ignore-submodules=none"]
-        let flags = [...common, request.entireFile ? "--unified=2147483647" : "--unified=3", ...(request.ignoreWhitespace ? ["--ignore-all-space"] : [])]
+        let flags = [
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            "--no-relative",
+            "--no-prefix",
+            request.entireFile ? "--unified=2147483647" : "--unified=3",
+            ...(request.ignoreWhitespace ? ["--ignore-all-space"] : []),
+            "--submodule=short",
+            "--ignore-submodules=none",
+        ]
         let paths = [...new Set([file.oldPath, file.path].filter((path): path is string => Boolean(path)))]
         if (source.kind == "comparison") {
-            let ends = [source.fromObjectId, source.toObjectId, "--", ...paths]
-            let compare = (options: string[]) => ["diff-tree", "--no-commit-id", "-r", "-p", "-M", ...options, ...ends]
-            await reader.run(cwd, compare(flags), collector.write)
-            if (request.checkPatch)
-                original = compare([...common, "--unified=3"])
+            await reader.run(
+                cwd,
+                ["diff-tree", "--no-commit-id", "-r", "-p", "-M", ...flags, source.fromObjectId, source.toObjectId, "--", ...paths],
+                collector.write,
+            )
         } else if (commit) {
             await reader.run(cwd, [
                 "diff-tree",
@@ -262,11 +280,6 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
     }
 
     let collected = collector.finish()
-    if (original && collected.lines.length) {
-        let patch = originalPatch(collected.lines)
-        await reader.run(cwd, original, patch.write)
-        patch.finish()
-    }
     if (unchanged && collected.binary)
         summary.push("Binary file.")
     if (before && before.identity != (await workingIdentity(reader, cwd, file)).identity)
@@ -292,13 +305,47 @@ async function fileDiff(descriptor: RepositoryDescriptor, reader: Reader, reques
         view,
         ...(request.entireFile ? { entireFile: true } : {}),
         ...(request.ignoreWhitespace ? { ignoreWhitespace: true } : {}),
-        ...original && { checkPatch: true },
         version,
         lines: unchanged ? collected.lines.map(line => ({ ...line, oldLine: line.newLine })) : collected.lines,
         ...(collected.more ? { nextOffset: (request.offset ?? 0) + collected.lines.length } : {}),
         summary,
         selectable: selectable && !collected.binary && !collected.oversized,
     }
+}
+
+async function patchLines(descriptor: RepositoryDescriptor, reader: Reader, request: PatchLinesRequest): Promise<PatchLines> {
+    validatePath(request.path)
+    if (request.oldPath)
+        validatePath(request.oldPath)
+    if (request.source.kind != "comparison")
+        return { old: [], new: [] }
+    let paths = [...new Set([request.oldPath, request.path].filter((path): path is string => Boolean(path)))]
+    let collector = patchLinesCollector()
+    await reader.run(
+        descriptor.mainWorktree,
+        [
+            "diff-tree",
+            "--no-commit-id",
+            "-r",
+            "-p",
+            "-M",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            "--no-relative",
+            "--no-prefix",
+            "--submodule=short",
+            "--ignore-submodules=none",
+            "--unified=3",
+            request.source.fromObjectId,
+            request.source.toObjectId,
+            "--",
+            ...paths,
+        ],
+        collector.write,
+    )
+    reader.check()
+    return collector.finish()
 }
 
 async function fileImage(

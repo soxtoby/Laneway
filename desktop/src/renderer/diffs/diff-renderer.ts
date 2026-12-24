@@ -1,9 +1,9 @@
 import type { DiffLayout, DiffLine, FileDiffPage } from "@laneway/shared"
-import { canUseWASM, createGutterItem, DEFAULT_THEMES, DiffHunksRenderer, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, type HighlighterTypes, type Hunk, preloadHighlighter, renderFileWithHighlighter, wrapCoreCSS, wrapThemeCSS } from "@pierre/diffs"
+import { canUseWASM, createGutterItem, DEFAULT_THEMES, DiffHunksRenderer, type FileDiffLoadedChangedFiles, getFiletypeFromFileName, getHighlighterIfLoaded, getHighlighterOptions, type HighlighterTypes, type Hunk, preloadHighlighter, renderFileWithHighlighter, wrapCoreCSS, wrapThemeCSS } from "@pierre/diffs"
 import { expandAllNode } from "../ui/icon-nodes"
 import { contextDiff, currentLine, diffLinePosition, drawnRow, visibleDiffLines } from "./diff-context"
 import type { DiffLocation } from "./diff-navigation"
-import type { DiffContext, pierrePatch } from "./diff-patch"
+import type { LineNoteAction, pierrePatch } from "./diff-patch"
 import { lineSide, markSearch } from "./diff-search-marks"
 import { createStickyHeaders, type HeaderTarget } from "./sticky-headers"
 
@@ -18,11 +18,11 @@ export interface DiffLinesProps {
     search?: { query: string; active?: DiffLocation }
     select(ids: number[]): void
     /** Reads the whole file around the page, so hidden lines between hunks can be shown. */
-    readContext?(page: FileDiffPage, signal: AbortSignal): Promise<DiffContext>
+    readContext?(page: FileDiffPage, signal: AbortSignal): Promise<FileDiffLoadedChangedFiles>
     /** Opens a line's menu where it was right-clicked, given the line's number in the file as it is now. */
     lineMenu?(line: number, point: { x: number; y: number }, addNote?: () => void): void
     /** Only lines in the original patch offer an action, before File Scripts map deletions to replacements. */
-    noteAction?(line: DiffLine): (() => void) | undefined
+    noteAction?: LineNoteAction
     /**
      * Rows drawn after lines of the diff, each showing what its host puts in the slot `annotationSlot` names, and as
      * tall as that is: what it shows can grow and shrink while it's drawn. One on a line the diff doesn't draw, such
@@ -203,7 +203,7 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
     let previous: FileDiffPage | undefined
     let diff: ReturnType<typeof pierrePatch>
     let index: Map<string, DiffLine> | undefined
-    let contextFiles: DiffContext | undefined
+    let contextFiles: FileDiffLoadedChangedFiles | undefined
     let contextRead: AbortController | undefined
     let headers = createStickyHeaders(host, lineHeight, renderHeader, jumpToHeader)
     let rendered = ""
@@ -270,6 +270,38 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
             return index?.get(`context:${isOldSide(element) ? "old" : "new"}:${number}`)
     }
 
+    function noteTarget(element: HTMLElement) {
+        let number = Number(element.dataset.line ?? element.dataset.columnNumber)
+        if (!(number > 0))
+            return undefined
+        let type = element.dataset.lineType ?? ""
+        if (type.includes("deletion")) {
+            return {
+                side: "old" as const,
+                line: number,
+                kind: "deletion" as const,
+                text: () => index?.get(`deletion:${number}`)?.text ?? diff?.deletionLines[number - 1]?.replace(/\n$/, "") ?? "",
+            }
+        }
+        if (type.includes("addition")) {
+            return {
+                side: "new" as const,
+                line: number,
+                kind: "addition" as const,
+                text: () => index?.get(`addition:${number}`)?.text ?? diff?.additionLines[number - 1]?.replace(/\n$/, "") ?? "",
+            }
+        }
+        let old = isOldSide(element)
+        let source = index?.get(`context:${old ? "old" : "new"}:${number}`)
+        let newLine = old ? source?.newLine ?? currentLine(props.page.lines, number) : number
+        return {
+            side: "new" as const,
+            line: newLine,
+            kind: "context" as const,
+            text: () => source?.text ?? (old ? diff?.deletionLines[number - 1] : diff?.additionLines[newLine - 1])?.replace(/\n$/, "") ?? "",
+        }
+    }
+
     // Pierre draws the code and its gutter in separate columns with matching row indices.
     function hoverNote(event: Event) {
         if (!props.noteAction || !(event.target instanceof Element))
@@ -294,11 +326,14 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         event.stopPropagation()
         // A deleted line, and any line on the old side, has an old line's number, which is all a deleted file's lines have.
         let moved = isOldSide(element) && props.page.file.status != "deleted"
-        let source = props.noteAction && sourceLine(element, number)
+        let target = props.noteAction && noteTarget(element)
+        let addNote = target && props.noteAction?.accepts(target.side, target.line)
+            ? () => props.noteAction?.add(target.side, target.line, target.text())
+            : undefined
         props.lineMenu(
             moved ? currentLine(props.page.lines, number) : number,
             { x: event.clientX, y: event.clientY },
-            source && props.noteAction?.(source),
+            addNote,
         )
     })
     // A click on a linked name follows it, unless the pointer was selecting text.
@@ -797,8 +832,6 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         if (props.page.version != page.version || props.page.lines != page.lines)
             throw new Error("The diff changed. Try again.")
         contextFiles = files
-        if (files.patch)
-            indexLines(files.patch, index)
         return files
     }
 
@@ -923,37 +956,45 @@ export function createDiffRenderer(host: HTMLElement, scrollbar: HTMLElement, in
         for (let element of root.querySelectorAll<HTMLElement>("[data-line], [data-column-number]")) {
             let gutter = element.hasAttribute("data-column-number")
             let number = Number(element.dataset.line ?? element.dataset.columnNumber)
-            let line = sourceLine(element, number, reviewable && gutter)
-            if (!line)
-                continue
-            if (!gutter || !reviewable)
-                element.classList.toggle("selected", selected.includes(line.id))
-            if (!gutter) {
-                element.classList.add("diff-line", line.kind)
-                element.dataset.lineId = String(line.id)
-            } else if (root == shadow && (page.selectable || reviewable)) {
-                let button = element.querySelector("button")
-                if (!button) {
-                    if (reviewable && !props.noteAction?.(line))
-                        continue
-                    button = document.createElement("button")
+            if (gutter && reviewable) {
+                let target = noteTarget(element)
+                if (!target || !props.noteAction?.accepts(target.side, target.line))
+                    continue
+                if (!element.querySelector("button")) {
+                    let button = document.createElement("button")
                     button.type = "button"
                     button.textContent = String(number)
-                    let action = reviewable ? "Add review comment on" : "Select"
-                    button.setAttribute("aria-label", `${action} ${line.kind} line ${number}`)
-                    if (reviewable)
-                        button.className = "add-note"
+                    button.className = "add-note"
+                    button.setAttribute("aria-label", `Add review comment on ${target.kind} line ${number}`)
                     button.onclick = event => {
                         event.stopPropagation()
-                        if (reviewable)
-                            props.noteAction?.(line)?.()
-                        else
-                            props.select([line.id])
+                        props.noteAction?.add(target.side, target.line, target.text())
                     }
                     element.replaceChildren(button)
                 }
-                if (page.selectable)
-                    button.setAttribute("aria-pressed", String(selected.includes(line.id)))
+                continue
+            }
+            let line = sourceLine(element, number, false)
+            if (!line)
+                continue
+            element.classList.toggle("selected", selected.includes(line.id))
+            if (!gutter) {
+                element.classList.add("diff-line", line.kind)
+                element.dataset.lineId = String(line.id)
+            } else if (root == shadow && page.selectable) {
+                let button = element.querySelector("button")
+                if (!button) {
+                    button = document.createElement("button")
+                    button.type = "button"
+                    button.textContent = String(number)
+                    button.setAttribute("aria-label", `Select ${line.kind} line ${number}`)
+                    button.onclick = event => {
+                        event.stopPropagation()
+                        props.select([line.id])
+                    }
+                    element.replaceChildren(button)
+                }
+                button.setAttribute("aria-pressed", String(selected.includes(line.id)))
             }
         }
     }
@@ -1305,8 +1346,9 @@ function hiddenLines(count: number) {
     return `${count} hidden ${count == 1 ? "line" : "lines"}`
 }
 
-/** Build once per page, keeping its own lines when adding context from the whole file. */
-function indexLines(rows: DiffLine[], lines = new Map<string, DiffLine>()) {
+/** Build once per page so decorating rendered lines never scans the whole page. */
+function indexLines(rows: DiffLine[]) {
+    let lines = new Map<string, DiffLine>()
     let record = (key: string, line: DiffLine) => {
         if (!lines.has(key))
             lines.set(key, line)

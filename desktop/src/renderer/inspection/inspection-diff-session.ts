@@ -31,7 +31,6 @@ interface DiffInput {
     inventoryVersion?: string
     workingVersions?: Record<string, string>
     entireFile?: boolean
-    checkPatch?: boolean
     ignoreWhitespace?: boolean
     unavailable?: boolean
 }
@@ -186,7 +185,6 @@ export function createDiffSession(options: Options) {
                 source,
                 path: diff.path,
                 ...diff.unchanged && { unchanged: true },
-                ...input.checkPatch && !diff.unchanged && { checkPatch: true },
                 view: diff.view,
                 entireFile: input.entireFile,
                 ignoreWhitespace: input.ignoreWhitespace,

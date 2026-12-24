@@ -1,6 +1,6 @@
 import { readChangedWorktrees } from "@laneway/git"
 import type { BranchGraphResult, BranchHistoryRequest, BranchHistoryResult, ChangedWorktreesResult, ComparisonCommitResult, ComparisonRefsResult, RepositoryGraphSettings } from "@laneway/shared"
-import { ChangesRequestSchema, type ChangesResult, FileDiffRequestSchema, type FileDiffResult, FileHistoryRequestSchema, type FileHistoryResult, FileImageRequestSchema, type FileImageResult, FileVersionRequestSchema, type FileVersionResult } from "@laneway/shared"
+import { ChangesRequestSchema, type ChangesResult, FileDiffRequestSchema, type FileDiffResult, FileHistoryRequestSchema, type FileHistoryResult, FileImageRequestSchema, type FileImageResult, FileVersionRequestSchema, type FileVersionResult, PatchLinesRequestSchema, type PatchLinesResult } from "@laneway/shared"
 import { ipcMain } from "electron"
 import { runRepositoryCommand } from "../engine"
 import type { OpenRepositories } from "../repositories"
@@ -80,6 +80,18 @@ export function registerInspectionHandlers(repositories: OpenRepositories, engin
 
             try {
                 return { ok: true, page: await repositories.readFileDiff(repositoryId, requestId, request.data) }
+            } catch (error) {
+                return { ok: false, error: entryError(error) }
+            }
+        })
+
+        ipcMain.handle("changes:patch-lines", async (_event, repositoryId: unknown, requestId: unknown, value: unknown): Promise<PatchLinesResult> => {
+            let request = PatchLinesRequestSchema.safeParse(value)
+            if (typeof repositoryId != "string" || typeof requestId != "string" || !request.success)
+                return { ok: false, error: { code: "git.command-failed", message: "Invalid patch request." } }
+
+            try {
+                return { ok: true, patch: await repositories.readPatchLines(repositoryId, requestId, request.data) }
             } catch (error) {
                 return { ok: false, error: entryError(error) }
             }

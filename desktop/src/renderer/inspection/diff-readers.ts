@@ -1,5 +1,6 @@
-import type { FileDiffPage, FileDiffRequest, FileImagePage, FileVersion, FileVersionRequest } from "@laneway/shared"
-import { type DiffContext, pierrePatch } from "../diffs/diff-patch"
+import type { FileDiffPage, FileDiffRequest, FileImagePage, FileVersion, FileVersionRequest, PatchLines } from "@laneway/shared"
+import type { FileDiffLoadedChangedFiles } from "@pierre/diffs"
+import { pierrePatch } from "../diffs/diff-patch"
 import { type MarkdownVersions, oldDocumentPath } from "../diffs/markdown-files"
 
 // What diffs show, read from the repository through main: the whole file around a page, a changed picture's versions,
@@ -10,7 +11,7 @@ export async function readDiffContext(
     repositoryId: string,
     page: FileDiffPage,
     signal: AbortSignal,
-): Promise<DiffContext> {
+): Promise<FileDiffLoadedChangedFiles> {
     let requestId = `diff-context:${crypto.randomUUID()}`
     let cancel = () => void api.cancelInspection(repositoryId, requestId)
     signal.addEventListener("abort", cancel, { once: true })
@@ -27,9 +28,7 @@ export async function readDiffContext(
 
     try {
         await read(original)
-        // A complete whole-file page already has every target. A gap or a test can expose lines a compact page lacks.
-        let checkPatch = page.checkPatch && (!page.entireFile || page.nextOffset != undefined)
-        let whole = { ...original, entireFile: true, expectedVersion: undefined, ...checkPatch && { checkPatch } }
+        let whole = { ...original, entireFile: true, expectedVersion: undefined }
         let full = await read(whole)
         let lines = [...full.lines]
         let next = full.nextOffset
@@ -45,7 +44,6 @@ export async function readDiffContext(
             throw new Error("The file has no context to show.")
 
         return {
-            ...whole.checkPatch && { patch: lines.filter(line => line.inPatch) },
             oldFile: { name: page.file.oldPath ?? page.file.path, contents: diff.deletionLines.join("") },
             newFile: { name: page.file.path, contents: diff.additionLines.join("") },
         }
@@ -64,6 +62,54 @@ export async function readDiffContext(
 
         return result.page
     }
+}
+
+/** Reads the standard `--unified=3` line ranges for a comparison file, cached per immutable commit pair and path. */
+export function readPatchLines(
+    api: Pick<Window["laneway"], "readPatchLines" | "cancelInspection">,
+    repositoryId: string,
+    page: FileDiffPage,
+    signal: AbortSignal,
+    cache?: Map<string, Promise<PatchLines>>,
+): Promise<PatchLines> {
+    if (page.source.kind != "comparison")
+        return Promise.resolve({ old: [], new: [] })
+    let key = `${repositoryId}:${page.source.fromObjectId}:${page.source.toObjectId}:${page.file.oldPath ?? ""}:${page.file.path}`
+    let cached = cache?.get(key)
+    if (!cached) {
+        let requestId = `patch-lines:${crypto.randomUUID()}`
+        cached = api.readPatchLines(repositoryId, requestId, { source: page.source, path: page.file.path, oldPath: page.file.oldPath })
+            .then(result => {
+                if (!result.ok)
+                    throw new Error(result.error.message)
+                return result.patch
+            })
+            .catch(error => {
+                cache?.delete(key)
+                throw error
+            })
+        if (cache) {
+            cache.set(key, cached)
+            if (cache.size > 200)
+                cache.delete(cache.keys().next().value!)
+        }
+    }
+    return new Promise((resolve, reject) => {
+        if (signal.aborted)
+            return reject(signal.reason)
+        let abort = () => reject(signal.reason)
+        signal.addEventListener("abort", abort, { once: true })
+        void cached.then(
+            value => {
+                signal.removeEventListener("abort", abort)
+                resolve(value)
+            },
+            error => {
+                signal.removeEventListener("abort", abort)
+                reject(error)
+            },
+        )
+    })
 }
 
 export async function readDiffImage(

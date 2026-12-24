@@ -230,8 +230,6 @@ export interface InspectedColumn {
     branch?: BranchGraphBranchNode
     /** A Branch Comparison Column's ends, whose differences it lists, and the worktree whose files `to` ends at, if any. */
     comparison?: { from: ComparisonRef; to: ComparisonRef; fromWorktreePath?: string; worktreePath?: string }
-    /** Whether this comparison accepts review comments on its patch. */
-    review?: boolean
     /** A Stash Column's stash, whose changes it lists, untracked files among them. */
     stash?: string
 }
@@ -332,7 +330,6 @@ export function createBranchWorkspace({ api, notify, inspection, workspace, save
                     hidden: view.collapsed || !!state.maximizedId && state.maximizedId != view.id,
                     branch: view.kind == "branch" ? view.branch : undefined,
                     comparison: view.kind == "comparison" || view.kind == "pull-request" ? view.comparison && inspectedComparison(view.comparison) : undefined,
-                    review: view.kind == "pull-request",
                     stash: view.kind == "stash" ? view.stash.objectId : undefined,
                 })),
                 workspaceGraph(state.graph),

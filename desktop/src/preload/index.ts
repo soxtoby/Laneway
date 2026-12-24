@@ -1,5 +1,5 @@
 import type { Appearance, AuthorIdentitySettings, BranchHistoryRequest, EntryProgress, RepositoryGraphSettings, Workspace } from "@laneway/shared"
-import type { ChangesRequest, FileDiffRequest, FileImageRequest, FileListView, FileVersionRequest } from "@laneway/shared"
+import type { ChangesRequest, FileDiffRequest, FileImageRequest, FileListView, FileVersionRequest, PatchLinesRequest } from "@laneway/shared"
 import type { GenerateTour, TourProgress, TourSettings } from "@laneway/shared"
 import type { FileHistoryRequest } from "@laneway/shared"
 import type { WorktreeRequest } from "@laneway/shared"
@@ -50,6 +50,8 @@ contextBridge.exposeInMainWorld("laneway", {
     readFileHistory: (repositoryId: string, requestId: string, request: FileHistoryRequest) =>
         ipcRenderer.invoke("history:read", repositoryId, requestId, request),
     readFileDiff: (repositoryId: string, requestId: string, request: FileDiffRequest) => ipcRenderer.invoke("changes:diff", repositoryId, requestId, request),
+    readPatchLines: (repositoryId: string, requestId: string, request: PatchLinesRequest) =>
+        ipcRenderer.invoke("changes:patch-lines", repositoryId, requestId, request),
     readFileImage: (repositoryId: string, requestId: string, request: FileImageRequest) =>
         ipcRenderer.invoke("changes:image", repositoryId, requestId, request),
     readFileVersion: (repositoryId: string, requestId: string, request: FileVersionRequest) =>
