@@ -104,7 +104,7 @@ export function PullRequestColumnBody({ pullRequests, inspection, repositoryId, 
                         </p>
                         <div className="pull-request-actions">
                             <Button variant="secondary" onPress={review.comment}>Comment</Button>
-                            <ReviewButton details={details} review={review} revision={revision} />
+                            <ReviewButton review={review} revision={revision} />
                         </div>
                     </div>
                     <section className="pull-request-description" aria-label="Description">
@@ -117,7 +117,7 @@ export function PullRequestColumnBody({ pullRequests, inspection, repositoryId, 
                         details={details}
                         reader={inspection}
                         ready={!!revision}
-                        onShow={thread => goToThread({ pullRequests, inspection, repositoryId, columnId: column.id, number: column.number }, thread)}
+                        onShow={thread => goToThread({ inspection, columnId: column.id, review }, thread)}
                     />
                 </>
             )}
@@ -175,10 +175,10 @@ export function usePullRequestNotes(
     let columnId = column.id
     let notes = useMemo(
         () =>
-            details && review && number != undefined
-                ? threadNotes({ pullRequests, inspection, repositoryId, columnId, number }, details, review, revision)
+            details && review
+                ? threadNotes({ inspection, columnId, review }, details, revision)
                 : undefined,
-        [pullRequests, inspection, repositoryId, columnId, number, details, review, revision],
+        [inspection, columnId, details, review, revision],
     )
     return useMemo(
         () => notes && review && revision && drafts?.length ? withDrafts(notes, review, revision, drafts) : notes,

@@ -1,4 +1,4 @@
-import type { PullRequestDetails, ReviewLine } from "@laneway/shared"
+import type { ReviewLine } from "@laneway/shared"
 import { useSnapshot, useSnapshotValue } from "../state/use-snapshot"
 import { DialogHeader } from "../ui/dialog-header"
 import { FormError } from "../ui/form-error"
@@ -11,15 +11,10 @@ import { TextArea } from "../ui/kit/TextField"
 import type { PullRequests } from "./pull-requests"
 import { type Review, reviewStatus } from "./review"
 
-interface ReviewProps {
-    review: Review
-    details: PullRequestDetails
-    revision?: string
-}
-
-export function ReviewButton({ review, details, revision }: ReviewProps) {
+export function ReviewButton({ review, revision }: { review: Review; revision?: string }) {
     let count = useSnapshotValue(review, state => state.drafts.length)
-    if (details.state != "open" && !count)
+    let open = useSnapshotValue(review, state => state.details.state == "open")
+    if (!open && !count)
         return null
     return (
         <Button className="review-button" variant={count ? "accent" : "secondary"} onPress={() => review.startReview(revision)}>
@@ -31,18 +26,16 @@ export function ReviewButton({ review, details, revision }: ReviewProps) {
 /** A dialog can be opened from either column, even with the other folded away. */
 export function ReviewDialogs({ pullRequests }: { pullRequests: PullRequests }) {
     let open = useSnapshotValue(pullRequests, snapshot => snapshot.open)
-    return Object.values(open).map(({ review, details, revision }) =>
-        review && details ? <ReviewDialog key={details.id} review={review} details={details} revision={revision} /> : null
-    )
+    return Object.values(open).map(({ review }) => review ? <ReviewDialog key={review.id} review={review} /> : null)
 }
 
 export function lineLabel({ path, side, line }: ReviewLine) {
     return `${path}:${line}${side == "old" ? " (deleted)" : ""}`
 }
 
-function ReviewDialog({ review, details, revision }: ReviewProps) {
+function ReviewDialog({ review }: { review: Review }) {
     let state = useSnapshot(review)
-    let { editor, drafts } = state
+    let { details, revision, editor, drafts } = state
     if (!editor)
         return null
 
@@ -51,9 +44,9 @@ function ReviewDialog({ review, details, revision }: ReviewProps) {
     let action = editor.kind == "review"
         ? "Submit review"
         : editor.kind == "line"
-        ? drafts.includes(editor.draft) ? "Save changes" : "Add to review"
+        ? drafts.some(item => item.id == editor.draft.id) ? "Save changes" : "Add to review"
         : "Post comment"
-    let { problem, canSend } = reviewStatus(state, details, revision)
+    let { problem, canSend } = reviewStatus(state)
     let canDecide = details.author?.login != review.login
     return (
         <Modal isOpen onOpenChange={open => open || review.close()} isKeyboardDismissDisabled={sending}>
@@ -65,7 +58,7 @@ function ReviewDialog({ review, details, revision }: ReviewProps) {
                 <Form
                     onSubmit={event => {
                         event.preventDefault()
-                        void review.submit(details, revision)
+                        void review.submit()
                     }}
                 >
                     {editor.kind == "line" && (
@@ -102,8 +95,8 @@ function ReviewDialog({ review, details, revision }: ReviewProps) {
                     {editor.kind == "review" && (drafts.length
                         ? (
                             <ol className="review-drafts" aria-label="Pending comments">
-                                {drafts.map((draft, index) => (
-                                    <li key={index}>
+                                {drafts.map(draft => (
+                                    <li key={draft.id}>
                                         <strong>{lineLabel(draft)}{revision && draft.revision != revision && " · Outdated"}</strong>
                                         <Button variant="quiet" isDisabled={sending} onPress={() => review.remove(draft)}>Remove</Button>
                                         <p>{draft.body}</p>

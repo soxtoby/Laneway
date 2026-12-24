@@ -1,5 +1,5 @@
 import { type PullRequestComment, type PullRequestDetails, type PullRequestThread, unchangedFile } from "@laneway/shared"
-import { type KeyboardEvent, useSyncExternalStore } from "react"
+import type { KeyboardEvent } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import type { DiffNote } from "../diffs/diff-panel"
 import { MarkdownDocument, type MarkdownDocumentReader } from "../diffs/markdown-diff"
@@ -13,7 +13,6 @@ import { ChevronDownIcon, DiffIcon, SendIcon } from "../ui/icons"
 import { Button } from "../ui/kit/Button"
 import { ChevronRight } from "../ui/kit/icons"
 import { TextArea } from "../ui/kit/TextField"
-import type { OpenPullRequest, PullRequests } from "./pull-requests"
 import { Author } from "./pull-requests-panel"
 import { canReply, type Draft, type ReplyTarget, type Review } from "./review"
 import { lineLabel, ReviewButton } from "./review-dialog"
@@ -25,22 +24,20 @@ let reviews: Record<NonNullable<PullRequestComment["review"]>, string> = {
     dismissed: "Review dismissed",
 }
 
-/** An open Pull Request Column's pull request, whose review threads its column and its diff column both show. */
+/** An open Pull Request Column's review and inspection context, shared with its diff column. */
 export interface ThreadScope {
-    pullRequests: PullRequests
     inspection: Inspection
-    repositoryId: string
     /** The Pull Request Column's ID. */
     columnId: string
-    number: number
+    review: Review
 }
 
 /**
  * Goes to a review thread: shows it whole, at its line in the diff column where the pull request's diff still holds
  * the line, and otherwise at the top of its file.
  */
-export function goToThread({ pullRequests, inspection, columnId, number }: ThreadScope, thread: PullRequestThread) {
-    pullRequests.readThread(number, thread.id)
+export function goToThread({ inspection, columnId, review }: ThreadScope, thread: PullRequestThread) {
+    review.readThread(thread.id)
     let { path, line, side } = thread
     let column = inspection.snapshot().columns[columnId]
     let file = column?.files.comparison?.inventory?.files.find(file => file.path == path)
@@ -56,7 +53,8 @@ export function goToThread({ pullRequests, inspection, columnId, number }: Threa
  * A pull request's review threads as its diff column draws them: each a row under its line, or above its file's lines
  * for one about the file or about a line the diff has moved on from, with keys that step through them.
  */
-export function threadNotes(scope: ThreadScope, details: PullRequestDetails, review: Review, revision?: string): DiffColumnNotes {
+export function threadNotes(scope: ThreadScope, details: PullRequestDetails, revision?: string): DiffColumnNotes {
+    let { review } = scope
     let files: Record<string, DiffNote[]> = Object.create(null)
     let threads = new Map<string, PullRequestThread>()
     // A thread keeps the line it was on once the diff moves on, which is a line of an older file.
@@ -71,11 +69,11 @@ export function threadNotes(scope: ThreadScope, details: PullRequestDetails, rev
             id: thread.id,
             line: line(thread),
             side: thread.side,
-            content: placed => <ReviewThread scope={scope} thread={thread} review={review} placed={placed} />,
+            content: placed => <ReviewThread scope={scope} thread={thread} placed={placed} />,
         })
     }
     let step = (shown: string[], direction: 1 | -1) => {
-        let current = shown.indexOf(openPullRequest(scope)?.current ?? "")
+        let current = shown.indexOf(review.snapshot().current ?? "")
         let next = current < 0 ? (direction > 0 ? 0 : shown.length - 1) : (current + direction + shown.length) % shown.length
         let thread = threads.get(shown[next] ?? "")
         if (thread)
@@ -83,7 +81,7 @@ export function threadNotes(scope: ThreadScope, details: PullRequestDetails, rev
     }
     return {
         files,
-        actions: <ReviewButton review={review} details={details} revision={revision} />,
+        actions: <ReviewButton review={review} revision={revision} />,
         noteAction: details.state == "open" && revision ? target => review.line({ ...target, body: "", revision }) : undefined,
         keyDown(event: KeyboardEvent, shown) {
             let key = event.key.toLowerCase()
@@ -99,14 +97,14 @@ export function threadNotes(scope: ThreadScope, details: PullRequestDetails, rev
 /** Keep the other files' notes and line actions stable while editing a draft. */
 export function withDrafts(notes: DiffColumnNotes, review: Review, revision: string, drafts: Draft[]): DiffColumnNotes {
     let files: Record<string, DiffNote[]> = Object.assign(Object.create(null), notes.files)
-    for (let [index, draft] of drafts.entries()) {
+    for (let draft of drafts) {
         if (draft.revision != revision)
             continue
         let path = draft.path
         if (files[path] == notes.files[path])
             files[path] = [...files[path] ?? []]
         files[path]!.push({
-            id: `draft-${index}`,
+            id: draft.id,
             line: draft.line,
             side: draft.side,
             content: placed => (
@@ -122,18 +120,15 @@ export function withDrafts(notes: DiffColumnNotes, review: Review, revision: str
     return { ...notes, files }
 }
 
-function openPullRequest({ pullRequests, repositoryId, number }: ThreadScope): OpenPullRequest | undefined {
-    return pullRequests.snapshotFor(repositoryId)?.open[number]
-}
-
 /**
  * A review thread among a diff's lines. Folded, it is one line: who started it and how their comment starts, so a
  * diff's threads can be skimmed without getting in the way of its code. Pressed, it shows every comment as it was
  * written, until it's pressed again.
  */
-function ReviewThread({ scope, thread, review, placed }: { scope: ThreadScope; thread: PullRequestThread; review: Review; placed: boolean }) {
-    let expanded = useSyncExternalStore(scope.pullRequests.subscribe, () => openPullRequest(scope)?.expanded.includes(thread.id) ?? false)
-    let current = useSyncExternalStore(scope.pullRequests.subscribe, () => openPullRequest(scope)?.current == thread.id)
+function ReviewThread({ scope, thread, placed }: { scope: ThreadScope; thread: PullRequestThread; placed: boolean }) {
+    let { review } = scope
+    let expanded = useSnapshotValue(review, state => state.expanded.includes(thread.id))
+    let current = useSnapshotValue(review, state => state.current == thread.id)
     let first = thread.comments[0]
     if (!first)
         return null
@@ -147,7 +142,7 @@ function ReviewThread({ scope, thread, review, placed }: { scope: ThreadScope; t
                 className="review-thread-summary"
                 aria-label={`Comment by ${author}${line ? ` on line ${line}` : ""}`}
                 aria-expanded={expanded}
-                onPress={() => scope.pullRequests.expandThread(scope.number, thread.id, !expanded)}
+                onPress={() => review.expandThread(thread.id, !expanded)}
             >
                 {expanded ? <ChevronDownIcon /> : <ChevronRight />}
                 {expanded

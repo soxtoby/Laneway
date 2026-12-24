@@ -38,10 +38,6 @@ export interface OpenPullRequest {
     error?: ProviderError
     /** Why the commits its diff runs between couldn't be fetched, so its files may be missing or out of date. */
     filesError?: string
-    /** The review threads its diffs show whole, by ID; the others show as a line each. */
-    expanded: string[]
-    /** The review thread last gone to, which the next and the previous are counted from. */
-    current?: string
 }
 
 export interface PullRequestsSnapshot {
@@ -75,10 +71,6 @@ export interface PullRequests extends RepositoryStore<PullRequestsSnapshot> {
     open(pullRequest: { number: number; title: string }, sourceId?: string): void
     /** Reads an open pull request again after it failed. */
     retry(number: number): void
-    /** Shows a review thread of an open pull request whole in its diff, or folds it to a line. */
-    expandThread(number: number, id: string, expanded: boolean): void
-    /** Shows a review thread whole, as going to it does, and counts the next and the previous from it. */
-    readThread(number: number, id: string): void
     dispose(): void
 }
 
@@ -204,13 +196,15 @@ export function createPullRequests({ api, columns, github, notify, environment =
                     let review = entry?.review?.snapshot()
                     if (entry?.details && !review?.drafts.length && !review?.summary && !review?.replies.size)
                         state.reviews.delete(entry.details.id)
+                    else
+                        entry?.review?.resetView()
                     delete state.open[number]
                     delete state.reads[number]
                 }
             }
             for (let number of numbers) {
                 if (!state.open[number]) {
-                    state.open[number] = { loading: true, expanded: [] }
+                    state.open[number] = { loading: true }
                     void readPullRequest(repositoryId, state, number)
                 }
             }
@@ -259,7 +253,7 @@ export function createPullRequests({ api, columns, github, notify, environment =
             return existing
         let { number, id } = details
         let reviewer = login()!
-        let review = createReview(reviewer, async post => {
+        let review = createReview(details, reviewer, async post => {
             if (!state.remote || state.open[number]?.review != review)
                 return "Reopen the pull request before posting."
             let result = await api.postPullRequest(repositoryId, { remote: state.remote, number, id, login: reviewer, post }).catch(failure)
@@ -293,6 +287,7 @@ export function createPullRequests({ api, columns, github, notify, environment =
         let review = reviewFor(repositoryId, state, details)
         // Either tip moving requires a fresh merge base. Drafts only go stale if the comparison itself changes.
         let revision = entry.details?.baseObjectId == details.baseObjectId && entry.details.headObjectId == details.headObjectId ? entry.revision : undefined
+        review.sync(details, revision)
         state.open[number] = { ...entry, details, review, revision, loading: false, error: undefined }
         shown(repositoryId)
         columns.resolvePullRequest(repositoryId, number, { title: details.title })
@@ -309,7 +304,9 @@ export function createPullRequests({ api, columns, github, notify, environment =
         if (!current || state.reads[number] != read)
             return
         if (commits.ok) {
-            state.open[number] = { ...current, revision: reviewRevision(commits.value), filesError: undefined }
+            let nextRevision = reviewRevision(commits.value)
+            current.review?.sync(details, nextRevision)
+            state.open[number] = { ...current, revision: nextRevision, filesError: undefined }
             columns.resolvePullRequest(repositoryId, number, {
                 title: details.title,
                 range: { ...commits.value, baseRef: details.baseRef, headRef: details.headRef },
@@ -460,28 +457,11 @@ export function createPullRequests({ api, columns, github, notify, environment =
             let entry = state?.open[number]
             if (!activeId || !state || !entry || entry.loading)
                 return
+            if (entry.details)
+                entry.review?.sync(entry.details, undefined)
             state.open[number] = { ...entry, loading: true, error: undefined, filesError: undefined, revision: undefined }
             publish()
             void readPullRequest(activeId, state, number)
-        },
-
-        expandThread(number, id, expanded) {
-            let state = activeId ? states.get(activeId) : undefined
-            let entry = state?.open[number]
-            if (!state || !entry)
-                return
-            let others = entry.expanded.filter(other => other != id)
-            state.open[number] = { ...entry, expanded: expanded ? [...others, id] : others }
-            publish()
-        },
-
-        readThread(number, id) {
-            let state = activeId ? states.get(activeId) : undefined
-            let entry = state?.open[number]
-            if (!state || !entry)
-                return
-            state.open[number] = { ...entry, current: id, expanded: entry.expanded.includes(id) ? entry.expanded : [...entry.expanded, id] }
-            publish()
         },
 
         dispose() {

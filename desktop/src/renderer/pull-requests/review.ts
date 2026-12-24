@@ -5,6 +5,7 @@ type Post = PullRequestPost["post"]
 type Decision = Extract<Post, { kind: "review" }>["event"]
 
 export interface Draft extends ReviewLine {
+    id: string
     revision: string
     code: string
 }
@@ -17,12 +18,19 @@ type Editor =
         | { kind: "review"; revision: string | undefined; event: Decision }
     )
 
-interface ReviewState {
+export interface ReviewState {
+    details: PullRequestDetails
+    /** The resolved comparison revision (`from..to`) once both commits are fetched. */
+    revision?: string
     drafts: Draft[]
     /** Drafts survive folding a thread or redrawing its diff row. */
     replies: ReadonlyMap<string, Message>
     summary: string
     editor?: Editor
+    /** Review threads shown whole in the diff column, by ID; the rest fold to one line. */
+    expanded: string[]
+    /** Review thread last gone to, which next/previous navigation counts from. */
+    current?: string
 }
 
 interface Message {
@@ -42,7 +50,7 @@ export function reviewRevision({ fromObjectId, toObjectId }: PullRequestCommits)
     return `${fromObjectId}..${toObjectId}`
 }
 
-function reviewProblem({ drafts, editor }: ReviewState, details: PullRequestDetails, revision: string | undefined) {
+function reviewProblem({ details, revision, drafts, editor }: ReviewState) {
     if (editor?.kind != "review" && editor?.kind != "line")
         return
     if (details.state != "open")
@@ -57,18 +65,19 @@ function reviewProblem({ drafts, editor }: ReviewState, details: PullRequestDeta
         return "Remove outdated comments and add them again on the new diff."
 }
 
-export function reviewStatus(state: ReviewState, details: PullRequestDetails, revision: string | undefined) {
+export function reviewStatus(state: ReviewState) {
     let { editor, drafts } = state
-    let problem = reviewProblem(state, details, revision)
+    let problem = reviewProblem(state)
     let bodyOptional = editor?.kind == "review" && reviewMessageOptional(editor.event, drafts.length)
     return { problem, canSend: !!editor && !editor.sending && !problem && (bodyOptional || !!editor.body.trim()) }
 }
 
 export type Review = ReturnType<typeof createReview>
 
-/** Drafts belong to one pull request, independent of which files, lines or threads are currently drawn. */
-export function createReview(login: string, post: (post: Post) => Promise<string | undefined>) {
-    let store = createStore<ReviewState>({ drafts: [], replies: new Map(), summary: "" })
+/** Drafts and diff-thread UI state belong to one pull request, independent of which files or rows are drawn. */
+export function createReview(initial: PullRequestDetails, login: string, post: (post: Post) => Promise<string | undefined>) {
+    let nextDraft = 0
+    let store = createStore<ReviewState>({ details: initial, drafts: [], replies: new Map(), summary: "", expanded: [] })
     let update = (change: Partial<ReviewState>) => store.publish({ ...store.snapshot(), ...change })
     function setReply(id: string, draft?: Message) {
         let replies = new Map(store.snapshot().replies)
@@ -84,9 +93,26 @@ export function createReview(login: string, post: (post: Post) => Promise<string
     }
 
     return {
+        id: initial.id,
         login,
         subscribe: store.subscribe,
         snapshot: store.snapshot,
+        sync(details: PullRequestDetails, revision?: string) {
+            update({ details, revision })
+        },
+        resetView() {
+            let { expanded, current } = store.snapshot()
+            if (expanded.length || current != undefined)
+                update({ expanded: [], current: undefined })
+        },
+        expandThread(id: string, expanded: boolean) {
+            let others = store.snapshot().expanded.filter(other => other != id)
+            update({ expanded: expanded ? [...others, id] : others })
+        },
+        readThread(id: string) {
+            let { expanded } = store.snapshot()
+            update({ current: id, expanded: expanded.includes(id) ? expanded : [...expanded, id] })
+        },
         comment: () => edit({ kind: "comment", body: "" }),
         writeReply(id: string, body: string) {
             if (!store.snapshot().replies.get(id)?.sending)
@@ -102,7 +128,8 @@ export function createReview(login: string, post: (post: Post) => Promise<string
             let error = await post("comments" in target ? { kind: "reply", threadId: id, body } : { kind: "comment", replyTo: target.databaseId, body })
             setReply(id, error == undefined ? undefined : { body, error })
         },
-        line: (draft: Draft) => edit({ kind: "line", draft, body: draft.body }),
+        line: (draft: Omit<Draft, "id"> & { id?: string }) =>
+            edit({ kind: "line", draft: { ...draft, id: draft.id ?? `draft-${++nextDraft}` }, body: draft.body }),
         startReview: (revision?: string) => edit({ kind: "review", revision, event: "comment", body: store.snapshot().summary }),
         edit,
         close() {
@@ -113,17 +140,18 @@ export function createReview(login: string, post: (post: Post) => Promise<string
         remove(draft: Draft) {
             let { drafts, editor } = store.snapshot()
             if (!editor?.sending)
-                update({ drafts: drafts.filter(item => item != draft), editor: editor && { ...editor, error: undefined } })
+                update({ drafts: drafts.filter(item => item.id != draft.id), editor: editor && { ...editor, error: undefined } })
         },
-        async submit(details: PullRequestDetails, revision: string | undefined) {
+        async submit() {
             let state = store.snapshot()
-            let { editor, drafts } = state
-            if (!editor || !reviewStatus(state, details, revision).canSend)
+            let { details, editor, drafts } = state
+            if (!editor || !reviewStatus(state).canSend)
                 return
             let { body } = editor
             if (editor.kind == "line") {
                 let draft = { ...editor.draft, body }
-                let next = drafts.includes(editor.draft) ? drafts.map(item => item == editor.draft ? draft : item) : [...drafts, draft]
+                let existing = drafts.some(item => item.id == draft.id)
+                let next = existing ? drafts.map(item => item.id == draft.id ? draft : item) : [...drafts, draft]
                 return update({ drafts: next, editor: undefined })
             }
             update({ editor: { ...editor, sending: true, error: undefined } })
