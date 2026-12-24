@@ -252,6 +252,9 @@ export function createInspection({ api, notify, displayOrder, activity }: Inspec
         displayOrder,
         readCommit: (state, objectId) => read(state.repositoryId, state, objectId, { kind: "commit", objectId }),
         subject: commitSubject,
+        clearFilter: state => {
+            state.filter = undefined
+        },
         discardLines: (repositoryId, worktreePath, path, lines, lineIds) => discards.lines(repositoryId, worktreePath, path, lines, lineIds),
         auxiliary: {
             open: (repositoryId, sourceId, column, dispose, width) =>

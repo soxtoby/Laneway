@@ -109,7 +109,7 @@ export const FileList = memo(function FileList(
     // press opens it too. A File History column's rows open their diffs under themselves.
     let columnInspection: FileInspection = {
         press: file => inspection.showInDiffColumn(columnId, group, file.path, openOnPress),
-        open: (file, focus) => inspection.openFileDiff(columnId, group, file.path, focus),
+        open: (file, focus) => inspection.openFileDiff(columnId, group, file.path, { focus }),
     }
     let inspect: FileInspection | undefined = inspected && (breaksOut
         ? columnInspection

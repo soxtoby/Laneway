@@ -394,7 +394,8 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
     let { layout } = useContext(DiffScopeContext)
     let wrapLines = useWrapLines(controller)
     let page = diff.page && !selectable ? { ...diff.page, selectable: false } : diff.page
-    let image = page != undefined && page.file.status != "unchanged" && isImagePath(page.file.path)
+    let unchanged = page?.file.status == "unchanged"
+    let image = page != undefined && !unchanged && isImagePath(page.file.path)
     let markdown = page != undefined && isMarkdownPath(page.file.path) && isRendered(diff)
     // A diff without changed lines, as a rename alone is, has no tests to compare.
     let tests = page != undefined && controller.setTestView != undefined && isTestPath(page.file.path) && showsTests(diff)
@@ -427,7 +428,7 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
     }
     // The lines know which of them are drawn once they are: a line a gap folds away gets its row when the gap opens.
     let [drawn, setDrawn] = useState<string[]>()
-    let { rows, apart } = placeNotes(notes ?? [], page && page.file.status != "unchanged" && !image && !markdown && !tests ? page : undefined, drawn)
+    let { rows, apart } = placeNotes(notes ?? [], page && !unchanged && !image && !markdown && !tests ? page : undefined, drawn)
     return (
         <section ref={ref} className="diff-panel" aria-label={`Diff for ${diff.path}`}>
             {views}

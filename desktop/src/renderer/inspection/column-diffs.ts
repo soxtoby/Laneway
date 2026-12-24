@@ -89,6 +89,15 @@ export interface DiffsColumn<Column> extends DiffsState<Column> {
     readonly auxiliaryId?: string
 }
 
+/** Options for opening a file's diff in its column's diff column. */
+export interface OpenFileDiffOptions {
+    focus?: boolean
+    /** A line to navigate to once the file has been read (omitted when opening an unchanged file). */
+    place?: DiffPlace
+    /** Open a path outside a comparison's changes as read-only context, clearing a filter that hides it. */
+    allowUnchanged?: boolean
+}
+
 /** What a column's diffs and its diff column are asked for. */
 export interface ColumnDiffs {
     /** Shows or hides a file's diff under its row, in a File History column. */
@@ -104,10 +113,9 @@ export interface ColumnDiffs {
     showInDiffColumn(columnId: string, group: string, path: string, open?: boolean): void
     /**
      * Scrolls the column's diff column to a file, opening one there if it has none, and focuses it with `focus`. A
-     * generated file's diff, which a diff column otherwise leaves until it is asked for, shows too. With `place`, it
-     * goes on to that line once the file has been read. "unchanged" opens a file outside a comparison's changes.
+     * generated file's diff, which a diff column otherwise leaves until it is asked for, shows too.
      */
-    openFileDiff(columnId: string, group: string, path: string, focus?: boolean, place?: DiffPlace | "unchanged"): void
+    openFileDiff(columnId: string, group: string, path: string, options?: OpenFileDiffOptions): void
     /** Opens the diff column on the Working Changes, staged first. */
     openWorkingDiffColumn(columnId: string): void
     /** Folds a diff column's files down to their toolbars, or unfolds them. */
@@ -177,6 +185,8 @@ interface Options<Column extends DiffsColumn<Column>> {
     readCommit(column: Column, objectId: string): Promise<void>
     /** The subject of a commit the column shows. */
     subject(column: Column, objectId: string): string | undefined
+    /** Clears a column's file filter when opening a file it hides. */
+    clearFilter(column: Column): void
     discardLines(repositoryId: string, worktreePath: string, path: string, lines: DiffLine[], lineIds: number[]): Promise<void>
     /** The auxiliary columns, which hold each diff column beside the column it came from. */
     auxiliary: {
@@ -199,8 +209,21 @@ interface Options<Column extends DiffsColumn<Column>> {
  * at the version its lists were read at.
  */
 export function createColumnDiffs<Column extends DiffsColumn<Column>>(
-    { api, activeId, column: columnState, everyColumn, alive, publish, publishFor, displayOrder, readCommit, subject: commitSubject, discardLines, auxiliary }:
-        Options<Column>,
+    {
+        api,
+        activeId,
+        column: columnState,
+        everyColumn,
+        alive,
+        publish,
+        publishFor,
+        displayOrder,
+        readCommit,
+        subject: commitSubject,
+        clearFilter,
+        discardLines,
+        auxiliary,
+    }: Options<Column>,
 ) {
     let wrapLines = true
     let ignoreWhitespace = false
@@ -269,10 +292,9 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
         subject: string | undefined,
         focus: boolean,
         opened = false,
-        target?: DiffPlace | "unchanged",
+        place?: DiffPlace,
+        unchanged?: string,
     ) {
-        let place = target == "unchanged" ? undefined : target
-        let unchanged = target == "unchanged" ? path : undefined
         let current = state.diffColumn
         if (current?.group == group) {
             if (path) {
@@ -434,10 +456,19 @@ export function createColumnDiffs<Column extends DiffsColumn<Column>>(
                 void showDiffColumn(state, group, path, undefined, false)
         },
 
-        openFileDiff(columnId, group, path, focus = false, place) {
+        openFileDiff(columnId, group, path, options) {
             let state = columnState(columnId)
-            if (state)
-                void showDiffColumn(state, group, path, undefined, focus, true, place)
+            if (!state)
+                return
+            let file = state.files[group]?.inventory?.files.find(candidate => candidate.path == path)
+            let unchanged = !file && options?.allowUnchanged ? path : undefined
+            if (options?.allowUnchanged && state.filter && !matchesFilter(state.filter, file ?? unchangedFile(path))) {
+                clearFilter(state)
+                if (state.diffColumn)
+                    populate(state, state.diffColumn)
+            }
+            let place = file || !options?.allowUnchanged ? options?.place : undefined
+            void showDiffColumn(state, group, path, undefined, options?.focus ?? false, true, place, unchanged)
         },
 
         openWorkingDiffColumn(columnId) {

@@ -81,10 +81,9 @@ export function DiffColumn(
     // Its files follow their order and groups in the source list; each diff's path stands in for its folders.
     let ordered = orderedFiles(listed, listView)
     // An opened thread can belong to a file the comparison no longer changes. Keep it out of the source list.
-    for (let path of Object.keys(notes?.files ?? {})) {
-        let file = inspected?.diffs[diffKey(view.group, path)]?.unchanged
-        if (file && (!filter || matchesFilter(filter, file)))
-            ordered.push({ file, group: listView.grouping == "none" ? undefined : "Outside changes" })
+    for (let diff of Object.values(inspected?.diffs ?? {})) {
+        if (diff.group == view.group && diff.unchanged && (!filter || matchesFilter(filter, diff.unchanged)))
+            ordered.push({ file: diff.unchanged, group: listView.grouping == "none" ? undefined : "Outside changes" })
     }
     let paths = ordered.map(entry => entry.file.path)
     let shownNotes = notesShown(notes, paths, path => inspected?.diffs[diffKey(view.group, path)]?.page)

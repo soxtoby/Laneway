@@ -1,11 +1,11 @@
-import { type PullRequestComment, type PullRequestDetails, type PullRequestThread, unchangedFile } from "@laneway/shared"
+import type { PullRequestComment, PullRequestDetails, PullRequestThread } from "@laneway/shared"
 import type { KeyboardEvent } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import type { DiffNote } from "../diffs/diff-panel"
 import { MarkdownDocument, type MarkdownDocumentReader } from "../diffs/markdown-diff"
 import { isTestPath } from "../diffs/test-files"
 import type { DiffColumnNotes } from "../inspection/diff-column"
-import { diffKey, type Inspection, matchesFilter } from "../inspection/inspection"
+import { diffKey, type Inspection } from "../inspection/inspection"
 import { useSnapshotValue } from "../state/use-snapshot"
 import { CommitAge } from "../ui/commit-age"
 import { IconButton } from "../ui/controls"
@@ -39,12 +39,8 @@ export interface ThreadScope {
 export function goToThread({ inspection, columnId, review }: ThreadScope, thread: PullRequestThread) {
     review.readThread(thread.id)
     let { path, line, side } = thread
-    let column = inspection.snapshot().columns[columnId]
-    let file = column?.files.comparison?.inventory?.files.find(file => file.path == path)
-    if (column?.filter && !matchesFilter(column.filter, file ?? unchangedFile(path)))
-        inspection.closeFilter(columnId)
-    let place = file && line && side ? { line, side: side == "old" ? "deletions" as const : "additions" as const } : undefined
-    inspection.openFileDiff(columnId, "comparison", path, false, file ? place : "unchanged")
+    let place = line && side ? { line, side: side == "old" ? "deletions" as const : "additions" as const } : undefined
+    inspection.openFileDiff(columnId, "comparison", path, { place, allowUnchanged: true })
     if (place && isTestPath(path))
         inspection.setTestView(columnId, diffKey("comparison", path), "source")
 }
