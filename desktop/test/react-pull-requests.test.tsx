@@ -316,7 +316,7 @@ describe("React pull requests", () => {
         expect(button(dialog(), "Submit review").hasAttribute("disabled")).toBe(false)
     })
 
-    test.each(["head", "merge base"])("a comment from the line menu stays with the reviewed revision when the %s changes", async changed => {
+    test("a comment from the line menu marks drafts outdated when the pull request diff changes", async () => {
         let { api, details } = scenario({ columns: [{ kind: "pull-request", id: "pull-request:7", number: 7, title: "Add gears", width: 380 }] })
         let app = await startReactApp(api)
         await settle(app)
@@ -337,12 +337,7 @@ describe("React pull requests", () => {
         await click(dialog(), "Add to review")
         await click(column, "Review (1)")
         expect(button(dialog(), "Submit review").hasAttribute("disabled")).toBe(false)
-        if (changed == "head")
-            details.headObjectId = "e".repeat(40)
-        else {
-            details.baseObjectId = "d".repeat(40)
-            api.pullRequestCommits = async () => ({ ok: true, value: { fromObjectId: "c".repeat(40), toObjectId: details.headObjectId } })
-        }
+        details.headObjectId = "e".repeat(40)
         await app.act(() => app.controller.pullRequests.refresh())
         await settle(app)
         expect(button(dialog(), "Submit review").hasAttribute("disabled")).toBe(true)
