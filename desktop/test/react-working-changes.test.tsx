@@ -447,6 +447,53 @@ describe("React Working Changes", () => {
         expect(input("Commit title").value).toBe("Saved draft")
     })
 
+    test("Amend last commit fills the form from the commit a soft reset leaves at the branch's tip", async () => {
+        let scenario = inspectionScenario()
+        let branch = scenario.graph.branches[1]!
+        let worktree = branch.checkedOut[0]!
+        worktree.branchRef = branch.preferredRef
+        let earlier = "4".repeat(40)
+        let latest = branch.tip
+        let last = { objectId: latest, title: "Latest", message: "" }
+        let commit = (objectId: string, subject: string, parentId: string) => ({
+            objectId,
+            parentIds: [parentId],
+            subject,
+            authorName: "Developer",
+            authorEmail: "developer@example.test",
+            authoredAt: 1788566400,
+        })
+        let app = await startReactApp({
+            ...scenario.api,
+            readBranchGraph: async () => ({ ok: true, graph: structuredClone(scenario.graph) }),
+            readBranchHistory: async (_id, request) => ({
+                ok: true,
+                page: {
+                    branchRef: request.branchRef,
+                    tip: request.tip,
+                    baseTips: request.baseTips,
+                    commits: [commit(latest, "Latest", earlier), commit(earlier, "Earlier", scenario.graph.branches[0]!.tip)].filter(item =>
+                        item.objectId != latest || request.tip == latest
+                    ),
+                },
+            }),
+            localOperation: async (_id, request) => {
+                if (request.action != "soft-reset")
+                    return previewResult({ lastCommit: last })
+                branch.tip = worktree.head = request.commit
+                last = { objectId: request.commit, title: "Earlier", message: "" }
+                return performed()
+            },
+        })
+
+        await app.act(() => press(button(document.body, "Actions for commit Earlier")))
+        await app.act(() => press(menuItem("Soft reset feature/laneway to here")))
+        await app.act(() => press(button(workingChanges(), "More commit actions")))
+        await app.act(() => press(menuItem("Amend last commit…")))
+
+        expect(input("Commit title").value).toBe("Earlier")
+    })
+
     test("an amend a Git lockfile stops offers to remove it, then says to try again", async () => {
         let scenario = inspectionScenario()
         let removed: { gitDirectory: string; lockfiles: string[] }[] = []

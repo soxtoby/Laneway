@@ -24,6 +24,11 @@ export let LocalRequestSchema = z.discriminatedUnion("action", [
     z.object({ action: z.literal("branch-delete"), name: z.string().min(1), confirmed: z.boolean().default(false) }),
     /** Moves the local branch `base` up to `branch`'s tip, so it holds the branch's commits as they are. */
     z.object({ action: z.literal("move-into-base"), branch: z.string().min(1), tip: oid, base: z.string().startsWith("refs/heads/"), baseTip: oid }),
+    /**
+     * Moves the branch checked out in the worktree at `path` back from `head` to `commit`, an earlier commit in its
+     * history, leaving the index and files as they are.
+     */
+    z.object({ action: z.literal("soft-reset"), path: z.string().min(1), branch: z.string().startsWith("refs/heads/"), head: oid, commit: oid }),
     /** Tags a commit, annotated when the tag has a message, and creates the tag on `remote` too; a refused push leaves no tag. */
     z.object({ action: z.literal("tag-create"), name: z.string().min(1), commit: oid, message: z.string().default(""), remote: z.string().min(1).optional() }),
     z.object({ action: z.literal("stash-create"), path: z.string(), label: z.string().default("") }),
@@ -50,6 +55,7 @@ export function isImmediateLocal(request: LocalRequest) {
         case "branch-rename":
         case "tag-create":
         case "move-into-base":
+        case "soft-reset":
         case "stash-apply":
         case "stash-drop":
         case "stash-move":
@@ -66,7 +72,7 @@ export let LocalPreviewSchema = z.object({
     token: z.string(),
     affected: z.array(z.string()),
     uniqueCommits: z.boolean(),
-    /** The commits a Move into Base adds to its base. */
+    /** The commits a Move into Base adds to its base, or those a soft reset moves its branch back past. */
     commitCount: z.number().int().optional(),
     branch: z.string().optional(),
     unborn: z.boolean(),

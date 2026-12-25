@@ -1,4 +1,4 @@
-import type { BranchGraph, BranchGraphBranchNode, LocalRequest, LocalResult } from "@laneway/shared"
+import type { BranchGraph, BranchGraphBranchNode, BranchGraphWorktree, LocalRequest, LocalResult } from "@laneway/shared"
 import { errorMessage, type Notice } from "../state/notice"
 import { createStore, type Store } from "../state/store"
 import { checkoutWorktrees, worktreeLabel } from "../workspace/worktree-columns"
@@ -42,6 +42,11 @@ export interface LocalBranches extends Store<LocalBranchesSnapshot> {
     delete(repositoryId: string, branch: BranchGraphBranchNode): Promise<void>
     /** Moves a branch's Base Branch up to its tip straight away, when `movableBase` offers one; a failure shows as a notice. */
     moveIntoBase(repositoryId: string, branch: BranchGraphBranchNode): Promise<void>
+    /**
+     * Moves the branch a worktree has checked out back to an earlier commit straight away, leaving its files and index
+     * as they are; a failure shows as a notice.
+     */
+    softReset(repositoryId: string, worktree: BranchGraphWorktree, commit: string): Promise<void>
     setName(name: string): void
     /** Chooses where a new branch is checked out. */
     setCheckout(checkout: BranchCheckout): void
@@ -85,7 +90,7 @@ export function createLocalBranches({ api, completed, checkOut, mutating, notify
         await completed(repositoryId, request, response.result)
     }
 
-    // Deleting a branch and moving it into its base go without asking: Undo in their notice takes them back.
+    // Deleting a branch, moving it into its base, and resetting it go without asking: Undo in their notice takes them back.
     async function immediately(repositoryId: string, value: LocalRequest, failure: string) {
         if (state().busy)
             return
@@ -141,6 +146,13 @@ export function createLocalBranches({ api, completed, checkOut, mutating, notify
             if (base) {
                 let value: LocalRequest = { action: "move-into-base", branch: branch.preferredRef, tip: branch.tip, base: base.ref, baseTip: base.tip }
                 await immediately(repositoryId, value, "branch.move-into-base.failed")
+            }
+        },
+
+        async softReset(repositoryId, worktree, commit) {
+            if (worktree.branchRef) {
+                let value: LocalRequest = { action: "soft-reset", path: worktree.path, branch: worktree.branchRef, head: worktree.head, commit }
+                await immediately(repositoryId, value, "branch.soft-reset.failed")
             }
         },
 

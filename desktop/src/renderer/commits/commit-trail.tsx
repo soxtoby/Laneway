@@ -31,6 +31,7 @@ import { Select, SelectItem } from "../ui/kit/Select"
 import { TextArea, TextField } from "../ui/kit/TextField"
 import type { ColumnView } from "../workspace/branch-workspace"
 import { comparisonCommit } from "../workspace/comparison-columns"
+import { shortBranchRef } from "../workspace/worktree-columns"
 import { authoredBy, authorInitials } from "./commit-authors"
 import type { Reword } from "./reword"
 
@@ -68,6 +69,8 @@ export interface CommitTrailProps {
     /** Starts a Historical Edit from a commit; only a worktree-backed column outside one can. */
     editFrom?(commit: BranchHistoryCommit): void
     checkOutDetached?(commit: BranchHistoryCommit): void
+    /** Moves the branch the column's worktree has checked out back to a commit, keeping the later commits' changes as Working Changes. */
+    softReset?(commit: BranchHistoryCommit): void
     compareWith(to: ComparisonRef): void
     /** Opens the Branch Comparison Column from `from` to `to` beside this column. */
     compare(from: ComparisonRef, to: ComparisonRef): void
@@ -333,6 +336,8 @@ function TrailCommit(props: StackBranchProps & { commit: BranchHistoryCommit; pr
     // Only a local branch's history can be reworded, and merge commits can't be. Historical Edit also leaves the Primary Branch alone.
     let rewordable = !branch.remoteOnly && commit.parentIds.length == 1
     let editFrom = props.editFrom
+    // The reset moves the branch the column's worktree has checked out, also from a commit in one of the bases below it.
+    let softReset = props.softReset, resetRef = column.worktree?.branchRef
     let edit = column.worktree?.historicalEdit
     let editing = edit?.commit == commit.objectId
     let tags = props.tags.get(commit.objectId)
@@ -368,6 +373,9 @@ function TrailCommit(props: StackBranchProps & { commit: BranchHistoryCommit; pr
                 {canChange && canMerge && <MenuItem isDisabled={props.busy} onAction={() => act("squash")}>{commitActionLabels.squash}</MenuItem>}
                 {canChange && <MenuItem isDisabled={props.busy} onAction={() => act("revert")}>{commitActionLabels.revert}</MenuItem>}
                 {canChange && rewordable && <MenuItem isDisabled={props.busy} onAction={() => act("drop")}>{commitActionLabels.drop}</MenuItem>}
+                {softReset && resetRef && commit.objectId != column.worktree?.head && (
+                    <MenuItem isDisabled={props.busy} onAction={() => softReset(commit)}>{`Soft reset ${shortBranchRef(resetRef)} to here`}</MenuItem>
+                )}
                 <MenuItem onAction={() => props.createBranchAt(commit)}>Create branch here…</MenuItem>
                 <MenuItem onAction={() => props.createTagAt(commit)}>Create tag here…</MenuItem>
                 <Separator />

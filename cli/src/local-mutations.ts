@@ -91,7 +91,11 @@ export async function prepareLocal(
 
     if (request.action == "tag-create")
         await checkTag(repository, request)
-    let commitCount = request.action == "move-into-base" ? await movableCommits(repository, request, worktrees) : undefined
+    let commitCount = request.action == "move-into-base"
+        ? await movableCommits(repository, request, worktrees)
+        : request.action == "soft-reset"
+        ? await resetCommits(repository, request, current!)
+        : undefined
 
     let affected = request.action == "stage" && current ? [current.path] : worktrees.filter(item => !item.missing).map(item => item.path)
     // Only a review crossing process boundaries needs a content token. In particular, staging selected
@@ -271,6 +275,13 @@ export async function mutateLocal(
         }
         await updateRefs(update)
         result.message = `Moved ${preview.commitCount} commit${preview.commitCount == 1 ? "" : "s"} into ${base}.`
+    } else if (request.action == "soft-reset") {
+        // Only the branch moves. The index and files stay, so the commits it leaves behind show as staged changes.
+        await updateRefs([{ ref: request.branch, before: request.head, after: request.commit }])
+        let one = preview.commitCount == 1
+        result.message = `Reset ${request.branch.slice("refs/heads/".length)} back ${one ? "a commit" : `${preview.commitCount} commits`}, keeping ${
+            one ? "its" : "their"
+        } changes.`
     } else if (request.action == "tag-create") {
         let ref = `refs/tags/${request.name}`
         // Git makes the tag, so its tag signing and message cleanup apply; an editor it would open closes at once.
@@ -517,6 +528,26 @@ async function movableCommits(
         throw new Error(`${base} has commits ${branch} doesn't. Rebase ${branch} onto ${base} first.`)
     if (!ahead)
         throw new Error(`${base} already holds ${branch}'s commits.`)
+    return ahead
+}
+/** A soft reset leaves the changes of the commits between `commit` and the branch's tip, so `commit` must be in the branch's history. */
+async function resetCommits(
+    repository: RepositoryGit,
+    request: Extract<LocalRequest, { action: "soft-reset" }>,
+    worktree: Awaited<ReturnType<typeof readRegisteredWorktrees>>[number],
+) {
+    let branch = request.branch.slice("refs/heads/".length)
+    if (worktree.branchRef != request.branch)
+        throw new Error(`${worktree.name} no longer has ${branch} checked out.`)
+    if (worktree.head != request.head)
+        throw new Error("The branch moved. Try again.")
+
+    let counts = await text(repository, worktree.path, ["rev-list", "--left-right", "--count", `${request.commit}...${request.head}`])
+    let [behind, ahead] = counts.split(/\s+/).map(Number)
+    if (behind)
+        throw new Error(`That commit isn't in ${branch}'s history.`)
+    if (!ahead)
+        throw new Error(`${branch} is already at that commit.`)
     return ahead
 }
 /** A new tag needs an unused name, a commit, and, in a repository with remotes, the remote to create it on as well. */

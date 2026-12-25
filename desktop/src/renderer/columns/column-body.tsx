@@ -94,6 +94,10 @@ export function ColumnBody({ controller, repositoryId, graph, column, inspected,
     }
     let path = columnRoot(column)
     let edit = path ? column.worktree?.historicalEdit : undefined
+    // A soft reset moves the branch the column's worktree has checked out, which an Unresolved Stack's rewrite still owns.
+    let resettable = path && !edit && !blocked && column.kind == "branch" && !column.branch.unresolved && column.worktree?.branchRef
+        ? column.worktree
+        : undefined
     let sessionStashes = allWorktrees(graph).flatMap(worktree => worktree.historicalEdit?.stash ?? [])
     let stashItems = (stash: BranchGraphMarker) => (
         <StashCardItems
@@ -165,6 +169,7 @@ export function ColumnBody({ controller, repositoryId, graph, column, inspected,
                                     checkoutLabel: commit.subject,
                                 })
                             : undefined}
+                        softReset={resettable && (commit => void branches.softReset(repositoryId, resettable, commit.objectId))}
                         editFrom={path && !column.worktree?.historicalEdit
                             ? commit => void controller.edits.enter(repositoryId, path, commit.objectId)
                             : undefined}

@@ -71,6 +71,12 @@ export function WorkingChanges(
     let staged = files.filter(file => file.staged)
     let indexChanged = useEffectEvent(() => composer.indexChanged(staged.length ? inspected?.stagedToken : undefined))
     useEffect(() => indexChanged(), [inspected?.indexRevision])
+    // A reset, rewrite, or undo moves HEAD without the form, which fills Amend from the last commit it read.
+    let head = column.worktree?.head
+    useEffect(() => {
+        if (head)
+            composer.headChanged(head)
+    }, [composer, head])
     let unstaged = files.filter(file => file.unstaged || file.untracked)
     let disabled = state.busy || blocked || stagingFiles
     let clean = working?.inventory != undefined && files.length == 0 && !state.composing && !state.stashing

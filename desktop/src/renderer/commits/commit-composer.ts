@@ -40,6 +40,8 @@ export interface CommitComposer extends Store<ComposerSnapshot> {
     nameBranch(name: string): void
     stage(files: ChangedFile[], unstage: boolean): Promise<void>
     indexChanged(stagedToken?: string): void
+    /** The worktree's HEAD is now `head`. One the form hasn't read, as after a reset or a rewrite, is read for Amend and the review. */
+    headChanged(head: string): void
     /** Commits the staged files, or every change when none are staged, amending the last commit in its form; continues past a hook review. */
     commit(provider?: AISettings["provider"]): Promise<void>
     dismissHook(): void
@@ -344,6 +346,13 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
             } else if (composing || stashing) {
                 refreshInBackground()
             }
+        },
+
+        headChanged(head) {
+            let { composing, stashing, preview } = state()
+            // The form's own commit leaves no last commit until its refresh reads the new one.
+            if (preview?.lastCommit && preview.lastCommit.objectId != head)
+                refreshInBackground(composing || stashing)
         },
 
         commit: provider => act(() => commit(provider)),

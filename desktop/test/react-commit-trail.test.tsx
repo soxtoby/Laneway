@@ -605,6 +605,53 @@ describe("React Commit Trail", () => {
         expect(transitions).toEqual(["undo"])
     })
 
+    test("a commit's menu soft resets the worktree's branch to it at once, with Undo in the notice, except at the branch's tip", async () => {
+        let scenario = inspectionScenario()
+        let branch = scenario.graph.branches[1]!
+        let worktree = branch.checkedOut[0]!
+        worktree.branchRef = branch.preferredRef
+        let previous = "4".repeat(40)
+        let calls: { request: LocalRequest; token?: string }[] = []
+        let transitions: string[] = []
+        let app = await startReactApp({
+            ...scenario.api,
+            readBranchHistory: async (_id, request) => ({
+                ok: true,
+                page: {
+                    branchRef: request.branchRef,
+                    tip: request.tip,
+                    baseTips: request.baseTips,
+                    commits: [commit(branch.tip, "Latest", [previous]), commit(previous, "Earlier", [scenario.graph.branches[0]!.tip])],
+                },
+            }),
+            localOperation: async (id, request, token) => {
+                calls.push({ request, token })
+                return request.action == "soft-reset"
+                    ? {
+                        ok: true,
+                        result: { type: "result", command: "local", status: "performed", message: "Reset feature/laneway back a commit, keeping its changes." },
+                    }
+                    : scenario.api.localOperation(id, request)
+            },
+            transitionOperation: async (_id, action) => {
+                transitions.push(action)
+                return { ok: true }
+            },
+        })
+
+        await app.act(() => press(button(commitRows()[0]!, "Actions for commit Latest")))
+        expect(document.querySelector("[role=menu]")?.textContent).not.toContain("Soft reset")
+        await app.act(() => key(menuItem("Compare with…"), "Escape"))
+        await app.act(() => press(button(commitRows()[1]!, "Actions for commit Earlier")))
+        await app.act(() => press(menuItem("Soft reset feature/laneway to here")))
+
+        let reset: LocalRequest = { action: "soft-reset", path: worktree.path, branch: branch.preferredRef, head: branch.tip, commit: previous }
+        expect(calls.filter(call => call.request.action == "soft-reset")).toEqual([{ request: reset, token: undefined }])
+        expect(toast()?.textContent).toContain("Reset feature/laneway back a commit, keeping its changes.")
+        await app.act(() => press(button(toast()!, "Undo")))
+        expect(transitions).toEqual(["undo"])
+    })
+
     test("a branch whose base moved on after it forked offers no move into that base", async () => {
         let scenario = inspectionScenario()
         scenario.graph.branches[1]!.behindBase = true

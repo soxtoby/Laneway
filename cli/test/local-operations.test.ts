@@ -455,6 +455,48 @@ test("move into base refuses a base that moved on after the branch forked", asyn
     await expect(preview(path, moveIntoBase("refs/heads/feature", tip, git(path, "rev-parse", "main"))))
         .rejects.toThrow("main has commits feature doesn't. Rebase feature onto main first.")
 }, 60_000)
+test("a soft reset moves the branch back, staging the changes of the commits it leaves, and undo moves only the branch", async () => {
+    let path = await fixture()
+    let commit = git(path, "rev-parse", "HEAD")
+    await commitFile(path, "b.txt", "one")
+    await commitFile(path, "c.txt", "two")
+    let head = git(path, "rev-parse", "HEAD")
+    git(path, "branch", "built-on-it")
+    await writeFile(join(path, "a.txt"), "edited\n")
+    await writeFile(join(path, "d.txt"), "untracked\n")
+    let reset = softReset(path, head, commit)
+
+    let result = await executeOperationCommand({ command: "local", request: reset, noWait: false }, path) as LocalResult
+
+    expect(result.message).toBe("Reset main back 2 commits, keeping their changes.")
+    expect([git(path, "rev-parse", "main"), git(path, "rev-parse", "built-on-it")]).toEqual([commit, head])
+    expect(git(path, "status", "--porcelain")).toBe("M a.txt\nA  b.txt\nA  c.txt\n?? d.txt")
+
+    await transition(path, "undo")
+
+    expect(git(path, "rev-parse", "main")).toBe(head)
+    expect(git(path, "status", "--porcelain")).toBe("M a.txt\n?? d.txt")
+
+    await transition(path, "redo")
+
+    expect(git(path, "rev-parse", "main")).toBe(commit)
+    expect(git(path, "status", "--porcelain")).toBe("M a.txt\nA  b.txt\nA  c.txt\n?? d.txt")
+}, 60_000)
+test("a soft reset refuses a commit outside the branch's history, and a branch that has moved since it was chosen", async () => {
+    let path = await fixture()
+    let base = git(path, "rev-parse", "HEAD")
+    git(path, "checkout", "-qb", "other")
+    await commitFile(path, "b.txt", "other")
+    let other = git(path, "rev-parse", "HEAD")
+    git(path, "checkout", "-q", "main")
+    await commitFile(path, "c.txt", "main")
+    let head = git(path, "rev-parse", "HEAD")
+    let perform = (request: LocalRequest) => executeOperationCommand({ command: "local", request, noWait: false }, path)
+
+    await expect(perform(softReset(path, head, other))).rejects.toThrow("That commit isn't in main's history.")
+    await expect(perform(softReset(path, base, base))).rejects.toThrow("The branch moved. Try again.")
+    expect(git(path, "rev-parse", "main")).toBe(head)
+}, 60_000)
 test("a tag goes on the commit here and on the remote, annotated when it has a message", async () => {
     let path = await fixture()
     let remote = await bareRemote(path)
@@ -517,6 +559,9 @@ async function commitFile(path: string, file: string, content: string) {
 }
 function moveIntoBase(branch: string, tip: string, baseTip: string): LocalRequest {
     return { action: "move-into-base", branch, tip, base: "refs/heads/main", baseTip }
+}
+function softReset(path: string, head: string, commit: string): LocalRequest {
+    return { action: "soft-reset", path, branch: "refs/heads/main", head, commit }
 }
 async function fixture(initial = true, format = "sha1") {
     let path = await mkdtemp(join(tmpdir(), "laneway-local-test-"))

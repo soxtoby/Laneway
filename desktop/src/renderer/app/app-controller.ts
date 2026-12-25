@@ -335,6 +335,12 @@ export function createAppController(api: Api): AppController {
                 offerUndo(repositoryId, "branch.deleted", result.message ?? `Deleted branch ${request.name}.`)
             if (request.action == "move-into-base")
                 offerUndo(repositoryId, "branch.moved-into-base", result.message ?? "Moved the commits.")
+            if (request.action == "soft-reset") {
+                // The commits it left are gone from the trail, and their changes are in Working Changes.
+                inspection.rewritten()
+                inspection.refreshWorking()
+                offerUndo(repositoryId, "branch.soft-reset", result.message ?? "Reset the branch, keeping its changes.")
+            }
             if (request.action == "tag-create")
                 notify({ code: "tag.created", message: result.message ?? `Created tag ${request.name}.`, transient: true })
         },

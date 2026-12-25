@@ -37,6 +37,7 @@
 - Open a stash in a column of its own to see everything in it before you apply or drop it: press its marker in the Branch Graph, or choose **Open in a column** from the ⋯ menu on its card above Working Changes. The column lists every file the stash holds, untracked files included, compared with the commit it was made on. Its files open in a diff column like a branch's. **Apply** restores the stash to its branch's worktree, or to another from the chevron, and **Drop** removes it; Undo brings it back, with its column.
 - Move a stash to another branch, or to no branch, with **Move to…** in its column or **Move to** in its card's ⋯ menu. The stash shows on that branch from then on; its changes stay as they are until you apply it. Undo moves it back.
 - Close the Branch Graph or the Pull Requests panel with the Close button at its top right. The buttons in the title bar show them again.
+- Take commits back into Working Changes: in a worktree's column, choose **Soft reset … to here** from a commit's menu to move the branch back to that commit. The changes from the commits after it stay in your files, staged, beside any Working Changes you already had. Undo moves the branch forward again.
 
 ### Changed
 
@@ -76,6 +77,8 @@
 - A diff column's group headings, such as **Docs** and **Tests** under **Group by file kind**, are blue, so they stand out from the files' toolbars.
 
 ### Fixed
+
+- **Amend last commit…** fills in the branch's current last commit after another action moves the branch, such as Undo, a reset, or rewording a commit.
 
 - **Retry** now loads the latest comparison after a failed refresh, so a pull request can be reviewed once its files load.
 
