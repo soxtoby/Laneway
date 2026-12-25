@@ -452,6 +452,11 @@ describe("React pull requests", () => {
         expect(rows().map(row => row.textContent)).toEqual([expect.stringContaining("Add gears")])
         expect(panel()!.textContent).toContain("1 pull request")
         expect(panel()!.textContent).toContain("octo/widgets")
+
+        // The panel's own Close button hides it, as the header's toggle does.
+        await app.act(() => press(button(panel()!, "Close Pull Requests")))
+        expect(panel() == null).toBe(true)
+        expect(button(document.body, "Show Pull Requests").getAttribute("aria-pressed")).toBe("false")
     })
 
     test("the panel lists again by the author, status, and search chosen, and shows more when asked", async () => {

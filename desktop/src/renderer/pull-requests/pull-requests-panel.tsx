@@ -6,7 +6,7 @@ import { CommitAge } from "../ui/commit-age"
 import { Hint, IconButton } from "../ui/controls"
 import { DenseRow } from "../ui/dense-row"
 import { copyText } from "../ui/file-paths"
-import { FetchIcon, PullRequestClosedIcon, PullRequestDraftIcon, PullRequestIcon, PullRequestMergedIcon } from "../ui/icons"
+import { CloseIcon, FetchIcon, PullRequestClosedIcon, PullRequestDraftIcon, PullRequestIcon, PullRequestMergedIcon } from "../ui/icons"
 import { Button } from "../ui/kit/Button"
 import { MenuItem } from "../ui/kit/Menu"
 import { SearchField } from "../ui/kit/SearchField"
@@ -43,6 +43,9 @@ export function PullRequestsPanel({ pullRequests, snapshot, width, openLink, onR
                     <span className="graph-actions">
                         <IconButton label="Refresh pull requests" isDisabled={panel.loading} onPress={pullRequests.refresh}>
                             <FetchIcon />
+                        </IconButton>
+                        <IconButton label="Close Pull Requests" onPress={pullRequests.togglePanel}>
+                            <CloseIcon />
                         </IconButton>
                     </span>
                 </header>

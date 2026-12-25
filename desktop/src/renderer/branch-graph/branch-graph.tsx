@@ -7,10 +7,10 @@ import { PullRequestStateIcon, pullRequestStateName } from "../pull-requests/pul
 import { useScopedSnapshotValue, useSnapshot } from "../state/use-snapshot"
 import { canRebaseOnto, rebaseable } from "../sync/branch-rebase"
 import { ColumnDivider } from "../ui/column-divider"
-import { Hint } from "../ui/controls"
+import { Hint, IconButton } from "../ui/controls"
 import { useRowMenu } from "../ui/dense-row"
 import { copyText } from "../ui/file-paths"
-import { ArchiveIcon, FolderIcon, TagIcon } from "../ui/icons"
+import { ArchiveIcon, CloseIcon, FolderIcon, TagIcon } from "../ui/icons"
 import { Button } from "../ui/kit/Button"
 import { GripVertical } from "../ui/kit/icons"
 import { MenuItem, Separator } from "../ui/kit/Menu"
@@ -77,6 +77,9 @@ function GraphPanel({ controller, repositoryId, snapshot, width }: GraphPanelPro
                         {view.showAll ? "Show relevant" : "Show all"}
                     </ToggleButton>
                     {graph && <GraphSettings graph={graph} onApply={columns.applyGraphSettings} />}
+                    <IconButton label="Close Branch Graph" onPress={columns.toggleGraph}>
+                        <CloseIcon />
+                    </IconButton>
                 </span>
             </header>
             {graph?.limited.length ? <p className="graph-limit">Limited evidence: {graph.limited.join(", ")}. No implicit fetch performed.</p> : null}

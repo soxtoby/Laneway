@@ -3675,10 +3675,15 @@ body:has(.tour-generations) .react-aria-ToastRegion {
     border-bottom: 1px solid var(--border-color);
 }
 
+/* A narrow panel clips its title rather than wrapping it or its actions. */
 .graph-title {
+    min-width: 0;
     margin: 0;
+    overflow: hidden;
     font-size: var(--font-size-lg);
     font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .graph-limit {
@@ -3953,6 +3958,7 @@ body:has(.tour-generations) .react-aria-ToastRegion {
 }
 
 .graph-actions {
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
     gap: var(--spacing-1);

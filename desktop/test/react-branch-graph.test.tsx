@@ -84,6 +84,12 @@ describe("React Branch Graph", () => {
         // Choosing the repository already shown hides its Branch Graph.
         await app.act(() => press(document.querySelector<HTMLElement>(".repository-row")!))
         expect(panel() == null).toBe(true)
+
+        // So does the panel's own Close button, and the header's toggle shows it again.
+        await app.act(() => press(button(document.body, "Show Branch Graph")))
+        await app.act(() => press(button(panel()!, "Close Branch Graph")))
+        expect(panel() == null).toBe(true)
+        expect(button(document.body, "Show Branch Graph").getAttribute("aria-pressed")).toBe("false")
     })
 
     test("a double-click or Enter opens a branch column, its menu checks it out, and F2 renames it", async () => {

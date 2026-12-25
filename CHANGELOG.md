@@ -36,6 +36,7 @@
 - A test file's diff lists the tests it adds, removes, and modifies, each marked with an icon, in the file's order. Press a test to see its lines, and again to hide them. A button below them lists the unchanged tests, and where lines outside the tests changed too, a note says so, with **Show all lines** to see them. Turn off **Show tests** in the diff's toolbar to see the file's lines; test files' diffs you open after that show their lines too, until you turn it back on or Laneway restarts. Test files are recognized in JavaScript, TypeScript, Python, Go, Rust, Java, Kotlin, C#, and Ruby.
 - Open a stash in a column of its own to see everything in it before you apply or drop it: press its marker in the Branch Graph, or choose **Open in a column** from the ⋯ menu on its card above Working Changes. The column lists every file the stash holds, untracked files included, compared with the commit it was made on. Its files open in a diff column like a branch's. **Apply** restores the stash to its branch's worktree, or to another from the chevron, and **Drop** removes it; Undo brings it back, with its column.
 - Move a stash to another branch, or to no branch, with **Move to…** in its column or **Move to** in its card's ⋯ menu. The stash shows on that branch from then on; its changes stay as they are until you apply it. Undo moves it back.
+- Close the Branch Graph or the Pull Requests panel with the Close button at its top right. The buttons in the title bar show them again.
 
 ### Changed
 
