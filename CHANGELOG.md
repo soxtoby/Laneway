@@ -72,6 +72,7 @@
 - A diff column doesn't show generated files' diffs by default, such as lock files, minified bundles, and source maps, the files **Group by file kind** puts under Generated. Each says so, with **Show diff** to show it. Double-clicking a generated file, or opening it with Enter or its **Open in diff column** button, shows its diff straight away.
 - The header's **Stashes** button and its dialog are gone. Open a stash's column from its marker in the Branch Graph or its card above Working Changes; a stash on no branch lists below the Branch Graph.
 - A branch's stashes can be dropped from its column when no worktree has the branch checked out.
+- A diff column's group headings, such as **Docs** and **Tests** under **Group by file kind**, are blue, so they stand out from the files' toolbars.
 
 ### Fixed
 

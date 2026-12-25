@@ -3301,8 +3301,8 @@ body:has(.tour-generations) .react-aria-ToastRegion {
     gap: var(--spacing-1);
     margin: 0;
     padding: 0 var(--spacing-2);
-    border-bottom: 1px solid var(--border-color);
-    background: var(--tray-background);
+    border-bottom: 1px solid var(--group-heading-border);
+    background: var(--group-heading-background);
     color: var(--text-color);
     font-size: var(--font-size-sm);
     font-weight: 600;

@@ -41,6 +41,10 @@
     --tray-background: var(--gray-100);
     --graph-line: var(--gray-400);
 
+    /* A diff column's group headings: a band in the branches' blue, which tells them from the file toolbars. */
+    --group-heading-background: var(--branch-background-hover);
+    --group-heading-border: var(--branch-border);
+
     /* Review comments among a diff's lines: a pale wash that tells them from the code around them. */
     --comment-background: var(--branch-background);
     --comment-background-hover: var(--branch-background-hover);
