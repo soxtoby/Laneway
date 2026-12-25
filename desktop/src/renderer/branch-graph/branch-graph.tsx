@@ -6,11 +6,12 @@ import { branchPullRequest } from "../pull-requests/pull-requests"
 import { PullRequestStateIcon, pullRequestStateName } from "../pull-requests/pull-requests-panel"
 import { useScopedSnapshotValue, useSnapshot } from "../state/use-snapshot"
 import { canRebaseOnto, rebaseable } from "../sync/branch-rebase"
+import { AuthorAvatar, type CommitAuthorUsers } from "../ui/avatar"
 import { ColumnDivider } from "../ui/column-divider"
 import { Hint, IconButton } from "../ui/controls"
 import { useRowMenu } from "../ui/dense-row"
 import { copyText } from "../ui/file-paths"
-import { ArchiveIcon, CloseIcon, FolderIcon, TagIcon } from "../ui/icons"
+import { ArchiveIcon, CloseIcon, FolderIcon, PrimaryBranchIcon, RemoteBranchIcon, TagIcon, WarningIcon } from "../ui/icons"
 import { Button } from "../ui/kit/Button"
 import { GripVertical } from "../ui/kit/icons"
 import { MenuItem, Separator } from "../ui/kit/Menu"
@@ -100,7 +101,7 @@ function GraphPanel({ controller, repositoryId, snapshot, width }: GraphPanelPro
                 <>
                     <p className="graph-summary">
                         <span>{rows.count} branches</span>
-                        <span>{graph.primaryBranch.status == "known" ? `Primary · ${shortBranchRef(graph.primaryBranch.ref!)}` : "Primary unresolved"}</span>
+                        <span>{graph.primaryBranch.status == "known" ? `Primary · ${graphName(graph.primaryBranch.ref!)}` : "Primary unresolved"}</span>
                         <span>{graph.selectedRemote ? `Remote · ${graph.selectedRemote}` : "Remote unresolved"}</span>
                     </p>
                     <GraphRows controller={controller} repositoryId={repositoryId} graph={graph} rows={rows.rows} view={view} />
@@ -287,6 +288,8 @@ function GraphRows(
                                 <BranchRow
                                     row={row}
                                     branch={branch}
+                                    users={controller.commitUsers}
+                                    graph={graph}
                                     rebase={choosing?.id == branch.id
                                         ? "source"
                                         : choosing && view.selectedId == branch.id && canRebaseOnto(identities, choosing, branch)
@@ -397,7 +400,9 @@ function GraphRows(
     )
 }
 
-function BranchRow({ row, branch, rebase, onMarker, pullRequest, onPullRequest, menu }: {
+function BranchRow({ row, branch, users, graph, rebase, onMarker, pullRequest, onPullRequest, menu }: {
+    users: CommitAuthorUsers
+    graph: BranchGraph
     row: GraphRowLayout
     branch: BranchGraphBranchNode
     /** Its part in a rebase whose destination is being chosen. */
@@ -409,11 +414,16 @@ function BranchRow({ row, branch, rebase, onMarker, pullRequest, onPullRequest, 
     menu(): React.ReactNode
 }) {
     let { row: rowRef, openMenu, actions } = useRowMenu({ label: `Actions for ${branch.name}`, items: menu })
+    let hint = branch.upstreamRef && branch.upstreamTip == branch.tip
+        ? `${branch.name}\nIn sync with ${shortBranchRef(branch.upstreamRef)}`
+        : branch.name
+    let authors = branch.contributors
+    let avatarProps = { users, repositoryId: graph.repositoryId, remote: graph.selectedRemote }
     return (
         <GridListItem
             ref={rowRef}
             id={branch.id}
-            textValue={branch.name}
+            textValue={graphName(branch.preferredRef)}
             className="graph-row"
             data-node-id={branch.id}
             data-rebase={rebase}
@@ -422,38 +432,39 @@ function BranchRow({ row, branch, rebase, onMarker, pullRequest, onPullRequest, 
             {state => (
                 <>
                     <GraphRail row={row} />
-                    <span className="graph-copy">
+                    {branch.remoteOnly && (
                         <Hint text={branch.name}>
-                            <strong className="graph-name">{branch.name}</strong>
+                            <span className="graph-symbol" role="img" aria-label={`Remote branch · ${branch.name}`}>
+                                <RemoteBranchIcon />
+                            </span>
                         </Hint>
-                        <span className="graph-details">
-                            <small className="graph-kind">{branchKind(branch)}</small>
+                    )}
+                    <span className="graph-copy">
+                        <span className="graph-label">
+                            <Hint text={hint}>
+                                <strong className="graph-name">{graphName(branch.preferredRef)}</strong>
+                            </Hint>
+                            {branch.primary && (
+                                <Hint text="Primary branch">
+                                    <span className="graph-symbol primary" role="img" aria-label="Primary branch">
+                                        <PrimaryBranchIcon />
+                                    </span>
+                                </Hint>
+                            )}
+                            {branch.base.status == "ambiguous" && (
+                                <Hint text="Choose base">
+                                    <span className="graph-symbol" role="img" aria-label="Choose base">
+                                        <WarningIcon />
+                                    </span>
+                                </Hint>
+                            )}
                             {branch.checkedOut.map(worktree => (
                                 <Hint key={worktree.path} text={worktree.path}>
                                     <span className="graph-chip worktree">
                                         <FolderIcon />
-                                        {worktree.name}
+                                        <span>{worktree.name}</span>
                                     </span>
                                 </Hint>
-                            ))}
-                            {branch.tags.map(tag => (
-                                <span key={tag} className="graph-chip tag">
-                                    <TagIcon />
-                                    {tag}
-                                </span>
-                            ))}
-                            {branch.unresolved && (
-                                <Hint text={branch.unresolved.recovery ?? "This stack contains deferred conflicts"}>
-                                    <span className="graph-chip unresolved">Unresolved</span>
-                                </Hint>
-                            )}
-                            {branch.markers.map(marker => (
-                                <TooltipTrigger key={marker.id}>
-                                    <AriaButton className="graph-marker" aria-label={`Stash ${stashMessage(marker)}`} onPress={() => onMarker(marker)}>
-                                        <ArchiveIcon />
-                                    </AriaButton>
-                                    <Tooltip>{`Stash “${stashMessage(marker)}”`}</Tooltip>
-                                </TooltipTrigger>
                             ))}
                             {pullRequest && (
                                 <TooltipTrigger>
@@ -472,7 +483,45 @@ function BranchRow({ row, branch, rebase, onMarker, pullRequest, onPullRequest, 
                                     <span className="graph-chip divergence">↑{branch.ahead} ↓{branch.behind}</span>
                                 </Hint>
                             )}
+                            {branch.tags.map(tag => (
+                                <Hint key={tag} text={tag}>
+                                    <span className="graph-chip tag">
+                                        <TagIcon />
+                                        <span>{tag}</span>
+                                    </span>
+                                </Hint>
+                            ))}
+                            {branch.unresolved && (
+                                <Hint text={branch.unresolved.recovery ?? "This stack contains deferred conflicts"}>
+                                    <span className="graph-chip unresolved">Unresolved</span>
+                                </Hint>
+                            )}
+                            {branch.markers.map(marker => (
+                                <TooltipTrigger key={marker.id}>
+                                    <AriaButton className="graph-marker" aria-label={`Stash ${stashMessage(marker)}`} onPress={() => onMarker(marker)}>
+                                        <ArchiveIcon />
+                                    </AriaButton>
+                                    <Tooltip>{`Stash “${stashMessage(marker)}”`}</Tooltip>
+                                </TooltipTrigger>
+                            ))}
                         </span>
+                        {!!authors?.length && (
+                            <Hint
+                                text={authors.map(author => author.authorName || author.authorEmail).join("\n")}
+                                placement="bottom"
+                                content={
+                                    <ul className="graph-contributor-list">
+                                        {authors.map(commit => <AuthorAvatar key={commit.authorEmail} {...avatarProps} commit={commit} variant="list" />)}
+                                    </ul>
+                                }
+                            >
+                                <span className="graph-contributors">
+                                    {authors.slice(0, 3).map(commit => (
+                                        <AuthorAvatar key={commit.authorEmail} {...avatarProps} commit={commit} variant="stack" />
+                                    ))}
+                                </span>
+                            </Hint>
+                        )}
                     </span>
                     {/* Drags the branch by keyboard too: onto another row to rebase, or a worktree column's header to switch it. */}
                     <AriaButton slot="drag" className="drag-handle" aria-label={`Drag ${branch.name}`} data-visible={state.isFocusVisibleWithin || undefined}>
@@ -504,10 +553,12 @@ function SimpleRow({ row, compareWith }: { row: GraphRowLayout; compareWith(): v
             {state => (
                 <>
                     <GraphRail row={row} />
+                    <span className="graph-symbol" role="img" aria-label={node.kind == "tag" ? "Tag" : "Detached worktree"}>
+                        {node.kind == "tag" ? <TagIcon /> : <FolderIcon />}
+                    </span>
                     <Hint text={node.title}>
                         <span className="graph-copy">
                             <strong className="graph-name">{node.name}</strong>
-                            <small className="graph-kind">{node.kind == "tag" ? "Tag" : "Detached worktree"}</small>
                         </span>
                     </Hint>
                     {/* Every row drags in a draggable list, but only a branch's drag lands anywhere. */}
@@ -578,20 +629,9 @@ function divergenceHint({ ahead, behind, upstreamRef }: BranchGraphBranchNode) {
     return `↑ ${commits(ahead)} not yet published to ${upstream}\n↓ ${commits(behind)} on ${upstream} not yet pulled`
 }
 
-function branchKind(branch: BranchGraphBranchNode) {
-    return branch.primary
-        ? "Primary"
-        : branch.base.status == "ambiguous"
-        ? "Choose base"
-        : branch.merged
-        ? "Merged"
-        : branch.remoteOnly
-        ? "Remote only"
-        : branch.involvement == "involved"
-        ? "Involved"
-        : branch.involvement == "unknown"
-        ? "Involvement unknown"
-        : "Other branch"
+/** Hide the remote's name only in the graph. Actions and hints keep the qualified ref. */
+function graphName(ref: string) {
+    return shortBranchRef(ref.replace(/^refs\/remotes\/[^/]+\//, ""))
 }
 
 // The Primary Branch's line keeps the neutral colour; the others cycle through the theme's lane colours.

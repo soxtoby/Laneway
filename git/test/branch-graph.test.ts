@@ -61,6 +61,10 @@ describe("Branch Graph and lazy history", () => {
             expect(tipNode.localRefs).toContain("refs/heads/feature/alias")
             expect(tipNode.base).toMatchObject({ status: "known", ref: "refs/heads/feature/base", tip: baseTip })
             expect(tipNode.involvement).toBe("involved")
+            expect(tipNode.contributors).toEqual([{ objectId: tip, authorName: "Laneway Test", authorEmail: "unrelated@example.invalid", remote: false }])
+            expect(graph.branches.filter(branch => branch.refs.includes("refs/remotes/upstream/main"))).toEqual([
+                expect.objectContaining({ preferredRef: "refs/heads/main" }),
+            ])
             expect(tipNode.markers).toHaveLength(1)
             expect(tipNode.markers[0].tooltip).toBe("WIP on feature/tip: Second tip commit")
             expect(tipNode.markers[0]).toMatchObject({ branchName: "feature/tip", madeOn: "feature/tip", baseId: tip })
@@ -368,9 +372,49 @@ describe("Branch Graph and lazy history", () => {
         }).result
         let feature = graph.branches.find(branch => branch.name == "feature")!
         expect(feature.involvement).toBe("involved")
+        expect(feature.contributors).toBeUndefined()
+        expect(feature.refs).not.toContain(tracking)
+        let upstream = graph.branches.find(branch => branch.preferredRef == tracking)!
+        expect(upstream).toMatchObject({ remoteOnly: true, tip, base: feature.base, localRefs: [], remoteRefs: [tracking] })
+        expect(upstream.contributors).toEqual([{
+            objectId: git("rev-parse", tracking + "^"),
+            authorName: "Developer",
+            authorEmail: "other@example.invalid",
+            remote: true,
+        }])
+        expect(graph.history.some(point => point.objectId == tip)).toBe(true)
         expect(feature.remoteDetails?.[tracking]).toEqual({ tip, otherAuthors: true })
         expect(graph.branches.find(branch => branch.name == "personal")?.remoteDetails?.["refs/remotes/origin/personal"]?.otherAuthors).toBe(false)
     })
+
+    test("lists each other author once and joins tips again after publishing", async () => {
+        let repository = await temporaryDirectory("laneway-graph-contributors-")
+        let git = (...args: string[]) => gitText(repository, ...args)
+        git("init", "--initial-branch=main", "--quiet")
+        git("config", "user.name", "Developer")
+        git("config", "user.email", "me@example.invalid")
+        git("commit", "--allow-empty", "-qm", "Base")
+        git("remote", "add", "origin", ".")
+        git("update-ref", "refs/remotes/origin/main", "main")
+        git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        git("switch", "-qc", "feature")
+        for (let author of ["One", "Two", "Three", "Four", "FOUR", "Me"])
+            git("commit", "--allow-empty", "-qm", author, "--author", author + " <" + author + "@example.invalid>")
+        let ref = "refs/remotes/origin/feature"
+        git("update-ref", ref, "HEAD~2")
+        git("branch", "--set-upstream-to=origin/feature")
+        let opened = await openRepository(repository)
+        let read = () => opened.startReadBranchGraph({ authorIdentities: { secondary: [] }, remotePatterns: [] }).result
+        let graph = await read()
+        let local = graph.branches.find(branch => branch.name == "feature")!
+        expect(local.contributors?.map(author => author.authorName)).toEqual(["FOUR", "Three", "Two", "One"])
+        expect(local.ahead).toBe(2)
+        expect(graph.branches.find(branch => branch.preferredRef == ref)?.tip).toBe(git("rev-parse", "HEAD~2"))
+        git("update-ref", ref, "HEAD")
+        let synced = await read()
+        expect(synced.branches.some(branch => branch.preferredRef == ref)).toBe(false)
+        expect(synced.branches.find(branch => branch.name == "feature")?.remoteRefs).toEqual([ref])
+    }, 30_000)
 
     test("reads branch history along the first parent of merge commits", async () => {
         let repository = await temporaryDirectory("laneway-graph-first-parent-")

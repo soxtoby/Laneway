@@ -1,6 +1,6 @@
-import type { BranchGraph, BranchGraphBranchNode, BranchHistoryCommit, ChangedFile, ComparisonRef, FileListView, ProviderUser } from "@laneway/shared"
+import type { BranchGraph, BranchGraphBranchNode, BranchHistoryCommit, ChangedFile, ComparisonRef, FileListView } from "@laneway/shared"
 import clsx from "clsx"
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { useCallback, useState } from "react"
 import { Button as AriaButton } from "react-aria-components"
 import { movableBase, moveIntoBaseLabel } from "../branch-graph/local-branches"
 import { RemovedCommits } from "../changes/removed-commits"
@@ -15,7 +15,7 @@ import { offersPublish, type Publish, publishRef } from "../sync/publish"
 import { PublishButton } from "../sync/publish-control"
 import { PullButton } from "../sync/pull-control"
 import { incoming, type PullLatest } from "../sync/pull-latest"
-import { Avatar } from "../ui/avatar"
+import { AuthorAvatar, type CommitAuthorUsers } from "../ui/avatar"
 import { CommitAge } from "../ui/commit-age"
 import { CommitCopyItems, commitMessage, parentLabel } from "../ui/commit-menu"
 import { Hint, IconButton, MoreMenu } from "../ui/controls"
@@ -32,17 +32,8 @@ import { TextArea, TextField } from "../ui/kit/TextField"
 import type { ColumnView } from "../workspace/branch-workspace"
 import { comparisonCommit } from "../workspace/comparison-columns"
 import { shortBranchRef } from "../workspace/worktree-columns"
-import { authoredBy, authorInitials } from "./commit-authors"
+import { authoredBy } from "./commit-authors"
 import type { Reword } from "./reword"
-
-/** Who the repository's provider says commits' authors are there. */
-export interface CommitAuthorUsers {
-    subscribe(listener: () => void): () => void
-    /** The provider's user for an author's email, once it is known. */
-    user(email: string): ProviderUser | undefined
-    /** Finds out who wrote a commit, where the provider can say. */
-    ask(repositoryId: string, remote: string | undefined, commit: BranchHistoryCommit): void
-}
 
 export interface CommitTrailProps {
     column: Extract<ColumnView, { kind: "branch" }>
@@ -348,11 +339,6 @@ function TrailCommit(props: StackBranchProps & { commit: BranchHistoryCommit; pr
     let { users, repositoryId } = props
     let { selectedRemote } = props.graph
     let others = !authoredBy(props.graph.authorIdentities, commit.authorEmail)
-    let user = useSyncExternalStore(users.subscribe, () => others ? users.user(commit.authorEmail) : undefined)
-    useEffect(() => {
-        if (others)
-            users.ask(repositoryId, selectedRemote, commit)
-    }, [users, repositoryId, selectedRemote, commit, others])
     let act = (action: keyof typeof commitActionLabels) =>
         void scope?.composition.actOnCommit(scope.repositoryId, {
             action,
@@ -478,17 +464,7 @@ function TrailCommit(props: StackBranchProps & { commit: BranchHistoryCommit; pr
                             </span>
                         </Hint>
                     )}
-                    {others && (
-                        <Hint text={`${commit.authorName} <${commit.authorEmail}>${user ? `\n${user.login} on GitHub` : ""}`}>
-                            <Avatar
-                                className="commit-author"
-                                role="img"
-                                aria-label={`Authored by ${commit.authorName}`}
-                                url={user?.avatarUrl}
-                                initials={authorInitials(commit.authorName, commit.authorEmail)}
-                            />
-                        </Hint>
-                    )}
+                    {others && <AuthorAvatar users={users} repositoryId={repositoryId} remote={selectedRemote} commit={commit} />}
                 </AriaButton>
                 {editing && <small className="commit-editing">Editing</small>}
                 <CommitAge authoredAt={commit.authoredAt} />

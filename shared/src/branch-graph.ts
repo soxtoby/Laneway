@@ -49,6 +49,9 @@ export interface BranchGraphCommitSummary {
     authoredAt: number
 }
 
+/** A commit identifying one of the other authors in a branch's unique history. */
+export type BranchContributor = Pick<BranchHistoryCommit, "objectId" | "authorName" | "authorEmail" | "remote">
+
 export interface BranchGraphBranchNode {
     unresolved?: { stackId?: string; subjects: string[]; recovery?: string; temporaryRef?: string }
     kind: "branch"
@@ -78,6 +81,7 @@ export interface BranchGraphBranchNode {
     /** How many commits its known Base holds that it isn't built on; none unless it is `behindBase`. */
     baseAhead: number
     involvement: "involved" | "uninvolved" | "unknown"
+    contributors?: BranchContributor[]
     checkedOut: BranchGraphWorktree[]
     lastUniqueCommit?: BranchGraphCommitSummary
     markers: BranchGraphMarker[]

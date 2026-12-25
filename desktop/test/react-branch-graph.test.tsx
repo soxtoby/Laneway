@@ -1,7 +1,7 @@
 import type { BranchGraph, LocalRequest, PublishRequest, WorktreeRequest } from "@laneway/shared"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import type { Window as HappyWindow } from "happy-dom"
-import { button, installReactDom, press, startReactApp, stopReactApps, submit, type } from "./react-dom"
+import { button, hover, installReactDom, press, startReactApp, stopReactApps, submit, type } from "./react-dom"
 import { appState, branchGraph, fakeLaneway, openedWorkspace, repositoryInfo } from "./renderer-fixtures"
 
 let browserWindow: HappyWindow
@@ -59,7 +59,11 @@ describe("React Branch Graph", () => {
         expect(panel()!.querySelector(".graph-row svg path")).not.toBeNull()
         await app.act(() => press(button(panel()!, "Show all")))
         expect(reads.at(-1)).toBe(true)
-        expect(names()).toContain("origin/other/remote")
+        expect(names()).toContain("other/remote")
+        expect(row(remoteOnly.id).querySelector('[aria-label="Remote branch · origin/other/remote"]') != null).toBe(true)
+        expect(row(main!.id).querySelector('[aria-label="Primary branch"]') != null).toBe(true)
+        expect(row(feature!.id).querySelector(".graph-symbol") == null).toBe(true)
+        expect(row(feature!.id).textContent).not.toContain("Involved")
         expect(button(panel()!, "Show relevant").getAttribute("aria-pressed")).toBe("true")
 
         // Choosing a row only selects it; the menu button it shows opens its column.
@@ -90,6 +94,50 @@ describe("React Branch Graph", () => {
         await app.act(() => press(button(panel()!, "Close Branch Graph")))
         expect(panel() == null).toBe(true)
         expect(button(document.body, "Show Branch Graph").getAttribute("aria-pressed")).toBe("false")
+    })
+
+    test("shows contributors and opens the remote tip separately until the local branch catches up", async () => {
+        let repository = repositoryInfo("D:\\Source\\graph-tracking")
+        let graph: BranchGraph = branchGraph(repository.id)
+        let [main, local] = graph.branches
+        let ref = "refs/remotes/origin/feature/laneway"
+        let tip = "4".repeat(40)
+        let remote = {
+            ...local!,
+            id: `branch:${ref}`,
+            name: "origin/feature/laneway",
+            preferredRef: ref,
+            localRefs: [],
+            remoteRefs: [ref],
+            refs: [ref],
+            remoteOnly: true,
+            tip,
+            contributors: ["Ada Lee", "Grace West", "Bo Li", "Sam Kay"].map((authorName, i) => ({
+                objectId: String(i + 4).repeat(40),
+                authorName,
+                authorEmail: authorName.split(" ")[0] + "@example.test",
+                remote: true,
+            })),
+        }
+        graph.branches = [main!, { ...local!, upstreamRef: ref, upstreamTip: tip, behind: 3 }, remote]
+        graph.history.unshift({ objectId: tip, lineId: remote.id, parentIds: [local!.tip] })
+        let app = await startReactApp(fakeLaneway({
+            getState: async () => ({ ...appState(), workspace: openedWorkspace(repository) }),
+            readBranchGraph: async () => ({ ok: true, graph }),
+        }))
+        await app.act(() => press(button(document.body, "Show Branch Graph")))
+        expect(names()).toEqual(["feature/laneway", "feature/laneway", "main"])
+        expect(row(local!.id).querySelectorAll(".avatar").length).toBe(0)
+        expect([...row(remote.id).querySelectorAll(".avatar")].map(badge => badge.textContent)).toEqual(["AL", "GW", "BL"])
+        let avatar = row(remote.id).querySelector(".avatar")!
+        await app.act(() => hover(avatar))
+        await app.act(() => new Promise<void>(resolve => setTimeout(resolve, 1800)))
+        let people = [...document.querySelectorAll("[role=tooltip] li")]
+        expect(people.map(person => person.querySelector(".avatar")?.textContent)).toEqual(["AL", "GW", "BL", "SK"])
+        expect(people.map(person => person.querySelector("span:not(.avatar)")?.textContent)).toEqual(["Ada Lee", "Grace West", "Bo Li", "Sam Kay"])
+        await app.act(() => hover(document.body, avatar))
+        await app.act(() => doubleClick(row(remote.id).querySelector<HTMLElement>(".graph-name")!))
+        expect(columnNames()).toEqual([remote.name])
     })
 
     test("a double-click or Enter opens a branch column, its menu checks it out, and F2 renames it", async () => {
@@ -364,7 +412,9 @@ describe("React Branch Graph", () => {
             [...document.querySelectorAll("[data-column-id^='stash:']")].map(column => column.querySelector(".stash-summary-title")?.textContent)
 
         await app.act(() => press(button(document.body, "Show Branch Graph")))
-        await app.act(() => press(button(row(feature.id), "Stash Half a fix")))
+        let marker = button(row(feature.id), "Stash Half a fix")
+        expect(marker.closest(".graph-label")?.querySelector(".graph-name")?.textContent).toBe(feature.name)
+        await app.act(() => press(marker))
         expect(stashColumns()).toEqual(["Half a fix"])
         expect(row(feature.id).getAttribute("aria-selected")).toBe("true")
 
@@ -395,6 +445,7 @@ describe("React Branch Graph", () => {
         }))
         await app.act(() => press(button(document.body, "Show Branch Graph")))
 
+        expect(row(tag.id).querySelector('[aria-label="Tag"] svg') != null).toBe(true)
         await app.act(() => rightClick(row(tag.id)))
         expect(menuItems().map(item => item.textContent)).toEqual(["Compare with…", "Copy tag name"])
         await app.act(() => press(menuItem("Copy tag name")))

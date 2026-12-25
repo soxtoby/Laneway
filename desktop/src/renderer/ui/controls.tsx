@@ -77,6 +77,8 @@ const settleDelay = 250
 interface HintProps {
     /** The hint; without one the child shows none. */
     text: string | undefined
+    /** Optional visual content. The text still describes the trigger to assistive technology. */
+    content?: ReactNode
     placement?: TooltipProps["placement"]
     /** The hint is the wrapped control's own, shown over it even while it is disabled, which a control's tooltip isn't. */
     forControl?: boolean
@@ -92,7 +94,7 @@ interface HintProps {
  * descendant without one, buttons included, so a hint shows only while the pointer rests on its child but not
  * on a control or another hint inside it, which shows its own.
  */
-export function Hint({ text, placement, forControl, when, delay, children }: HintProps) {
+export function Hint({ text, content, placement, forControl, when, delay, children }: HintProps) {
     let triggerRef = useRef<HintTrigger>(null)
     let resting = useRef(false)
     let opened = useRef(false)
@@ -157,7 +159,7 @@ export function Hint({ text, placement, forControl, when, delay, children }: Hin
             />
             <TooltipTrigger delay={delay}>
                 <HintState triggerRef={triggerRef} />
-                <Tooltip className="react-aria-Tooltip hint" placement={placement}>{text}</Tooltip>
+                <Tooltip className="react-aria-Tooltip hint" placement={placement}>{content ?? text}</Tooltip>
             </TooltipTrigger>
         </>
     )

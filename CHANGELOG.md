@@ -43,6 +43,8 @@
 
 ### Changed
 
+- The Branch Graph keeps each branch on one line. Local and remote tips appear separately when they differ, with a cloud marking the remote instead of a prefix. Hover over the stacked avatars to see everyone else who contributed.
+
 - Diff columns load the chosen file first, then the files below it. With more than 100 files, only the chosen file and the next two start expanded. **Expand all** and **Find** still reach the rest.
 - Stashing many edits takes less time. The form closes as soon as Git confirms the stash, while Working Changes and the Branch Graph refresh.
 - Undoing a stash keeps the other stashes’ dates and authors intact, even in long stash lists.

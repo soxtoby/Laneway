@@ -3651,6 +3651,7 @@ body:has(.tour-generations) .react-aria-ToastRegion {
  * Its width is set as it resizes, and never takes more than half the work area, which its divider also keeps to.
  */
 .graph-panel {
+    container: graph / inline-size;
     flex: 0 0 auto;
     max-width: 50%;
     min-height: 0;
@@ -3827,10 +3828,60 @@ body:has(.tour-generations) .react-aria-ToastRegion {
 }
 
 .graph-copy {
-    flex: 1 1 auto;
+    flex: 1;
     min-width: 0;
-    display: grid;
-    gap: 1px;
+    container-type: inline-size;
+}
+
+.graph-copy,
+.graph-label,
+.graph-symbol,
+.graph-contributors {
+    display: flex;
+    align-items: center;
+}
+
+.graph-label {
+    flex: 1;
+    min-width: 0;
+    gap: var(--spacing-1);
+    /* A branch can have any number of tags and stashes. Keep the last ones reachable by scrolling or tabbing. */
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-block: 2px;
+
+    .graph-name {
+        min-width: min(32px, 25%);
+    }
+}
+
+.graph-symbol {
+    flex: none;
+    color: var(--text-color-placeholder);
+
+    > svg {
+        width: 15px;
+        height: 15px;
+    }
+
+    &.primary {
+        color: var(--warning-color);
+    }
+}
+
+.graph-contributors {
+    flex: none;
+    padding-inline-start: var(--spacing-2);
+
+    .avatar {
+        width: 20px;
+        height: 20px;
+        font-size: 9px;
+
+        + .avatar {
+            margin-inline-start: -5px;
+        }
+    }
 }
 
 .graph-name {
@@ -3841,21 +3892,23 @@ body:has(.tour-generations) .react-aria-ToastRegion {
     white-space: nowrap;
 }
 
-.graph-details {
-    min-width: 0;
-    height: 18px;
-    display: flex;
-    align-items: center;
+.graph-contributor-list {
+    display: grid;
     gap: var(--spacing-1);
-    overflow: hidden;
-}
+    margin: 0;
+    padding: var(--spacing-1) 0;
+    list-style: none;
 
-.graph-kind {
-    overflow: hidden;
-    color: var(--text-color-placeholder);
-    font: 10.5px var(--font-family-mono);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    li {
+        display: flex;
+        align-items: center;
+        gap: var(--spacing-2);
+    }
+
+    small {
+        opacity: 0.8;
+        margin-inline-start: auto;
+    }
 }
 
 .graph-chip {
@@ -3878,6 +3931,17 @@ body:has(.tour-generations) .react-aria-ToastRegion {
         height: 11px;
     }
 
+    &.worktree,
+    &.tag {
+        flex-shrink: 1;
+        min-width: 11px;
+
+        > span {
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+    }
+
     &.worktree {
         color: var(--identity-worktree);
     }
@@ -3897,6 +3961,42 @@ body:has(.tour-generations) .react-aria-ToastRegion {
     &.divergence {
         background: var(--tray-background);
         color: var(--text-color-placeholder);
+    }
+}
+
+/* On narrow rows leave more room for the names without moving anything to another line. */
+@container graph (width < 320px) {
+    .graph-row {
+        gap: var(--spacing-1);
+        padding-inline-end: var(--spacing-1);
+    }
+
+    .graph-label .graph-marker {
+        width: 16px;
+    }
+}
+
+@container (width < 230px) {
+    .graph-contributors {
+        padding-inline-start: var(--spacing-1);
+
+        .avatar {
+            width: 16px;
+            height: 16px;
+            font-size: 8px;
+        }
+    }
+
+    .graph-label {
+        gap: 2px;
+    }
+
+    .graph-label .graph-chip {
+        padding-inline: 2px;
+    }
+
+    .graph-chip.worktree > svg {
+        display: none;
     }
 }
 

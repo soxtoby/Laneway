@@ -1,4 +1,4 @@
-import type { AuthorIdentitySettings, BranchGraph, BranchGraphBase, BranchGraphBranchNode, BranchGraphMarker, BranchGraphReadOptions, BranchGraphTagNode, BranchGraphVirtualBranch, BranchGraphWorktree, BranchHistoryCommit, BranchHistoryPage, BranchHistoryRequest } from "@laneway/shared"
+import type { AuthorIdentitySettings, BranchContributor, BranchGraph, BranchGraphBase, BranchGraphBranchNode, BranchGraphMarker, BranchGraphReadOptions, BranchGraphTagNode, BranchGraphVirtualBranch, BranchGraphWorktree, BranchHistoryCommit, BranchHistoryPage, BranchHistoryRequest } from "@laneway/shared"
 import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { basename, join, resolve } from "node:path"
@@ -43,7 +43,7 @@ interface BranchAnalysis {
 
 interface AuthorCache {
     key: string
-    matches: Map<string, boolean>
+    byCommit: Map<string, BranchContributor>
 }
 
 interface GraphContext {
@@ -380,13 +380,19 @@ async function buildGraph(
 
     let analysis = analyzeBranches(branches, evidence.refs, topologyCache, cached)
     let exclusiveCommits = analysis.exclusive
-    let authorKey = topologyKey + evidence.context.authors + JSON.stringify(authorIdentities)
-    let [authors, verification] = await Promise.all([
-        readAuthoredCommits(runner, exclusiveCommits, authorIdentities, authorKey, cached?.authors),
-        verificationPromise,
-    ])
-    let authoredCommits = new Set(exclusiveCommits.filter(objectId => authors.matches.get(objectId)))
-    let others = new Set(exclusiveCommits.filter(objectId => authors.matches.get(objectId) === false))
+    let authorKey = topologyKey + evidence.context.authors
+    let [authors, verification] = await Promise.all([readCommitAuthors(runner, exclusiveCommits, authorKey, cached?.authors), verificationPromise])
+    let identities = new Set([authorIdentities.primary, ...authorIdentities.secondary].map(email => email?.toLowerCase()))
+    let authoredCommits = new Set<string>()
+    let others = new Set<string>()
+    // Keep contributor order independent of which commits were cached.
+    for (let { objectId } of topology.commits) {
+        let author = authors.byCommit.get(objectId)
+        if (author)
+            (identities.has(author.authorEmail.toLowerCase()) ? authoredCommits : others).add(objectId)
+    }
+    let upstreams = separateUpstreams(branches, evidence.refs)
+    branches.push(...upstreams)
     enrichBranches(topology, branches, authorIdentities, authoredCommits, summaries)
 
     let patterns = options.remotePatterns.map(globPattern)
@@ -399,6 +405,8 @@ async function buildGraph(
             || branch.remoteRefs.some(ref => patterns.some(pattern => pattern.test(shortRef(ref))))
         ).map(branch => branch.id),
     )
+    for (let upstream of upstreams)
+        included.add(upstream.id)
     includeBaseRelationships(branches, included)
     let visibleBranches = branches.filter(branch => included.has(branch.id)).sort(compareBranches)
 
@@ -418,6 +426,19 @@ async function buildGraph(
     for (let branch of visibleBranches) {
         branch.merged = Boolean(primary && branch.id != primary.id && topology.isAncestor(branch.tip, primary.tip))
         branch.published = branch.ownRemoteTips.some(remoteTip => topology.isAncestor(branch.tip, remoteTip))
+        if (branch.base.status == "known") {
+            let contributors = new Map<string, BranchContributor>()
+            for (let objectId of others) {
+                if (!topology.isAncestor(objectId, branch.tip) || topology.isAncestor(objectId, branch.base.tip))
+                    continue
+                let author = authors.byCommit.get(objectId)!
+                let email = author.authorEmail.toLowerCase()
+                if (!contributors.has(email))
+                    contributors.set(email, { ...author, remote: remoteTips.some(tip => topology.isAncestor(objectId, tip)) })
+            }
+            if (contributors.size)
+                branch.contributors = [...contributors.values()]
+        }
         if (branch.remoteRefs.length) {
             branch.remoteDetails = Object.fromEntries(branch.remoteRefs.map(ref => {
                 let tip = analysis.tips.get(ref)!
@@ -616,6 +637,24 @@ function createBranches(
             ownRemoteTips: unique(remote.map(ref => ref.objectId), objectId => objectId),
         }
     })
+}
+
+// A tracking ref informs its local branch's Base without competing to become that Base.
+// Once Bases are settled, show each upstream at its own commit with the same history boundary.
+function separateUpstreams(branches: MutableBranch[], refs: RefRecord[]) {
+    let remotes = new Map(refs.map(ref => [ref.ref, ref]))
+    let separate = new Map<string, MutableBranch>()
+    for (let branch of branches) {
+        for (let ref of branch.remoteRefs) {
+            let remote = remotes.get(ref)!
+            if (remote.objectId == branch.tip || separate.has(ref))
+                continue
+            let [upstream] = createBranches([remote], [], new Map())
+            upstream.base = branch.base
+            separate.set(ref, upstream)
+        }
+    }
+    return [...separate.values()]
 }
 
 function inferBases(branches: MutableBranch[], candidates: MutableBranch[], topology: GraphTopology) {
@@ -870,35 +909,25 @@ function graphTips(refs: RefRecord[]) {
     )
 }
 
-async function readAuthoredCommits(
-    runner: GraphRunner,
-    commits: string[],
-    identities: AuthorIdentitySettings,
-    key: string,
-    cached?: AuthorCache,
-): Promise<AuthorCache> {
-    let emails = [identities.primary, ...identities.secondary].filter((email): email is string => Boolean(email))
-    if (emails.length == 0 || commits.length == 0)
-        return { key, matches: new Map() }
-    let known = cached?.key == key ? cached.matches : new Map<string, boolean>()
-    let missing = commits.filter(objectId => !known.has(objectId))
-    let authorArguments = emails.flatMap(email => ["--author", `<${escapeRegularExpression(email)}>$`])
-    let output = missing.length
-        ? text(
-            await runner.run(
-                ["log", "--stdin", "--no-walk", "--use-mailmap", "--regexp-ignore-case", "--format=%H", ...authorArguments],
-                [0],
-                `${missing.join("\n")}\n`,
-            ),
-        )
-        : ""
-    let matched = new Set(output.split("\n").filter(Boolean))
-
-    return { key, matches: new Map(commits.map(objectId => [objectId, known.get(objectId) ?? matched.has(objectId)])) }
-}
-
-function escapeRegularExpression(value: string) {
-    return value.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")
+async function readCommitAuthors(runner: GraphRunner, commits: string[], key: string, cached?: AuthorCache): Promise<AuthorCache> {
+    let byCommit = new Map<string, BranchContributor>()
+    let missing: string[] = []
+    for (let objectId of commits) {
+        let known = cached?.key == key && cached.byCommit.get(objectId)
+        if (known)
+            byCommit.set(objectId, known)
+        else
+            missing.push(objectId)
+    }
+    if (missing.length) {
+        let output = await runner.run(["log", "--stdin", "--no-walk", "--format=%H%x00%aN%x00%aE"], [0], missing.join("\n") + "\n")
+        for (let line of text(output).split("\n")) {
+            let [objectId, authorName, authorEmail] = line.split("\0")
+            if (objectId && authorEmail)
+                byCommit.set(objectId, { objectId, authorName, authorEmail })
+        }
+    }
+    return { key, byCommit }
 }
 
 async function readPrimaryBranch(runner: GraphRunner, refs: RefRecord[], remote: string | undefined, refreshRemote: boolean) {
@@ -1142,6 +1171,12 @@ function withoutInternals(branch: MutableBranch): BranchGraphBranchNode {
     let { sourceUpstreams, ownRemoteTips, ...result } = branch
     void sourceUpstreams
     void ownRemoteTips
+    // Keep upstream details for synchronization, but only refs at this tip are aliases.
+    if (result.remoteRefs.some(ref => result.remoteDetails?.[ref]?.tip != result.tip)) {
+        result.remoteRefs = result.remoteRefs.filter(ref => result.remoteDetails?.[ref]?.tip == result.tip)
+        result.refs = [...result.localRefs, ...result.remoteRefs]
+        result.aliases = result.refs.map(shortRef)
+    }
     return result
 }
 

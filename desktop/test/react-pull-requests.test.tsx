@@ -977,7 +977,8 @@ describe("React pull requests", () => {
     })
 
     test("a branch with a pull request shows its marker on the Branch Graph and a button in its column's header, which open its column", async () => {
-        let { api } = scenario()
+        let { api, graph } = scenario()
+        Object.assign(graph.branches[1]!, { ahead: 2, behind: 1, upstreamTip: "4".repeat(40) })
         let app = await startReactApp(api)
         await settle(app)
         let branchColumn = document.querySelector<HTMLElement>("article.column")!
@@ -989,7 +990,12 @@ describe("React pull requests", () => {
 
         await app.act(() => press(button(pullRequestColumn()!, "Close column")))
         await app.act(() => press(button(document.body, "Show Branch Graph")))
-        await app.act(() => press(button(document.querySelector("[aria-label='Branch Graph']")!, "Pull request #7")))
+        let marker = button(document.querySelector("[aria-label='Branch Graph']")!, "Pull request #7")
+        let label = marker.closest(".graph-label")
+        expect(label?.querySelector(".graph-name")?.textContent).toBe("feature/laneway")
+        expect(label?.querySelector(".worktree")?.textContent).toBe("inspection")
+        expect(label?.querySelector(".divergence")?.textContent).toBe("↑2 ↓1")
+        await app.act(() => press(marker))
         await settle(app)
 
         expect(pullRequestColumn() != null).toBe(true)

@@ -150,7 +150,7 @@ The repository-wide persistent linear record of Laneway Operations around the cu
 _Avoid_: History, journal, reflog
 
 **Branch Node**:
-One line of work combining its local and upstream tips while exposing their divergence; its expanded history contains commits unique to its Base Branch. Local branches sharing a tip remain separate Branch Nodes drawn on one commit. Pull-request state appears as a marker, while a qualifying remote-only branch forms its own node.
+A local branch and its upstream share a node when they point to the same commit. When they differ, each has a node at its own tip, with divergence shown on the local branch. Both histories use the local branch's Base Branch. Local branches sharing a tip remain separate Branch Nodes drawn on one commit. Pull-request state appears as a marker, while a qualifying remote-only branch forms its own node.
 _Avoid_: Local branch node, remote branch node
 
 **Branch Marker**:
