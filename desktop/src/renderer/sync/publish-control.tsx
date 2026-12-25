@@ -4,6 +4,7 @@ import { Button as AriaButton } from "react-aria-components"
 import { useSnapshot } from "../state/use-snapshot"
 import { Hint } from "../ui/controls"
 import { DialogHeader } from "../ui/dialog-header"
+import { FormError } from "../ui/form-error"
 import { ForcePublishIcon, PublishIcon, PublishNewIcon } from "../ui/icons"
 import { Button } from "../ui/kit/Button"
 import { Dialog, Heading } from "../ui/kit/Dialog"
@@ -169,6 +170,41 @@ export function PublishConfirmation({ publish }: { publish: Publish }) {
                 <div className="dialog-actions">
                     <Button variant="secondary" onPress={publish.cancel} autoFocus={forced.length > 0}>Cancel</Button>
                     <Button variant="accent" onPress={() => void publish.proceed()} autoFocus={!forced.length}>{action}</Button>
+                </div>
+            </Dialog>
+        </Modal>
+    )
+}
+
+export function RemoteDeletionDialog({ publish }: { publish: Publish }) {
+    let { deletion } = useSnapshot(publish)
+    let [last, setLast] = useState(deletion)
+    if (deletion && deletion != last)
+        setLast(deletion)
+    let shown = deletion ?? last
+    return (
+        <Modal isOpen={!!deletion} onOpenChange={open => open || publish.cancelDeletion()}>
+            <Dialog className="react-aria-Dialog publish-confirmation">
+                <DialogHeader isDismissDisabled={shown?.busy}>
+                    <Heading slot="title">Delete remote branch?</Heading>
+                </DialogHeader>
+                <p>
+                    This deletes <strong>{shown?.tracking.slice("refs/remotes/".length)}</strong>{" "}
+                    for everyone. Local branches stay intact. Undo won’t restore the remote branch.
+                </p>
+                {shown?.primary && <p className="publish-warning" role="alert">This is the Primary Branch.</p>}
+                {shown?.otherAuthors && <p className="publish-warning" role="alert">This branch contains commits by other people.</p>}
+                {shown?.otherAuthors == undefined && <p>Laneway couldn’t determine who contributed to this branch.</p>}
+                <FormError message={shown?.error} />
+                <div className="dialog-actions">
+                    <Button variant="secondary" onPress={publish.cancelDeletion} isDisabled={shown?.busy} autoFocus>
+                        {shown?.error ? "Close" : "Cancel"}
+                    </Button>
+                    {!shown?.error && (
+                        <Button variant="accent" onPress={() => void publish.deleteRemote()} isPending={shown?.busy} pendingLabel="Deleting…">
+                            Delete remote branch
+                        </Button>
+                    )}
                 </div>
             </Dialog>
         </Modal>

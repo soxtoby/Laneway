@@ -20,7 +20,7 @@ import { FileScriptsScope } from "../scripts/file-scripts"
 import { ScriptDialog } from "../scripts/script-dialog"
 import { RepositoryScope, useRepositorySnapshot, useSnapshot } from "../state/use-snapshot"
 import type { BackgroundFetch } from "../sync/background-fetch"
-import { PublishConfirmation, PublishDialog } from "../sync/publish-control"
+import { PublishConfirmation, PublishDialog, RemoteDeletionDialog } from "../sync/publish-control"
 import { FetchButton } from "../sync/pull-control"
 import { PullDialog } from "../sync/pull-dialog"
 import { RebaseDialog } from "../sync/rebase-dialog"
@@ -164,6 +164,7 @@ function Shell({ api, controller, snapshot }: { api: IconImageApi; controller: A
             <RebaseDialog rebase={controller.rebase} />
             <ReturnDialog edits={controller.edits} />
             <PublishConfirmation publish={controller.publish} />
+            <RemoteDeletionDialog publish={controller.publish} />
             <PublishDialog publish={controller.publish} repositoryId={active?.id} />
             <PullDialog pull={controller.pull} onResolve={(_repositoryId, branch) => columns.open(`branch:refs/heads/${branch}`)} />
             <CommandLensDialog controller={controller} workspace={workspace} />

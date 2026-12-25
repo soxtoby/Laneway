@@ -196,9 +196,12 @@ function createTopology(records: TopologyRecord[], tips: string[], commitIndexes
             let ranges = branches.flatMap(branch => {
                 if (branch.base.status != "known")
                     return []
-                let tipIndex = tipIndexes.get(branch.tip)
                 let baseIndex = tipIndexes.get(branch.base.tip)
-                return tipIndex == undefined || baseIndex == undefined ? [] : [{ tipIndex, baseIndex }]
+                // A diverged upstream can have authors the local tip doesn't reach.
+                return [...new Set([branch.tip, ...branch.ownRemoteTips])].flatMap(tip => {
+                    let tipIndex = tipIndexes.get(tip)
+                    return tipIndex == undefined || baseIndex == undefined ? [] : [{ tipIndex, baseIndex }]
+                })
             })
             let result: string[] = []
             let indexes = candidates ? candidates.map(objectId => commitIndexes.get(objectId)!).filter(index => index != undefined) : commits.keys()

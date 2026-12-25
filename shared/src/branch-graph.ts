@@ -59,6 +59,8 @@ export interface BranchGraphBranchNode {
     aliases: string[]
     localRefs: string[]
     remoteRefs: string[]
+    /** By remote-tracking ref. Other authors are known only with a Base and Author Identities. */
+    remoteDetails?: Record<string, { tip: string; otherAuthors?: boolean }>
     tip: string
     upstreamRef?: string
     upstreamTip?: string

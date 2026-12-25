@@ -386,6 +386,7 @@ async function buildGraph(
         verificationPromise,
     ])
     let authoredCommits = new Set(exclusiveCommits.filter(objectId => authors.matches.get(objectId)))
+    let others = new Set(exclusiveCommits.filter(objectId => authors.matches.get(objectId) === false))
     enrichBranches(topology, branches, authorIdentities, authoredCommits, summaries)
 
     let patterns = options.remotePatterns.map(globPattern)
@@ -417,6 +418,15 @@ async function buildGraph(
     for (let branch of visibleBranches) {
         branch.merged = Boolean(primary && branch.id != primary.id && topology.isAncestor(branch.tip, primary.tip))
         branch.published = branch.ownRemoteTips.some(remoteTip => topology.isAncestor(branch.tip, remoteTip))
+        if (branch.remoteRefs.length) {
+            branch.remoteDetails = Object.fromEntries(branch.remoteRefs.map(ref => {
+                let tip = analysis.tips.get(ref)!
+                let otherAuthors = branch.base.status == "known" && branch.involvement != "unknown"
+                    ? topology.hasExclusive(others, tip, branch.base.tip)
+                    : undefined
+                return [ref, { tip, otherAuthors }]
+            }))
+        }
     }
     let virtualBranches = await createVirtualBranches(evidence.worktrees, runner)
     let history = graphHistory(topology.commits, [

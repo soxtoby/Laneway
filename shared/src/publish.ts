@@ -10,6 +10,7 @@ export let PublishRequestSchema = z.discriminatedUnion("action", [
     z.object({ action: z.literal("plans"), branches: z.array(branchRef).min(1), remote: z.string().min(1).optional() }),
     // The token of a reviewed plan; publication is refused if planning now gives a different result.
     z.object({ action: z.literal("publish"), branch: branchRef, remote: z.string().min(1).optional(), token: z.string().optional() }),
+    z.object({ action: z.literal("delete"), tracking: z.string().regex(/^refs\/remotes\/.+\/.+$/), expected: oid, confirmed: z.literal(true) }),
     z.object({ action: z.literal("resume"), receipt: z.string().min(1) }),
     z.object({ action: z.literal("restore"), receipt: z.string().min(1) }),
 ])
@@ -22,9 +23,9 @@ export let PublishUpdateSchema = z.object({
     ref: branchRef,
     // The remote tip the lease requires; null requires the ref to be absent.
     expected: oid.nullable(),
-    // null deletes the remote branch, which only restoration does.
+    // null deletes the remote branch.
     target: oid.nullable(),
-    // create: no remote branch yet; update: fast-forward; force: lease-guarded non-fast-forward; delete: restoration of a created branch.
+    // create: no remote branch yet; update: fast-forward; force: lease-guarded non-fast-forward.
     kind: z.enum(["create", "update", "force", "delete"]),
     // Record <remote>/<branch> as the branch's upstream once published.
     setUpstream: z.boolean(),

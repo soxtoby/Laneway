@@ -35,11 +35,44 @@ export async function executePublish(
         return publishStack(repo, request, graphOptions, context)
     if (request.action == "plans")
         return planBranches(repo, request, graphOptions)
+    if (request.action == "delete")
+        return deleteRemoteBranch(repo, request, context)
 
     let receipt = await readReceipt(repo, request.receipt)
     if (!receipt)
         throw new OperationRuntimeError("operation.precondition-failed", `There is no Publish Receipt ${request.receipt}.`)
     return request.action == "resume" ? resume(repo, receipt, context) : restore(repo, receipt, context)
+}
+
+async function deleteRemoteBranch(
+    repo: RepositoryGit,
+    { tracking, expected }: Extract<PublishRequest, { action: "delete" }>,
+    context: PublishContext,
+): Promise<PublishResult> {
+    // Never infer a destination from the local branch, the selected remote, or an ambiguous remote prefix.
+    let name = shortName(tracking)
+    let matches = (await gitText(repo, ["remote"])).split("\n").filter(remote => remote && name.startsWith(`${remote}/`))
+    let remote = matches[0]
+    if (!remote || remote.startsWith("-") || matches.length != 1)
+        throw new OperationRuntimeError("operation.precondition-failed", `Cannot identify a single remote for ${name}.`)
+    let branch = name.slice(remote.length + 1)
+    let ref = `refs/heads/${branch}`
+    await gitText(repo, ["check-ref-format", ref])
+    // recordPublished assumes same-name tracking. Refuse remapped fetches rather than delete a namesake.
+    let fetch = (await gitText(repo, ["config", "--get-all", `remote.${remote}.fetch`])).replace(/^\+/, "")
+    let sameName = fetch == `refs/heads/*:refs/remotes/${remote}/*` || fetch == `${ref}:${tracking}`
+    if (branch == "HEAD" || !sameName)
+        throw new OperationRuntimeError("operation.precondition-failed", `Cannot verify the remote branch tracked by ${name}.`)
+    // Forks often share tips. A lease alone cannot identify the fetched repository.
+    let fetchUrl = await gitText(repo, ["remote", "get-url", remote])
+    if (fetchUrl != await gitText(repo, ["remote", "get-url", "--push", remote]))
+        throw new OperationRuntimeError("operation.precondition-failed", `Cannot delete ${name} because ${remote} has different fetch and push URLs.`)
+    let current = await gitText(repo, ["for-each-ref", "--format=%(refname) %(objectname)%(symref)", tracking])
+    if (current != `${tracking} ${expected}`)
+        return { type: "result", command: "publish", status: "stale", message: `${name} changed. Review the branch again before deleting it.` }
+
+    let update: PublishUpdate = { remote, branch, ref, expected, target: null, kind: "delete", setUpstream: false }
+    return publishReceipt(repo, newReceipt("publish", [branch], [update]), context)
 }
 
 async function publishStack(
@@ -423,6 +456,16 @@ function changed(update: PublishUpdate) {
 
 function receiptResult(receipt: PublishReceipt): PublishResult {
     let status = publishReceiptStatus(receipt)
+    let deletion = receipt.updates[0]
+    if (receipt.kind == "publish" && receipt.updates.length == 1 && deletion?.kind == "delete") {
+        let name = `${deletion.remote}/${deletion.branch}`
+        let message = status == "published"
+            ? `Deleted remote branch ${name}.`
+            : status == "stale"
+            ? `${name} changed on the remote. Fetch and review the branch again before deleting it.`
+            : `Could not delete ${name}. ${deletion.message ?? ""}`.trim()
+        return { type: "result", command: "publish", status, message, receipt }
+    }
     let published = receipt.updates.filter(update => update.status == "published").map(update => update.branch)
     let stale = receipt.updates.filter(update => update.status == "stale").map(update => `${update.remote}/${update.branch}`)
     let stopped = receipt.updates.find(update => update.status != "published")

@@ -338,7 +338,21 @@ function GraphRows(
                                                 <MenuItem onAction={() => branches.rename(repositoryId, branch)}>Rename branch…</MenuItem>
                                             )}
                                             {branch.localRefs.length > 0 && (
-                                                <MenuItem onAction={() => void branches.delete(repositoryId, branch)}>Delete branch</MenuItem>
+                                                <MenuItem onAction={() => void branches.delete(repositoryId, branch)}>
+                                                    {branch.remoteRefs.length ? "Delete local branch" : "Delete branch"}
+                                                </MenuItem>
+                                            )}
+                                            {branch.remoteRefs.map(ref =>
+                                                branch.remoteDetails?.[ref] && (
+                                                    <MenuItem
+                                                        key={ref}
+                                                        onAction={() => controller.publish.confirmDeletion(graph, branch, ref)}
+                                                    >
+                                                        {branch.remoteRefs.length == 1
+                                                            ? "Delete remote branch…"
+                                                            : `Delete remote branch ${shortBranchRef(ref)}…`}
+                                                    </MenuItem>
+                                                )
                                             )}
                                             <Separator />
                                             <MenuItem onAction={() => void copyText(branch.name)}>

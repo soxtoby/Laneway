@@ -18,6 +18,17 @@ export interface PublishSnapshot {
     outcomes: Record<string, PublishOutcome>
     /** A publish that asks first, as the Primary Branch's does, until it goes ahead or is cancelled. */
     confirming?: PublishConfirmation
+    deletion?: RemoteDeletion
+}
+
+interface RemoteDeletion {
+    repositoryId: string
+    tracking: string
+    tip: string
+    otherAuthors?: boolean
+    primary: boolean
+    busy?: boolean
+    error?: string
 }
 
 export interface PublishConfirmation {
@@ -61,6 +72,9 @@ export interface Publish extends Store<PublishSnapshot> {
     confirm(repositoryId: string, branch: string): void
     proceed(): Promise<void>
     cancel(): void
+    confirmDeletion(graph: BranchGraph, branch: BranchGraphBranchNode, tracking: string): void
+    deleteRemote(): Promise<void>
+    cancelDeletion(): void
     /** Closes the repository's outcome and starts Pull latest for its branch's stack, the way past a stale lease. */
     pull(repositoryId: string): void
     close(repositoryId: string): void
@@ -204,6 +218,42 @@ export function createPublish({ api, notify, remote, pull, completed }: PublishO
 
         cancel: () => set({ confirming: undefined }),
 
+        confirmDeletion(graph, branch, tracking) {
+            let details = branch.remoteDetails?.[tracking]
+            if (details && !store.snapshot().deletion)
+                set({ deletion: { repositoryId: graph.repositoryId, tracking, ...details, primary: tracking == graph.primaryBranch.ref } })
+        },
+
+        cancelDeletion() {
+            if (!store.snapshot().deletion?.busy)
+                set({ deletion: undefined })
+        },
+
+        async deleteRemote() {
+            let deletion = store.snapshot().deletion
+            if (!deletion || deletion.busy || deletion.error)
+                return
+            let { repositoryId, tracking, tip } = deletion
+            let pending = { ...deletion, busy: true }
+            set({ deletion: pending })
+            try {
+                let response = await api.publish(repositoryId, { action: "delete", tracking, expected: tip, confirmed: true })
+                if (!response.ok)
+                    throw new Error(response.error.message)
+                if (response.result.status != "published")
+                    throw new Error(response.result.message)
+                if (store.snapshot().deletion != pending)
+                    return
+                set({ deletion: undefined })
+                notify({ code: "branch.remote-deleted", message: response.result.message, transient: true })
+            } catch (error) {
+                if (store.snapshot().deletion != pending)
+                    return
+                set({ deletion: { ...deletion, error: errorMessage(error) } })
+            }
+            await completed(repositoryId)
+        },
+
         pull(repositoryId) {
             let outcome = store.snapshot().outcomes[repositoryId]
             setOutcome(repositoryId)
@@ -218,12 +268,13 @@ export function createPublish({ api, notify, remote, pull, completed }: PublishO
             let kept = <T>(byRepository: Record<string, T>) => Object.fromEntries(Object.entries(byRepository).filter(([id]) => open.has(id)))
             for (let id of [...runs.keys()].filter(id => !open.has(id)))
                 runs.delete(id)
-            let { review, running, outcomes, confirming } = store.snapshot()
+            let { review, running, outcomes, confirming, deletion } = store.snapshot()
             set({
                 review: review && open.has(review.repositoryId) ? review : undefined,
                 running: kept(running),
                 outcomes: kept(outcomes),
                 confirming: confirming && open.has(confirming.repositoryId) ? confirming : undefined,
+                deletion: deletion && open.has(deletion.repositoryId) ? deletion : undefined,
             })
         },
 

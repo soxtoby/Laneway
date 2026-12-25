@@ -64,6 +64,66 @@ test(
     120_000,
 )
 
+test("deletes only the confirmed remote branch, keeping its local branch and a restorable receipt", async () => {
+    let { origin, local } = await fixture()
+    let expected = tip(origin, "one")!
+    let sibling = tip(origin, "two")
+    git(local, "branch", "-m", "one", "local-name")
+    let result = await publish(local, { action: "delete", tracking: "refs/remotes/origin/one", expected, confirmed: true })
+
+    expect(result.message).toBe("Deleted remote branch origin/one.")
+    expect(tip(origin, "one")).toBeNull()
+    expect(git(local, "branch", "-r", "--list", "origin/one")).toBe("")
+    expect(tip(local, "local-name")).toBe(expected)
+    expect(tip(origin, "two")).toBe(sibling)
+    expect((await publish(local, { action: "restore", receipt: result.receipt!.id })).status).toBe("published")
+    expect(tip(origin, "one")).toBe(expected)
+}, 120_000)
+
+test("the Engine requires confirmation and deletes the named remote-only branch, even with a same-named tag", async () => {
+    let { origin, local } = await fixture()
+    let expected = tip(origin, "two")!
+    git(origin, "branch", "team/topic", expected)
+    git(origin, "tag", "team/topic", expected)
+    git(local, "fetch", "-q", "origin")
+    let remove = (confirmed: boolean) =>
+        runEngineAt(local, [
+            "publish",
+            "--request",
+            JSON.stringify({ action: "delete", tracking: "refs/remotes/origin/team/topic", expected, confirmed }),
+            "--json",
+        ])
+    expect((await remove(false)).exitCode).toBe(ExitCode.usage)
+    expect(tip(origin, "team/topic")).toBe(expected)
+    expect((await remove(true)).exitCode).toBe(ExitCode.ok)
+    expect(tip(origin, "team/topic")).toBeNull()
+    expect(git(origin, "rev-parse", "refs/tags/team/topic")).toBe(expected)
+}, 120_000)
+
+test("refuses to delete a namesake on a different push repository or through a remapped tracking ref", async () => {
+    let { origin, local, other } = await fixture()
+    let expected = tip(origin, "one")!
+    let request = { action: "delete", tracking: "refs/remotes/origin/one", expected, confirmed: true } as const
+    git(other, "branch", "one", expected)
+    git(local, "config", "remote.origin.pushurl", other)
+    await expect(publish(local, request)).rejects.toThrow("different fetch and push URLs")
+    expect(tip(other, "one")).toBe(expected)
+    git(local, "config", "--unset", "remote.origin.pushurl")
+    git(local, "config", "remote.origin.fetch", "+refs/heads/team/*:refs/remotes/origin/*")
+    await expect(publish(local, request)).rejects.toThrow("Cannot verify")
+    expect(tip(origin, "one")).toBe(expected)
+}, 120_000)
+
+test("refuses deletion when someone pushed since confirmation, even after a background fetch", async () => {
+    let { origin, local, other } = await fixture()
+    let request = { action: "delete", tracking: "refs/remotes/origin/one", expected: tip(origin, "one")!, confirmed: true } as const
+    git(other, "push", "-q", "origin", "origin/two:refs/heads/one")
+    expect((await publish(local, request)).status).toBe("stale")
+    git(local, "fetch", "-q", "origin")
+    expect((await publish(local, request)).status).toBe("stale")
+    expect(tip(origin, "one")).toBe(tip(origin, "two"))
+}, 120_000)
+
 test("the Primary Branch, which has no Base, publishes alone, leaving the stacks built on it", async () => {
     let { origin, local } = await fixture()
     let before = tip(origin, "one")

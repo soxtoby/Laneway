@@ -128,6 +128,8 @@ describe("Branch Graph and lazy history", () => {
 
         expect(feature.tip).toBe(localTip)
         expect(feature.upstreamTip).toBe(remoteTip)
+        expect(feature.remoteDetails?.["refs/remotes/origin/feature/ambiguous"]?.tip).toBe(remoteTip)
+        expect(feature.remoteDetails?.["refs/remotes/origin/feature/ambiguous"]?.otherAuthors).toBeUndefined()
         expect(feature.published).toBe(false)
         expect(graph.remoteTips).toContain(remoteTip)
         expect(feature).toMatchObject({ ahead: 1, behind: 1 })
@@ -332,6 +334,42 @@ describe("Branch Graph and lazy history", () => {
         expect(remoteFlags(await read("backup", backedUp, graph.remoteTips))).toEqual([[backedUp, true]])
         expect(remoteFlags(await read("feature", local, [local]))).toEqual([[local, true], [publishedTwo, true], [publishedOne, true]])
         expect(remoteFlags(await read("feature", local))).toEqual([[local, undefined], [publishedTwo, undefined], [publishedOne, undefined]])
+    })
+
+    test("checks mixed authors on the diverged remote tip, excluding Base commits and recognizing mailmapped secondary identities", async () => {
+        let repository = await temporaryDirectory("laneway-remote-authors-")
+        let git = (...args: string[]) => gitText(repository, ...args)
+        git("init", "--initial-branch=main", "--quiet")
+        git("config", "user.name", "Developer")
+        git("config", "user.email", "other@example.invalid")
+        await commitFile(repository, "base.txt", "base", "Shared")
+        git("remote", "add", "origin", ".")
+        git("update-ref", "refs/remotes/origin/main", "main")
+        git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+        git("switch", "-qc", "feature")
+        await commitFile(repository, "other.txt", "other", "Someone else")
+        git("config", "user.email", "legacy@example.invalid")
+        await commitFile(repository, "mine.txt", "mine", "Mine")
+        let tracking = "refs/remotes/origin/team/topic"
+        let tip = git("rev-parse", "HEAD")
+        git("update-ref", tracking, tip)
+        git("branch", "--set-upstream-to=origin/team/topic")
+        git("switch", "-qc", "personal", "main")
+        await commitFile(repository, "mine.txt", "mine", "Only mine")
+        git("update-ref", "refs/remotes/origin/personal", "HEAD")
+        git("branch", "-f", "feature", "main")
+        git("switch", "-q", "feature")
+        await commitFile(repository, "local.txt", "local", "Local only")
+        await writeFile(resolve(repository, ".mailmap"), "<secondary@example.invalid> <legacy@example.invalid>\n")
+        let opened = await openRepository(repository)
+        let graph = await opened.startReadBranchGraph({
+            authorIdentities: { primary: "me@example.invalid", secondary: ["secondary@example.invalid"] },
+            remotePatterns: [],
+        }).result
+        let feature = graph.branches.find(branch => branch.name == "feature")!
+        expect(feature.involvement).toBe("involved")
+        expect(feature.remoteDetails?.[tracking]).toEqual({ tip, otherAuthors: true })
+        expect(graph.branches.find(branch => branch.name == "personal")?.remoteDetails?.["refs/remotes/origin/personal"]?.otherAuthors).toBe(false)
     })
 
     test("reads branch history along the first parent of merge commits", async () => {

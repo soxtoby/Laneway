@@ -1,4 +1,4 @@
-import type { BranchGraph, LocalRequest, WorktreeRequest } from "@laneway/shared"
+import type { BranchGraph, LocalRequest, PublishRequest, WorktreeRequest } from "@laneway/shared"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import type { Window as HappyWindow } from "happy-dom"
 import { button, installReactDom, press, startReactApp, stopReactApps, submit, type } from "./react-dom"
@@ -170,6 +170,86 @@ describe("React Branch Graph", () => {
 
         await app.act(() => key(row(feature!.id), "F2"))
         expect(document.querySelector("[role=dialog]")?.textContent).toContain("Rename")
+    })
+
+    test("remote deletion warns about other authors, cancels safely and sends only the confirmed upstream tip", async () => {
+        let repository = repositoryInfo("D:\\Source\\remote-delete")
+        let graph: BranchGraph = branchGraph(repository.id)
+        let feature = graph.branches[1]!
+        let tracking = "refs/remotes/origin/team/topic"
+        let tip = "4".repeat(40)
+        feature.remoteRefs = [tracking]
+        feature.refs.push(tracking)
+        feature.remoteDetails = { [tracking]: { tip, otherAuthors: true } }
+        let requests: PublishRequest[] = []
+        let reads = 0
+        let app = await startReactApp(fakeLaneway({
+            getState: async () => ({ ...appState(), workspace: openedWorkspace(repository) }),
+            readBranchGraph: async () => {
+                reads++
+                return { ok: true, graph: structuredClone(graph) }
+            },
+            publish: async (_id, request) => {
+                if (request.action != "delete")
+                    return fakeLaneway().publish(_id, request)
+                requests.push(request)
+                return { ok: true, result: { type: "result", command: "publish", status: "published", message: "Deleted remote branch origin/team/topic." } }
+            },
+        }))
+        await app.act(() => press(button(document.body, "Show Branch Graph")))
+        let open = async () => {
+            await app.act(() => rightClick(row(feature.id)))
+            expect(menuLabels()).toContain("Delete local branch")
+            await app.act(() => press(menuItem("Delete remote branch…")))
+            return document.querySelector("[role=dialog]")!
+        }
+        let dialog = await open()
+        expect(dialog.textContent).toContain("origin/team/topic")
+        expect(dialog.querySelector("[role=alert]")?.textContent).toContain("commits by other people")
+        await app.act(() => press(button(dialog, "Cancel")))
+        expect(requests).toEqual([])
+
+        dialog = await open()
+        let before = reads
+        await app.act(() => press(button(dialog, "Delete remote branch")))
+        expect(requests).toEqual([{ action: "delete", tracking, expected: tip, confirmed: true }])
+        expect(reads).toBeGreaterThan(before)
+        expect(document.querySelector("[role=dialog]") == null).toBe(true)
+    })
+
+    test("a remote-only branch sharing a tip names each destination and shows a stale lease failure", async () => {
+        let repository = repositoryInfo("D:\\Source\\remote-alias")
+        let graph: BranchGraph = branchGraph(repository.id)
+        let remote = graph.branches[2]!
+        let ref = "refs/remotes/origin/team"
+        let alias = "refs/remotes/origin/copy"
+        Object.assign(remote, {
+            id: `branch:${ref}`,
+            name: "origin/team",
+            preferredRef: ref,
+            refs: [ref, alias],
+            remoteRefs: [ref, alias],
+            localRefs: [],
+            remoteOnly: true,
+            remoteDetails: { [ref]: { tip: remote.tip, otherAuthors: false }, [alias]: { tip: remote.tip } },
+        })
+        graph.history.find(point => point.objectId == remote.tip)!.lineId = remote.id
+        let app = await startReactApp(fakeLaneway({
+            getState: async () => ({ ...appState(), workspace: openedWorkspace(repository) }),
+            readBranchGraph: async () => ({ ok: true, graph }),
+            publish: async () => ({ ok: true, result: { type: "result", command: "publish", status: "stale", message: "Branch changed on the remote." } }),
+        }))
+        await app.act(() => press(button(document.body, "Show Branch Graph")))
+        await app.act(() => rightClick(row(remote.id)))
+        expect(menuLabels()).not.toContain("Delete branch")
+        expect(menuLabels()).toContain("Delete remote branch origin/team…")
+        await app.act(() => press(menuItem("Delete remote branch origin/copy…")))
+        let dialog = document.querySelector("[role=dialog]")!
+        expect(dialog.textContent).toContain("origin/copy")
+        expect(dialog.textContent).toContain("couldn’t determine who contributed")
+        expect(dialog.querySelector("[role=alert]") == null).toBe(true)
+        await app.act(() => press(button(dialog, "Delete remote branch")))
+        expect(dialog.querySelector("[role=alert]")?.textContent).toContain("Branch changed on the remote.")
     })
 
     test("a remote-only branch checks out detached in the main, chosen, or new worktree", async () => {
