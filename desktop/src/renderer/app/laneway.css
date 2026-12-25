@@ -2574,12 +2574,19 @@
         white-space: nowrap;
     }
 
-    :is(.return-dialog, .rebase-dialog, .publish-confirmation, .publish-outcome) > & {
+    .command-lens > & {
+        margin-bottom: 0;
+    }
+}
+
+/* Block layouts need explicit spacing where other dialogs use a flex gap. */
+:is(.return-dialog, .rebase-dialog, .publish-confirmation, .publish-outcome) {
+    > .dialog-header {
         margin-bottom: var(--dialog-padding);
     }
 
-    .command-lens > & {
-        margin-bottom: 0;
+    > .dialog-actions {
+        margin-top: var(--spacing-4);
     }
 }
 

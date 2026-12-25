@@ -82,6 +82,8 @@
 
 ### Fixed
 
+- The buttons in remote branch deletion, Publish, Rebase and Return dialogs now have more space above them.
+
 - **Amend last commit…** fills in the branch's current last commit after another action moves the branch, such as Undo, a reset, or rewording a commit.
 
 - **Retry** now loads the latest comparison after a failed refresh, so a pull request can be reviewed once its files load.
