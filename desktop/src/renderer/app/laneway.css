@@ -2420,7 +2420,7 @@
 
     .collapsed > & {
         justify-content: center;
-        gap: 2px;
+        gap: var(--spacing-1);
 
         > svg {
             margin-inline: 0;
@@ -2428,26 +2428,16 @@
     }
 }
 
+/* Snoozed repositories are out of the way on purpose, so their count is quiet text rather than a badge. */
 .snoozed-count {
-    box-sizing: border-box;
-    min-width: 18px;
-    padding-inline: 5px;
-    margin-inline: auto var(--spacing-2);
-    border-radius: 999px;
-    background: var(--highlight-background);
-    color: var(--highlight-foreground);
-    font-size: 11px;
-    font-weight: 700;
+    margin-inline: auto var(--spacing-3);
+    color: var(--text-color-placeholder);
+    font-size: var(--font-size-sm);
     font-variant-numeric: tabular-nums;
-    line-height: 18px;
-    text-align: center;
 
     .collapsed > .snoozed-toggle > & {
         margin: 0;
-        min-width: 16px;
-        padding-inline: 2px;
-        font-size: 10px;
-        line-height: 16px;
+        font-size: 11px;
     }
 }
 
