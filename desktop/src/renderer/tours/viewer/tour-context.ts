@@ -21,7 +21,7 @@ export interface TourHost {
      * document can show rendered.
      */
     readContext?(file: TourFile, signal: AbortSignal): Promise<FileDiffLoadedChangedFiles>
-    /** A changed picture's two versions, so they can be compared; without it, a picture is only said to have changed. */
+    /** A changed picture's or audio file's two versions, so they can be compared; without it, one is only said to have changed. */
     readImage?(file: TourFile, signal: AbortSignal, fetchLfs?: boolean): Promise<FileImagePage>
     /** A picture a rendered Markdown document shows, by its path in the repository, from either side of its change. */
     readMarkdownPicture?(file: TourFile, side: "old" | "new", path: string): Promise<FileVersion>

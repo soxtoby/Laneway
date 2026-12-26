@@ -6,6 +6,7 @@ import { CloseIcon, MaximizeIcon } from "../ui/icons"
 import { Dialog } from "../ui/kit/Dialog"
 import { Modal } from "../ui/kit/Modal"
 import { Tooltip, TooltipTrigger } from "../ui/kit/Tooltip"
+import { formatBytes } from "./format-bytes"
 import { type ImageDiffMode, imageMimeType } from "./image-files"
 
 interface Side {
@@ -371,12 +372,4 @@ function describe(side: Side) {
     let dimensions = side.width && side.height ? `${side.width} × ${side.height}` : undefined
     let size = side.size != undefined ? formatBytes(side.size) : undefined
     return [dimensions, size].filter(text => text != undefined).join(" · ") || "unavailable"
-}
-
-function formatBytes(bytes: number) {
-    if (bytes < 1024)
-        return `${bytes} B`
-    if (bytes < 1024 * 1024)
-        return `${(bytes / 1024).toFixed(1)} KB`
-    return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }

@@ -200,6 +200,10 @@ _Avoid_: Diff Column, Commit Diff Column
 The picture view of a changed raster image inside any file diff, in place of text lines. An added or removed image shows that one picture; a changed image compares both versions side by side, with a swipe divider, as an onion-skin fade, or as a difference blend, and the chosen mode persists for the session. Git LFS pointers show the image, downloading the object through Git LFS when the local store lacks it. SVG keeps its text diff.
 _Avoid_: Binary diff, image preview
 
+**Audio Diff**:
+The view of a changed audio file inside any file diff, in place of text lines: a native audio player for each version, or for the one version of an added or removed file. Git LFS pointers play the audio, downloading the object through Git LFS when the local store lacks it.
+_Avoid_: Binary diff, audio preview
+
 **Rendered Markdown Diff**:
 The view of a Markdown file's diff as the documents it renders, which it shows by default; its row may choose source lines instead for every Markdown diff in the session. Aligned blocks show deleted and inserted words, formatting that alone changed, and changed code lines, unified or side by side; unchanged blocks away from changes fold unless whole files show, and an added or deleted document renders as it is. Pressing a picture shows it on its own over the window at full size, fitted when it's larger than the window until it's pressed again, and the left and right arrow keys, and a button at each side of the window, step through the document's pictures, or through a Pull Request Column's ([ADR 0028](docs/adr/0028-diff-rendered-markdown-with-an-extractable-engine.md)).
 _Avoid_: Markdown preview, rich diff, prose diff

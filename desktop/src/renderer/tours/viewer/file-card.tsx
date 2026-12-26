@@ -3,6 +3,8 @@ import { type MouseEvent, type RefObject, useEffect, useMemo, useRef } from "rea
 import { Button as AriaButton } from "react-aria-components"
 import { type StackKey, stackLabel, type TourExcerpt, type TourFile } from "../../../tour/format"
 import { patchLines } from "../../../tour/patch"
+import { AudioDiff } from "../../diffs/audio-diff"
+import { isAudioPath } from "../../diffs/audio-files"
 import { DiffLines, type DiffLinesHandle } from "../../diffs/diff-lines"
 import { DiffControls, type DiffState } from "../../diffs/diff-panel"
 import { ImageDiff, imageKey } from "../../diffs/image-diff"
@@ -24,7 +26,7 @@ type Mode = "focus" | "full"
 /**
  * A file on a page, laid out as a diff column lays out a file: its path and change with its tools beside them, what it
  * does now, a diff column's diff controls, and its diff, focused on the lines that matter or whole, a changed picture's
- * versions, or a Markdown document rendered. Its heading stays in view while its diff scrolls. A file on the code map
+ * or audio file's versions, or a Markdown document rendered. Its heading stays in view while its diff scrolls. A file on the code map
  * folds to its path with what changed beside it, without its tools, and unfolds again, from anywhere on its heading but
  * its controls. Its node on the code map is marked while the pointer is over it.
  */
@@ -48,10 +50,11 @@ export function FileCard({ card }: { card: Card }) {
     let enter = () => card.node && hover(card.node)
     let leave = () => card.node && hover(undefined)
     let whole = file.patch ? "Full diff" : "Whole file"
-    // A picture compares its versions where the host can read them, and a Markdown document shows rendered where its
+    // A picture or an audio file compares its versions where the host can read them, and a Markdown document shows rendered where its
     // versions can be read; neither has lines to focus on.
     let { readImage } = scope.host
     let image = isImagePath(file.path)
+    let audio = isAudioPath(file.path)
     let reader = useMemo(() => isMarkdownPath(file.path) ? markdownReader(scope.host, file, view) : undefined, [scope.host, file, view])
     let rendered = !!reader && (markdownView ?? preferredMarkdownView()) == "rendered"
     let page = filePage(card)
@@ -101,7 +104,7 @@ export function FileCard({ card }: { card: Card }) {
                     )
                     : <FileTools file={file} line={focus?.lines[0] ?? file.hunkLines[0] ?? 1} />}
                 {!(collapsed && card.summary) && <span className="tour-spacer" />}
-                {!collapsed && !(image && readImage) && !rendered && (
+                {!collapsed && !((image || audio) && readImage) && !rendered && (
                     <SegmentedControl
                         aria-label="Lines shown"
                         selectedKeys={showing == "offer" ? [] : [showing]}
@@ -119,8 +122,8 @@ export function FileCard({ card }: { card: Card }) {
             {!collapsed && (
                 <>
                     {card.summary && <Prose className="tour-file-desc" text={card.summary} />}
-                    {/* A picture its host can't read has nothing to compare, so no controls. */}
-                    {!(image && !readImage) && (
+                    {/* Audio players have their own controls, and a picture its host can't read has nothing to compare. */}
+                    {!audio && !(image && !readImage) && (
                         <div className="tour-file-subbar">
                             <DiffControls columnId="tour" id={card.id} diff={state} controller={scope.diffs} renders={!!reader} />
                         </div>
@@ -134,6 +137,8 @@ export function FileCard({ card }: { card: Card }) {
                                 read={(_page, signal, fetchLfs) => readImage(file, signal, fetchLfs)}
                             />
                         )
+                        : audio && readImage
+                        ? <AudioDiff key={imageKey(page)} page={page} read={(_page, signal, fetchLfs) => readImage(file, signal, fetchLfs)} />
                         : rendered && reader
                         ? <MarkdownDiff page={page} layout={layout} reader={reader} />
                         : file.binary

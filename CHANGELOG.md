@@ -4,6 +4,8 @@
 
 ### Added
 
+- Listen to a changed audio file in its diff, with a player each for the old and new versions. MP3, WAV, Ogg, Opus, FLAC, M4A, AAC, and WebM audio play, including files in Git LFS.
+
 - Snooze repositories from the sidebar, or let Laneway snooze them after a week of inactivity. Change the interval or choose **Never** in **Settings → Repositories**. The moon button shows how many are tucked away. Click it or use the Command Lens to browse them. Local work wakes them.
 
 - Delete a remote branch from the Branch Graph without deleting your local branch. Laneway asks first and warns when it finds commits by other people.

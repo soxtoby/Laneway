@@ -186,6 +186,7 @@ export type FileContent =
     | { state: "lfs"; size: number }
     | { state: "unavailable"; reason: string }
 
+/** Both versions of a file compared whole: a picture or an audio file. */
 export interface FileImagePage {
     source: DiffSource
     file: ChangedFile

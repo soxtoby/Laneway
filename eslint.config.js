@@ -13,6 +13,8 @@ let rendererModules = {
     columns: ["comparison-picker", "comparison-picker-dialog", "workspace-columns"],
     commits: ["commit-composer", "commit-trail", "reword", "working-changes"],
     diffs: [
+        "audio-diff",
+        "audio-files",
         "diff-files",
         "diff-lines",
         "diff-navigation",

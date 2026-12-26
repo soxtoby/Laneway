@@ -88,7 +88,7 @@ export function startPatchLinesRead(
     return { cancel: reader.cancel, result: patchLines(descriptor, reader, request) }
 }
 
-/** Images above this size are reported as unavailable rather than sent to the renderer. */
+/** Pictures, audio, and other whole files above this size are reported as unavailable rather than sent to the renderer. */
 export let imageSizeLimit = 20 * 1024 * 1024
 
 export function startFileImageRead(
@@ -368,7 +368,7 @@ async function fileImage(
 
     let oldPath = file.oldPath ?? file.path
     let commit = commitSides(snapshot, file)
-    let store: BlobStore = { reader, cwd, commonDirectory: descriptor.commonDirectory, limit, fetchLfs: request.fetchLfs == true, noun: "image" }
+    let store: BlobStore = { reader, cwd, commonDirectory: descriptor.commonDirectory, limit, fetchLfs: request.fetchLfs == true }
     let blob = (object: string, path: string) => readBlob(store, object, path)
     let worktree = () => readWorktreeFile(store, file.path)
     let sides: { old?: FileContent; new?: FileContent } = {}
@@ -415,7 +415,7 @@ async function fileVersion(descriptor: RepositoryDescriptor, reader: Reader, req
         return { state: "missing" }
 
     let cwd = await directory(descriptor, reader, request.source)
-    let store: BlobStore = { reader, cwd, commonDirectory: descriptor.commonDirectory, limit, fetchLfs: request.fetchLfs == true, noun: "file" }
+    let store: BlobStore = { reader, cwd, commonDirectory: descriptor.commonDirectory, limit, fetchLfs: request.fetchLfs == true }
     let read = (revision: string) =>
         revision == "worktree" ? readWorktreeFile(store, request.path) : readBlob(store, `${revision}:${request.path}`, request.path)
     // A conflict stage holds only the conflicted files, so the others come from the index; a conflicted file has no
@@ -482,8 +482,6 @@ interface BlobStore {
     commonDirectory: string
     limit: number
     fetchLfs: boolean
-    /** What the reasons a version is unavailable call it. */
-    noun: "image" | "file"
 }
 
 async function readBlob(store: BlobStore, object: string, path: string): Promise<FileContent> {
@@ -533,13 +531,13 @@ async function fetchLfsObject(store: BlobStore, pointer: Buffer, path: string): 
         if (!bytes)
             return oversized(store)
         else if (lfsPointer(bytes))
-            return { state: "unavailable", reason: `Git LFS could not download this ${store.noun}.` }
+            return { state: "unavailable", reason: "Git LFS could not download this file." }
         else
             return ready(bytes)
     } catch (error) {
         if (!(error instanceof GitError) || error.code != "git.command-failed")
             throw error
-        return { state: "unavailable", reason: /not a git command/i.test(error.message) ? `Install Git LFS to show this ${store.noun}.` : error.message }
+        return { state: "unavailable", reason: /not a git command/i.test(error.message) ? "Install Git LFS to show this file." : error.message }
     }
 }
 
@@ -576,7 +574,7 @@ function lfsPointer(bytes: Buffer) {
 }
 
 function oversized(store: BlobStore): FileContent {
-    return { state: "unavailable", reason: `This ${store.noun} is larger than ${Math.round(store.limit / 1024 / 1024)} MB.` }
+    return { state: "unavailable", reason: `This file is larger than ${Math.round(store.limit / 1024 / 1024)} MB.` }
 }
 
 function snapshotKey(source: DiffSource, version: string) {

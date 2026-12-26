@@ -6,6 +6,8 @@ import { ChevronDownIcon, EntireFileIcon, ImageModeIcon, RenderedMarkdownIcon, S
 import { Button } from "../ui/kit/Button"
 import { Menu, MenuItem, MenuTrigger } from "../ui/kit/Menu"
 import { Tooltip, TooltipTrigger } from "../ui/kit/Tooltip"
+import { AudioDiff } from "./audio-diff"
+import { isAudioPath } from "./audio-files"
 import { DiffLines } from "./diff-lines"
 import type { LineNoteAction, NoteAction } from "./diff-patch"
 import { annotationSlot, type DiffAnnotation, type DiffLinesProps, holdLine, holdReadLine } from "./diff-renderer"
@@ -50,7 +52,7 @@ export interface DiffState {
 
 /**
  * The controller holding the diffs a view shows, each by the column that shows it and its key there. It reads their
- * pages and what they draw besides, a page's whole file, its pictures, or its documents, and keeps how each shows.
+ * pages and what they draw besides, a page's whole file, its pictures or sounds, or its documents, and keeps how each shows.
  */
 export interface DiffController extends MarkdownReader {
     subscribe(listener: () => void): () => void
@@ -63,6 +65,7 @@ export interface DiffController extends MarkdownReader {
     readContext(page: FileDiffPage, signal: AbortSignal): Promise<FileDiffLoadedChangedFiles>
     /** Reads the standard `--unified=3` line ranges for a comparison file; absent where diffs aren't reviewable. */
     readPatchLines?(page: FileDiffPage, signal: AbortSignal): Promise<PatchLines>
+    /** Reads both versions of a picture or an audio file. */
     readImage(page: FileDiffPage, signal: AbortSignal, fetchLfs?: boolean): Promise<FileImagePage>
     selectLines(columnId: string, key: string, lineIds: number[]): void
     setImageMode(columnId: string, key: string, mode: ImageDiffMode): void
@@ -151,6 +154,9 @@ export function DiffControls({ columnId, id, diff, controller, entireFiles, rend
             </div>
         )
     }
+    // Nothing about how lines show applies to audio players.
+    if (isAudioPath(diff.path))
+        return null
     let markdown = renders && isMarkdownPath(diff.path)
     let rendered = markdown && isRendered(diff)
     let setTestView = controller.setTestView
@@ -387,7 +393,7 @@ interface DiffPanelProps extends DiffProps {
 }
 
 /**
- * A file's diff under its row: its lines, a picture's versions, a Markdown document's, or a test file's tests, with the
+ * A file's diff under its row: its lines, a picture's or an audio file's versions, a Markdown document's, or a test file's tests, with the
  * diff's notices, a failed read's retry, the next page, and the progress of a read.
  */
 export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lineMenu, noteAction, views, notes, children }: DiffPanelProps) {
@@ -396,6 +402,8 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
     let page = diff.page && !selectable ? { ...diff.page, selectable: false } : diff.page
     let unchanged = page?.file.status == "unchanged"
     let image = page != undefined && !unchanged && isImagePath(page.file.path)
+    let audio = page != undefined && !unchanged && isAudioPath(page.file.path)
+    let lineless = image || audio
     let markdown = page != undefined && isMarkdownPath(page.file.path) && isRendered(diff)
     // A diff without changed lines, as a rename alone is, has no tests to compare.
     let tests = page != undefined && controller.setTestView != undefined && isTestPath(page.file.path) && showsTests(diff)
@@ -403,7 +411,7 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
     let summary = page ? visibleSummary(page) : []
     let selection = selectable ? diff.selection : undefined
     let path = diff.page?.file.path
-    let patch = usePatchLines(diff.page, !!noteAction && !image && !markdown, controller.readPatchLines)
+    let patch = usePatchLines(diff.page, !!noteAction && !lineless && !markdown, controller.readPatchLines)
     let lineNoteAction = useMemo<LineNoteAction | undefined>(
         () =>
             noteAction && patch && path != undefined
@@ -428,7 +436,7 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
     }
     // The lines know which of them are drawn once they are: a line a gap folds away gets its row when the gap opens.
     let [drawn, setDrawn] = useState<string[]>()
-    let { rows, apart } = placeNotes(notes ?? [], page && !unchanged && !image && !markdown && !tests ? page : undefined, drawn)
+    let { rows, apart } = placeNotes(notes ?? [], page && !unchanged && !lineless && !markdown && !tests ? page : undefined, drawn)
     return (
         <section ref={ref} className="diff-panel" aria-label={`Diff for ${diff.path}`}>
             {views}
@@ -447,11 +455,13 @@ export function DiffPanel({ ref, columnId, id, diff, controller, selectable, lin
                 <>
                     {summary.map(text => <p key={text} className="diff-summary">{text}</p>)}
                     {/* A rendered document can still change where its source changed only in whitespace, as a line break does. */}
-                    {!image && !(markdown && page.ignoreWhitespace) && page.lines.length == 0 && page.summary.length == 0 && (
+                    {!lineless && !(markdown && page.ignoreWhitespace) && page.lines.length == 0 && page.summary.length == 0 && (
                         <p className="diff-message">{page.ignoreWhitespace ? "No difference except whitespace." : "No net content difference in this view."}</p>
                     )}
                     {image
                         ? <ImageDiff key={imageKey(page)} page={page} mode={diff.imageMode ?? preferredImageMode()} read={controller.readImage} />
+                        : audio
+                        ? <AudioDiff key={imageKey(page)} page={page} read={controller.readImage} />
                         : markdown
                         ? <MarkdownDiff page={page} layout={layout} reader={controller} />
                         : tests

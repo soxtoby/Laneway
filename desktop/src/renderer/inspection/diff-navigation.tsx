@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type RefObject, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from "react"
+import { isAudioPath } from "../diffs/audio-files"
 import { createDiffNavigation } from "../diffs/diff-navigation"
 import { DiffScopeContext } from "../diffs/diff-panel"
 import { focusedDiffSide } from "../diffs/diff-renderer"
@@ -38,7 +39,7 @@ export function useDiffColumnNavigation(
     let state = useSyncExternalStore(navigation.subscribe, navigation.snapshot)
     useEffect(() => {
         navigation.update(
-            paths.filter(path => !isImagePath(path)).map(path => {
+            paths.filter(path => !isImagePath(path) && !isAudioPath(path)).map(path => {
                 let diff = inspected?.diffs[diffKey(group, path)]
                 let rendered = isMarkdownPath(path) && (diff?.markdownView ?? preferredMarkdownView()) == "rendered" ? layout : undefined
                 return { path, page: diff?.page, loading: diff?.loading ?? true, error: diff?.error, rendered }

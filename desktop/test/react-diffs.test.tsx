@@ -362,6 +362,48 @@ describe("React diffs", () => {
         expect(button(file(), "Swipe").getAttribute("aria-pressed")).toBe("true")
     })
 
+    test("a changed audio file shows a player for each version instead of lines", async () => {
+        let scenario = inspectionScenario()
+        let chime = { path: "sounds/chime.mp3", status: "modified", staged: true, unstaged: false, untracked: false, ignored: false, conflicted: false }
+        let content = (size: number) => ({ state: "ready" as const, bytes: new Uint8Array(size), size })
+        let app = await startReactApp({
+            ...scenario.api,
+            readChanges: async (_id, _requestId, request) => ({
+                ok: true,
+                inventory: { source: request.source, files: [chime], version: "sounds", parents: [] },
+            }),
+            readFileDiff: async (_id, _requestId, request) => ({
+                ok: true,
+                page: {
+                    source: request.source,
+                    file: chime,
+                    view: request.view ?? "combined",
+                    version: "one",
+                    summary: ["Binary content changed."],
+                    lines: [],
+                    selectable: false,
+                },
+            }),
+            readFileImage: async (_id, _requestId, request) => ({
+                ok: true,
+                page: { source: request.source, file: chime, view: request.view ?? "combined", version: "one", old: content(512), new: content(2048) },
+            }),
+        })
+
+        await app.act(async () => {
+            openDiff(fileRows("working-staged")[0]!)
+            await new Promise(resolve => setTimeout(resolve, 20))
+        })
+
+        let file = shown("sounds/chime.mp3")
+        let players = [...file.querySelectorAll("audio")]
+        expect(players.map(player => player.getAttribute("aria-label"))).toEqual(["Old audio", "New audio"])
+        expect(players.every(player => player.controls && player.getAttribute("src")?.startsWith("blob:"))).toBe(true)
+        expect([...file.querySelectorAll("figcaption")].map(caption => caption.textContent)).toEqual(["Old · 512 B", "New · 2.0 KB"])
+        expect(file.querySelector(".pierre-diff") == null).toBe(true)
+        expect(file.querySelector(".diff-summary, .diff-message, .diff-controls") == null).toBe(true)
+    })
+
     test("a Markdown document's picture is pressed to see it on its own, fitted to the window when it's larger until it's pressed again, and a link's picture follows the link", async () => {
         let scenario = inspectionScenario()
         let readme = { path: "handbook/GUIDE.md", status: "modified", staged: true, unstaged: false, untracked: false, ignored: false, conflicted: false }

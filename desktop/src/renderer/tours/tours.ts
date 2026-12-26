@@ -18,7 +18,7 @@ export interface TourSession {
     screen(image: string): Promise<string>
     /** A file as it was at the tour's base and at its head, read from those commits here. */
     readContext(file: TourFile, signal: AbortSignal): Promise<FileDiffLoadedChangedFiles>
-    /** A changed picture's two versions, read from those commits here. */
+    /** A changed picture's or audio file's two versions, read from those commits here. */
     readImage(file: TourFile, signal: AbortSignal, fetchLfs?: boolean): Promise<FileImagePage>
     /** A picture a Markdown document shows, from either side of the tour's change here. */
     readMarkdownPicture(file: TourFile, side: "old" | "new", path: string): Promise<FileVersion>

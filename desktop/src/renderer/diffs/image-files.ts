@@ -1,4 +1,6 @@
 import type { ChangedFile, FileDiffPage } from "@laneway/shared"
+import { isAudioPath } from "./audio-files"
+import { extension } from "./file-extension"
 
 // Which files compare as pictures.
 
@@ -38,7 +40,7 @@ export function rememberImageMode(mode: ImageDiffMode) {
     preferredMode = mode
 }
 
-// Git's notices about binary content and LFS filters only say that text tools don't apply, which the pictures make obvious.
+// Git's notices about binary content and LFS filters only say that text tools don't apply, which the pictures and players make obvious.
 let binaryNotices = new Set([
     "Binary content changed.",
     "Binary or custom-filter file. Text conversion and external diff programs are disabled.",
@@ -59,12 +61,7 @@ export function isComparableImage(file: Pick<ChangedFile, "path" | "status">) {
     return isImagePath(file.path) && file.status != "added" && file.status != "deleted"
 }
 
-/** The diff notices still worth showing above a file's pictures, such as renames and mode changes. */
+/** The diff notices still worth showing above a file's pictures or players, such as renames and mode changes. */
 export function visibleSummary(page: FileDiffPage) {
-    return isImagePath(page.file.path) ? page.summary.filter(text => !binaryNotices.has(text)) : page.summary
-}
-
-function extension(path: string) {
-    let dot = path.lastIndexOf(".")
-    return dot < 0 ? "" : path.slice(dot + 1).toLowerCase()
+    return isImagePath(page.file.path) || isAudioPath(page.file.path) ? page.summary.filter(text => !binaryNotices.has(text)) : page.summary
 }
