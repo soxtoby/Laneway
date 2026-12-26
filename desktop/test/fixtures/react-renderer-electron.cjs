@@ -63,11 +63,28 @@ app.on("browser-window-created", (_event, window) => {
                 fits.fileName = name.scrollWidth <= name.clientWidth && folder.scrollWidth > folder.clientWidth;
                 // Opening the panel leaves its rows where they were.
                 const rowTop = document.querySelector(repositoryRow).getBoundingClientRect().top;
+                const countFits = () => {
+                    const toggle = document.querySelector('button[aria-label="Show 1 snoozed repository"]');
+                    const badge = toggle.querySelector('.snoozed-count');
+                    const box = toggle.getBoundingClientRect();
+                    const icon = toggle.querySelector('svg').getBoundingClientRect();
+                    const count = badge.getBoundingClientRect();
+                    return badge.textContent == '1' && count.width >= 16 && icon.left >= box.left && icon.right < count.left && count.right <= box.right;
+                };
+                fits.snoozedCount = countFits();
                 document.querySelector('button[aria-label="Expand repository sidebar"]').click();
                 await wait(() => document.querySelector('button[aria-label="Collapse repository sidebar"]'), 'the expanded panel');
                 await wait(() => document.getAnimations().length == 0, 'the panel to open');
                 geometry.repositoryRow = height(repositoryRow);
                 fits.panelRowsSteady = document.querySelector(repositoryRow).getBoundingClientRect().top == rowTop;
+                fits.snoozedCount &&= countFits();
+                // A long rail must leave room for a single snoozed row.
+                const snoozed = document.querySelector('button[aria-label="Show 1 snoozed repository"]');
+                snoozed.click();
+                const group = await wait(() => document.querySelector('[aria-label="Snoozed repositories"]'), 'the snoozed list');
+                const asleep = group.querySelector('[role=row]').getBoundingClientRect();
+                fits.snoozed = asleep.height == 40 && asleep.bottom <= group.getBoundingClientRect().bottom;
+                snoozed.click();
 
                 const row = document.querySelector(fileRow);
                 const rect = row.getBoundingClientRect();
@@ -107,7 +124,7 @@ app.on("browser-window-created", (_event, window) => {
                     singlePanel: true,
                 };
                 // Check during the switch, while the outgoing panel can still be visible.
-                for (const name of ['AI', 'Tours', 'Git']) {
+                for (const name of ['Repositories', 'AI', 'Tours', 'Git']) {
                     const tab = [...dialog.querySelectorAll('[role=tab]')].find(element => element.textContent == name);
                     const top = tab.getBoundingClientRect().top;
                     tab.click();

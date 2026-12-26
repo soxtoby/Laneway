@@ -4,6 +4,8 @@
 
 ### Added
 
+- Snooze repositories from the sidebar, or let Laneway snooze them after a week of inactivity. Change the interval or choose **Never** in **Settings → Repositories**. The moon button shows how many are tucked away. Click it or use the Command Lens to browse them. Local work wakes them.
+
 - Delete a remote branch from the Branch Graph without deleting your local branch. Laneway asks first and warns when it finds commits by other people.
 
 - Review GitHub pull requests in Laneway. Use **Comment** to start a conversation. Review comments appear together under each review. Hover over a clipped comment for a preview or click to reply in the diff, even on unchanged files. Enter adds a line and Ctrl+Enter sends. Conversation replies include Linear's marker when available. Click a line number to draft a comment on the original patch, even when ignoring whitespace or viewing whole files. Drafts survive base branch updates that leave the diff unchanged. Choose **Review** to submit comments with a message, approve, or request changes.

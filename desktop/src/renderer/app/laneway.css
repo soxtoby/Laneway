@@ -2152,10 +2152,15 @@
 }
 
 .repository-list-area {
-    flex: 1 1 auto;
+    flex: 1 1 0;
     min-height: 0;
     display: flex;
     flex-direction: column;
+
+    &.snoozed-list {
+        flex: none;
+        max-height: 45%;
+    }
 }
 
 .repository-list {
@@ -2263,6 +2268,24 @@
     position: relative;
     flex: 0 0 auto;
     display: block;
+}
+
+.snoozed-badge {
+    position: absolute;
+    bottom: -2px;
+    inset-inline-end: -2px;
+    display: grid;
+    place-items: center;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--gray-50);
+    color: var(--text-color);
+
+    > svg {
+        width: 12px;
+        height: 12px;
+    }
 }
 
 .changes-badge {
@@ -2379,6 +2402,52 @@
     &[data-focus-visible] {
         outline: 2px solid var(--focus-ring-color);
         outline-offset: -2px;
+    }
+}
+
+.snoozed-toggle {
+    background: var(--tile-background);
+    cursor: pointer;
+
+    &[aria-expanded="true"] {
+        box-shadow: inset 0 0 0 1px var(--border-color);
+    }
+
+    &[data-hovered],
+    &[data-pressed] {
+        background: var(--highlight-pressed);
+    }
+
+    .collapsed > & {
+        justify-content: center;
+        gap: 2px;
+
+        > svg {
+            margin-inline: 0;
+        }
+    }
+}
+
+.snoozed-count {
+    box-sizing: border-box;
+    min-width: 18px;
+    padding-inline: 5px;
+    margin-inline: auto var(--spacing-2);
+    border-radius: 999px;
+    background: var(--highlight-background);
+    color: var(--highlight-foreground);
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 18px;
+    text-align: center;
+
+    .collapsed > .snoozed-toggle > & {
+        margin: 0;
+        min-width: 16px;
+        padding-inline: 2px;
+        font-size: 10px;
+        line-height: 16px;
     }
 }
 
@@ -2622,7 +2691,7 @@
     width: 620px;
 
     .react-aria-TabList {
-        flex: 0 0 90px;
+        flex: 0 0 112px;
     }
 }
 

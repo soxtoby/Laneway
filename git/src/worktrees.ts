@@ -198,12 +198,31 @@ async function trackingBranch(repository: RepositoryGit, remoteRef: string): Pro
 }
 
 /** How many of a repository's worktrees have Working Changes, with a version that changes whenever any of them do. */
-export async function readChangedWorktrees(repository: RepositoryGit): Promise<ChangedWorktrees> {
+export async function readChangedWorktrees(repository: RepositoryGit, previousHeads?: string[]): Promise<ChangedWorktrees> {
     let worktrees = (await readRegisteredWorktrees(repository)).filter(worktree => !worktree.missing)
     let states = await Promise.all(worktrees.map(worktree => repository.workingVersion(worktree.path)))
+    let version = createHash("sha256").update(states.map(state => state.version).join(" ")).digest("hex")
+    // A background fetch can advance a checked-out branch without the user touching the repository.
+    let checkouts = worktrees.map(worktree => [worktree.id, worktree.branchRef ?? worktree.head])
+    let heads = worktrees.map(worktree => worktree.head)
+    // An editor or agent can edit and commit between checks, leaving the worktree clean. Only consult the
+    // reflog when a tip moved. A fetch that fast-forwarded a branch isn't a local commit.
+    let committed = false
+    for (let [index, worktree] of worktrees.entries()) {
+        if (previousHeads?.[index] == undefined || previousHeads[index] == worktree.head)
+            continue
+        let entry = await repository.run(worktree.path, ["log", "-g", "-1", "--format=%gs", "HEAD", "--"])
+        if (entry.exitCode == 0 && /^commit(?: \([^)]+\))?:/.test(entry.stdout.toString())) {
+            committed = true
+            break
+        }
+    }
     return {
         count: states.filter(state => state.changed).length,
-        version: createHash("sha256").update(states.map(state => state.version).join(" ")).digest("hex"),
+        version,
+        activityVersion: createHash("sha256").update(version).update(JSON.stringify(checkouts)).digest("hex"),
+        heads,
+        committed,
     }
 }
 

@@ -2,8 +2,73 @@ import type { ChangedFile, ChangedWorktreesResult } from "@laneway/shared"
 import { expect, test } from "bun:test"
 import type { ColumnInspection, InspectionSnapshot } from "../src/renderer/inspection/inspection"
 import { createRepositoryChanges, type RepositoryChangesEnvironment } from "../src/renderer/repositories/repository-changes"
+import { createRepositorySnoozing } from "../src/renderer/repositories/repository-snoozing"
 import { GitActivity } from "../src/renderer/state/git-activity"
 import { createStore } from "../src/renderer/state/store"
+
+test("automatic snoozing starts at first observation and resets on local work, never on browsing or a fast-forward", () => {
+    let day = 86_400_000
+    let now = 0
+    let snoozing = createRepositorySnoozing(() => {}, () => now)
+    let asleep = () => snoozing.snapshot().has("alpha")
+    let observe = (head: string, committed = false) => snoozing.beginCheck("alpha").observe({ count: 0, version: "clean", heads: [head], committed })
+    snoozing.retain(repositories("alpha"))
+    observe("first")
+    now = 7 * day - 1
+    snoozing.retain(repositories("alpha"))
+    expect(asleep()).toBe(false)
+    now++
+    snoozing.refresh()
+    expect(asleep()).toBe(true)
+    observe("fetched")
+    expect(asleep()).toBe(true)
+    observe("committed", true)
+    expect(asleep()).toBe(false)
+    snoozing.setDays(1)
+    now += day
+    snoozing.refresh()
+    expect(asleep()).toBe(true)
+    snoozing.worked("alpha")
+    expect(asleep()).toBe(false)
+})
+
+test("snoozing takes a fresh baseline, then edits wake even an active repository with loaded columns", async () => {
+    let { environment, focus } = fakeEnvironment()
+    let version = "first"
+    let sut = createRepositoryChanges({
+        api: fakeApi(async () => changes(1, version)),
+        inspection: createStore<InspectionSnapshot>(inspected("alpha", { main: worktreeColumn("D:\\alpha", [changed("a.txt")]) })),
+        environment,
+    })
+    sut.retain(repositories("alpha", "beta"), "alpha")
+    await Bun.sleep(0)
+    version = "already edited"
+    sut.snooze(["alpha", "beta"])
+    await Bun.sleep(0)
+    await focus()
+    expect([...sut.snoozing.snapshot()]).toEqual(["alpha", "beta"])
+    version = "edited again"
+    await focus()
+    expect(sut.snoozing.snapshot().size).toBe(0)
+    sut.dispose()
+})
+
+test("a stale check cannot wake a manually snoozed repository and an edit while closed wakes it on restart", () => {
+    let activity = { lastActiveAt: 0, version: "clean" }
+    let snoozing = createRepositorySnoozing((_, record) => Object.assign(activity, record))
+    snoozing.retain([{ id: "alpha", activity }])
+    let stale = snoozing.beginCheck("alpha")
+    snoozing.snooze(["alpha"])
+    snoozing.beginCheck("alpha").observe({ count: 1, version: "dirty" })
+    stale.observe({ count: 0, version: "clean" })
+    expect(snoozing.snapshot().has("alpha")).toBe(true)
+    let restarted = createRepositorySnoozing(() => {})
+    restarted.retain([{ id: "alpha", activity }])
+    restarted.beginCheck("alpha").observe({ count: 1, version: "dirty" })
+    expect(restarted.snapshot().has("alpha")).toBe(true)
+    restarted.beginCheck("alpha").observe({ count: 1, version: "edited" })
+    expect(restarted.snapshot().has("alpha")).toBe(false)
+})
 
 test("a sidebar sweep waits for every active Git operation and skips repositories closed meanwhile", async () => {
     let activity = new GitActivity()

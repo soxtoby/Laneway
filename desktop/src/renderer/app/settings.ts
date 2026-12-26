@@ -4,7 +4,7 @@ import { createStore, type Store } from "../state/store"
 
 type Api = Window["laneway"]
 
-export type SettingsAction = "idle" | "choosing" | "path" | "resetting" | "opening-file" | "saving-identities" | "saving-ai"
+export type SettingsAction = "idle" | "choosing" | "path" | "resetting" | "opening-file" | "saving-identities" | "saving-ai" | "saving-snooze"
 
 export type Purpose = "ai" | "tours"
 
@@ -43,6 +43,7 @@ export interface SettingsController extends Store<SettingsSnapshot> {
     setPrimaryEmail(value: string): void
     setSecondaryEmails(value: string): void
     saveIdentities(): Promise<void>
+    setAutoSnoozeDays(days: number): Promise<void>
     editAI(ai?: AISettings, purpose?: Purpose): void
     loadOptions(purpose?: Purpose): Promise<void>
     saveAI(purpose?: Purpose): Promise<void>
@@ -138,6 +139,7 @@ export function createSettings({ api, notify }: { api: Api; notify(notice: Notic
         chooseExecutable: () => run("choosing", api.chooseGit),
         useGitFromPath: () => run("path", api.useGitFromPath),
         reset: () => run("resetting", api.resetSettings),
+        setAutoSnoozeDays: days => run("saving-snooze", () => api.setAutoSnoozeDays(days)),
 
         openSettingsFile: () =>
             run("opening-file", async () => {

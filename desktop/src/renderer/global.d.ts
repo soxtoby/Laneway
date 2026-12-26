@@ -1,3 +1,4 @@
+import type { RepositoryActivity } from "@laneway/shared"
 import type { Appearance, AuthorIdentitySettings, BranchGraphResult, BranchHistoryRequest, BranchHistoryResult, EntryDefaults, EntryProgress, EntryResult, RepositoryGraphSettings, RepositoryImageFile, ScriptFile, ScriptRunResult, SettingsState, Workspace } from "@laneway/shared"
 import type { ChangedWorktreesResult, ChangesRequest, ChangesResult, CommitDetails, ComparisonCommitResult, ComparisonRefsResult, FileDiffRequest, FileDiffResult, FileImageRequest, FileImageResult, FileListView, FileVersionRequest, FileVersionResult, PatchLinesRequest, PatchLinesResult, RemoteImageResult } from "@laneway/shared"
 import type { WorktreeActionResult, WorktreePreviewResult, WorktreeRequest } from "@laneway/shared"
@@ -93,7 +94,7 @@ declare global {
             removeGitLockfiles(gitDirectory: string, lockfiles: string[]): Promise<GitLockfileRemovalResult>
             readChanges(repositoryId: string, requestId: string, request: ChangesRequest): Promise<ChangesResult>
             /** How many of a repository's worktrees have Working Changes, read without holding up Git elsewhere. */
-            readChangedWorktrees(repositoryId: string): Promise<ChangedWorktreesResult>
+            readChangedWorktrees(repositoryId: string, heads?: string[]): Promise<ChangedWorktreesResult>
             readFileHistory(repositoryId: string, requestId: string, request: FileHistoryRequest): Promise<FileHistoryResult>
             readFileDiff(repositoryId: string, requestId: string, request: FileDiffRequest): Promise<FileDiffResult>
             /** Line-number ranges in a comparison file's standard `--unified=3` patch. */
@@ -128,6 +129,8 @@ declare global {
             locateRepository(id: string, useAnyway?: boolean): Promise<Workspace>
             updateWorkspace(workspace: Workspace): Promise<Workspace>
             /** Keeps the version of a repository's Working Changes when it was left, for the next start to show as seen. */
+            setRepositoryActivity(id: string, activity: RepositoryActivity): Promise<void>
+            setAutoSnoozeDays(days: number): Promise<SettingsState>
             markChangesSeen(repositoryId: string, version: string): Promise<void>
             resetWorkspace(): Promise<Workspace>
             /** The bytes of a favicon or chosen icon image, or nothing when it cannot be read as an icon. */

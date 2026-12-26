@@ -182,7 +182,7 @@ export function createAppController(api: Api): AppController {
             comparisonPicker.close()
         update({ workspace })
         publish.retain(workspace.repositories.map(repository => repository.id))
-        changes.retain(workspace.repositories.filter(repository => repository.status == "available"), workspace.activeRepositoryId)
+        changes.retain(workspace.repositories, workspace.activeRepositoryId)
         let active = activeRepository(workspace)
         if (active?.status == "available")
             columns.activate(active.id)
@@ -258,7 +258,16 @@ export function createAppController(api: Api): AppController {
         notify,
         displayOrder: files => orderedFiles(files, ready()?.fileListView ?? defaultFileListView).map(entry => entry.file),
     })
-    let changes = createRepositoryChanges({ api, inspection, activity })
+    let changes = createRepositoryChanges({
+        api,
+        inspection,
+        activity,
+        saveActivity(id, record) {
+            void api.setRepositoryActivity(id, record).catch(error => notify({ code: "workspace.write-failed", message: errorMessage(error) }))
+        },
+    })
+    unsubscribe.push(settingsController.subscribe(() => changes.snoozing.setDays(settingsController.snapshot().settings.autoSnoozeDays)))
+    let worked = changes.snoozing.worked
     let columns = createBranchWorkspace({
         api,
         notify,
@@ -281,7 +290,8 @@ export function createAppController(api: Api): AppController {
     }))
 
     // History rewrites leave chosen files stale and move commits that the graph and every worktree show.
-    async function rewritten() {
+    async function rewritten(repositoryId: string) {
+        worked(repositoryId)
         inspection.rewritten()
         await columns.refresh(false)
         inspection.refreshWorking()
@@ -318,6 +328,7 @@ export function createAppController(api: Api): AppController {
         graph: () => columns.snapshot().graph,
         checkOut: (repositoryId, request) => worktrees.checkOut(repositoryId, request),
         completed: async (repositoryId, request, result) => {
+            worked(repositoryId)
             feedback.branch(repositoryId, result.operationId, request)
             if (request.action == "branch-rename") {
                 columns.renamed(`refs/heads/${request.name}`, `refs/heads/${request.newName}`)
@@ -351,6 +362,7 @@ export function createAppController(api: Api): AppController {
         beginTransition: feedback.begin,
         mutating,
         completed: async (repositoryId, request, { columnId, checkoutLabel }, ref, createdPath) => {
+            worked(repositoryId)
             // A remote-tracking branch's column becomes the column of the local branch its checkout made, in its place.
             if ((request.action == "switch" || request.action == "create") && request.branch?.startsWith("refs/remotes/") && ref) {
                 columns.tracked(request.branch, ref)
@@ -386,7 +398,8 @@ export function createAppController(api: Api): AppController {
         },
         transitioned: (repositoryId, path, paths) => {
             if (!path)
-                return rewritten()
+                return rewritten(repositoryId)
+            worked(repositoryId)
             let pending = columns.snapshotFor(repositoryId)?.columns.find(column => column.worktree?.path == path)?.pendingIndex
             return inspection.refreshIndex(repositoryId, path, undefined, paths ?? (pending && [...pending.keys()]), pending)
         },
@@ -394,9 +407,9 @@ export function createAppController(api: Api): AppController {
 
     let conflicts = createConflicts({
         api,
-        changed: async () => {
+        changed: async repositoryId => {
             withdrawUndo()
-            await rewritten()
+            await rewritten(repositoryId)
         },
     })
 
@@ -510,7 +523,8 @@ export function createAppController(api: Api): AppController {
         notify,
         mutating,
         offerUndo,
-        completed: async (_repositoryId, request) => {
+        completed: async (repositoryId, request) => {
+            worked(repositoryId)
             await columns.refresh(false)
             inspection.refreshWorking()
             let { graph, columns: open } = columns.snapshot()
@@ -667,6 +681,7 @@ export function createAppController(api: Api): AppController {
                 notify,
                 mutating,
                 staged: feedback.staged,
+                performed: () => worked(repositoryId),
                 changed: async (refreshGraph, stagedToken, committed, paths, destinations) => {
                     if (refreshGraph)
                         await Promise.all([inspection.readWorking(columnId, true), columns.reconcile(repositoryId, committed)])
@@ -691,7 +706,7 @@ export function createAppController(api: Api): AppController {
                 selectedRemote: columns.snapshot().graph?.selectedRemote,
                 notify,
                 mutating,
-                changed: rewritten,
+                changed: () => rewritten(repositoryId),
                 close,
             }),
 

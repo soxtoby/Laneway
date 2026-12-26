@@ -1,6 +1,6 @@
 import { isLikelyCloneSource } from "@laneway/git"
 import { type AuthorIdentitySettings, type EntryDefaults, type EntryResult, FileListViewSchema, openFolderScriptId, type ScriptRunResult, type Workspace } from "@laneway/shared"
-import { AISettingsSchema } from "@laneway/shared"
+import { AISettingsSchema, AutoSnoozeDaysSchema, RepositoryActivitySchema } from "@laneway/shared"
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from "electron"
 import { readAIOptions } from "../ai-provider"
 import { EntryQueue } from "../entry-queue"
@@ -122,6 +122,10 @@ export function registerRepositoryHandlers(repositories: OpenRepositories, works
                 await workspace.markChangesSeen(request.id, request.version)
         })
 
+        ipcMain.handle("workspace:activity", (_event, id: unknown, activity: unknown) => {
+            if (typeof id == "string")
+                return workspace.setRepositoryActivity(id, RepositoryActivitySchema.parse(activity))
+        })
         ipcMain.handle("workspace:reset", () => workspace.reset())
         ipcMain.handle("icon:read", (_event, request: { path?: unknown }) => typeof request?.path == "string" ? readIconImage(request.path) : undefined)
         ipcMain.handle("icon:list", (_event, request: { repositoryId?: unknown }) => {
@@ -187,6 +191,7 @@ export function registerRepositoryHandlers(repositories: OpenRepositories, works
         })
 
         ipcMain.handle("settings:reset", () => repositories.resetSettings())
+        ipcMain.handle("settings:auto-snooze-days", (_event, days: unknown) => repositories.setAutoSnoozeDays(AutoSnoozeDaysSchema.parse(days)))
         ipcMain.handle("settings:ai-options", (_event, value: unknown) => readAIOptions(AISettingsSchema.pick({ provider: true, model: true }).parse(value)))
         ipcMain.handle("settings:ai", (_event, value: unknown) => repositories.setAISettings(AISettingsSchema.optional().parse(value)))
         ipcMain.handle("settings:author-identities", (_event, request: AuthorIdentitySettings) => {

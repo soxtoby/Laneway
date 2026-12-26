@@ -72,6 +72,7 @@ function Shell({ api, controller, snapshot }: { api: IconImageApi; controller: A
     let operating = columnsBusy || worktreesBusy || branchesBusy
     let settings = useSnapshot(settingsController).settings
     let changes = useSnapshot(controller.changes)
+    let snoozed = useSnapshot(controller.changes.snoozing)
     let pullRequests = useSnapshot(controller.pullRequests)
     let busy = snapshot.opening || entering
     useLensShortcut(controller.lens.open)
@@ -107,6 +108,9 @@ function Shell({ api, controller, snapshot }: { api: IconImageApi; controller: A
                                 repositories={workspace.repositories}
                                 activeId={workspace.activeRepositoryId}
                                 changes={changes}
+                                snoozed={snoozed}
+                                onSnooze={controller.changes.snooze}
+                                onWake={controller.changes.snoozing.worked}
                                 api={api}
                                 busy={busy}
                                 onSelect={id => void controller.selectRepository(id)}

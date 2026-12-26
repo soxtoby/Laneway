@@ -70,10 +70,11 @@ export interface ComposerOptions {
     ): Promise<void>
     /** Marks a local operation running or finished, so quiet refreshes wait for it. */
     mutating(busy: boolean, keepFeedback?: boolean): void
+    performed?(): void
     staged(repositoryId: string, id: string | undefined, path: string, files: ChangedFile[], unstage: boolean): void
 }
 
-export function createCommitComposer({ api, repositoryId, path, blocked, notify, changed, mutating, staged }: ComposerOptions): CommitComposer {
+export function createCommitComposer({ api, repositoryId, path, blocked, notify, changed, mutating, staged, performed }: ComposerOptions): CommitComposer {
     let store = createStore<ComposerSnapshot>({
         loaded: false,
         composing: false,
@@ -133,6 +134,7 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
                         throw new Error(response.error.message)
                     if (response.result.status != "performed")
                         throw new Error(response.result.message ?? "Staging failed.")
+                    performed?.()
                     staged(repositoryId, response.result.operationId, path, files, request.unstage)
                     token = response.result.stagedToken
                     for (let file of response.result.indexPaths ?? request.files ?? [])
@@ -183,6 +185,8 @@ export function createCommitComposer({ api, repositoryId, path, blocked, notify,
             throw new Error(response.error.message)
         }
         let { status } = response.result
+        if (status == "performed")
+            performed?.()
         let committed = request.action == "commit" && status == "performed"
         let stashed = request.action == "stash-create" && status == "performed"
         // Reopening Amend must wait for the new HEAD, even while the previous list is still visible.

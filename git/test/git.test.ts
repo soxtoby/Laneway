@@ -85,6 +85,28 @@ describe("system Git", () => {
         expect(result.count).toBe(2)
     })
 
+    test("repository activity distinguishes checkouts and local commits from background fast-forwards", async () => {
+        let path = await committedRepository("laneway activity ")
+        let git = await openRepository(path)
+        let initial = await readChangedWorktrees(git)
+        expect(runGit(path, "switch", "-c", "other").exitCode).toBe(0)
+        let checkout = await readChangedWorktrees(git, initial.heads)
+        expect(checkout.version).toBe(initial.version)
+        expect(checkout.activityVersion).not.toBe(initial.activityVersion)
+
+        let next = runGit(path, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Incoming").stdout.toString().trim()
+        expect(runGit(path, "update-ref", "-m", "laneway: fast-forward to origin/other", "refs/heads/other", next).exitCode).toBe(0)
+        let fetched = await readChangedWorktrees(git, checkout.heads)
+        expect(fetched.heads).toEqual([next])
+        expect(fetched.activityVersion).toBe(checkout.activityVersion)
+        expect(fetched.committed).toBe(false)
+
+        expect(runGit(path, "commit", "--allow-empty", "-m", "Local").exitCode).toBe(0)
+        let committed = await readChangedWorktrees(git, fetched.heads)
+        expect(committed.committed).toBe(true)
+        expect((await readChangedWorktrees(git, committed.heads)).committed).toBe(false)
+    })
+
     test("readChangedWorktrees with a changed file edited again gives a new version, and the same one while nothing changes", async () => {
         let repository = await committedRepository("laneway changes version ")
         await writeFile(resolve(repository, "README.md"), "edited\n")

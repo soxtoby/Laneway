@@ -1,4 +1,4 @@
-import { type AIChoice, providerNames } from "@laneway/shared"
+import { type AIChoice, autoSnoozePeriods, defaultAutoSnoozeDays, providerNames } from "@laneway/shared"
 import { useId } from "react"
 import type { GitHub } from "../pull-requests/github"
 import { useSnapshot } from "../state/use-snapshot"
@@ -14,7 +14,7 @@ import { TextArea, TextField } from "../ui/kit/TextField"
 import type { Purpose, SettingsController } from "./settings"
 
 export function SettingsDialog({ controller, github }: { controller: SettingsController; github: GitHub }) {
-    let { isOpen, action, initialTab } = useSnapshot(controller)
+    let { isOpen, action, initialTab, settings } = useSnapshot(controller)
     return (
         <Modal className="react-aria-Modal settings-modal" isOpen={isOpen} onOpenChange={open => open || controller.close()}>
             <Dialog className="react-aria-Dialog settings-dialog">
@@ -31,6 +31,7 @@ export function SettingsDialog({ controller, github }: { controller: SettingsCon
                 >
                     <TabList aria-label="Settings sections">
                         <Tab id="git">Git</Tab>
+                        <Tab id="repositories">Repositories</Tab>
                         <Tab id="ai">AI</Tab>
                         <Tab id="tours">Tours</Tab>
                         <Tab id="accounts">Accounts</Tab>
@@ -38,6 +39,25 @@ export function SettingsDialog({ controller, github }: { controller: SettingsCon
                     <TabPanels>
                         <TabPanel id="git" shouldForceMount>
                             <GitPanel controller={controller} />
+                        </TabPanel>
+                        <TabPanel id="repositories" shouldForceMount>
+                            <Select
+                                label="Snooze inactive repositories after"
+                                value={settings.autoSnoozeDays ?? defaultAutoSnoozeDays}
+                                isDisabled={action != "idle"}
+                                onChange={days => void controller.setAutoSnoozeDays(Number(days))}
+                            >
+                                {autoSnoozePeriods.map(days => (
+                                    <SelectItem key={days} id={days}>{days == 0 ? "Never" : days == 1 ? "1 day" : `${days} days`}</SelectItem>
+                                ))}
+                            </Select>
+                            <p className="ai-description">
+                                Snoozed repositories stay in the Command Lens and under the moon in the sidebar. Browsing leaves them snoozed. Editing files,
+                                checking out a branch or committing wakes them.
+                            </p>
+                            <div className="dialog-actions">
+                                <Button variant="quiet" isDisabled={action != "idle"} onPress={controller.close}>Close</Button>
+                            </div>
                         </TabPanel>
                         <TabPanel id="ai" shouldForceMount>
                             <AIPanel controller={controller} purpose="ai" />

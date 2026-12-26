@@ -41,8 +41,11 @@ The persisted presentation of repositories and Workspace Columns, including thei
 _Avoid_: Repository cache, persisted Git state
 
 **Open Repository**:
-A repository retained in Workspace State and shown in the repository rail, whether its Git directory is currently available or missing.
+A repository retained in Workspace State and available in the repository rail, whether its Git directory is currently available or missing. A Snoozed Repository stays open.
 _Avoid_: Session repository
+
+**Snoozed Repository**:
+An Open Repository tucked under the moon in the rail until local work or **Wake repository** brings it back. Browsing it, including through the Command Lens, shows it in its usual place only while active. Background fetches leave it snoozed. The rail menu snoozes one repository or the others. **Settings → Repositories** sets how long without local work automatically snoozes a repository, initially seven days. **Never** leaves only manual snoozes.
 
 **Worktree Backing**:
 Worktree Backing is the association between one filesystem worktree and one Workspace Column. Checking out from a branch-only column transfers it without moving columns; switching a worktree to a branch held elsewhere preserves and detaches the previous worktree, while undo restores both worktrees unless external changes make replay unsafe. A remote-only branch checks out as a new local branch of the same name tracking it, and its column becomes that branch's; when a local branch has the name already, the user chooses between resetting that branch to the remote branch and tracking it, or creating the name with the next free counter, such as `feature-2`.

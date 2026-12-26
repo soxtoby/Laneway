@@ -62,12 +62,13 @@ export function registerInspectionHandlers(repositories: OpenRepositories, engin
             }
         })
 
-        ipcMain.handle("changes:worktrees", async (_event, repositoryId: unknown): Promise<ChangedWorktreesResult> => {
+        ipcMain.handle("changes:worktrees", async (_event, repositoryId: unknown, heads: unknown): Promise<ChangedWorktreesResult> => {
             if (typeof repositoryId != "string")
                 return { ok: false, error: { code: "git.command-failed", message: "Choose a repository." } }
 
             try {
-                return { ok: true, changes: await readChangedWorktrees(repositories.worktreeRepository(repositoryId)) }
+                let previous = Array.isArray(heads) && heads.every(head => typeof head == "string") ? heads : undefined
+                return { ok: true, changes: await readChangedWorktrees(repositories.worktreeRepository(repositoryId), previous) }
             } catch (error) {
                 return { ok: false, error: entryError(error) }
             }

@@ -262,6 +262,16 @@ describe("Laneway settings", () => {
         await expect(readSettings(path)).rejects.toMatchObject({ code: "settings.corrupt", path })
     })
 
+    test("round-trips the automatic snooze period, including Never, and rejects unknown periods", async () => {
+        let path = await temporarySettingsPath()
+        for (let autoSnoozeDays of [0, 14]) {
+            await writeSettings({ version: 1, autoSnoozeDays }, path)
+            expect((await readSettings(path)).autoSnoozeDays).toBe(autoSnoozeDays)
+        }
+        await writeFile(path, JSON.stringify({ version: 1, autoSnoozeDays: -1 }))
+        await expect(readSettings(path)).rejects.toMatchObject({ code: "settings.corrupt", path })
+    })
+
     test("round-trips hidden commit ages and rejects anything but true or false", async () => {
         let path = await temporarySettingsPath()
         await writeSettings({ version: 1, showCommitAges: false }, path)

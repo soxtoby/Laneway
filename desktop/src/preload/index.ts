@@ -1,3 +1,4 @@
+import type { RepositoryActivity } from "@laneway/shared"
 import type { Appearance, AuthorIdentitySettings, BranchHistoryRequest, EntryProgress, RepositoryGraphSettings, Workspace } from "@laneway/shared"
 import type { ChangesRequest, FileDiffRequest, FileImageRequest, FileListView, FileVersionRequest, PatchLinesRequest } from "@laneway/shared"
 import type { GenerateTour, TourProgress, TourSettings } from "@laneway/shared"
@@ -46,7 +47,7 @@ contextBridge.exposeInMainWorld("laneway", {
         ipcRenderer.invoke("worktree:history", repositoryId, action, basename),
     removeGitLockfiles: (gitDirectory: string, lockfiles: string[]) => ipcRenderer.invoke("git:remove-lockfiles", gitDirectory, lockfiles),
     readChanges: (repositoryId: string, requestId: string, request: ChangesRequest) => ipcRenderer.invoke("changes:read", repositoryId, requestId, request),
-    readChangedWorktrees: (repositoryId: string) => ipcRenderer.invoke("changes:worktrees", repositoryId),
+    readChangedWorktrees: (repositoryId: string, heads?: string[]) => ipcRenderer.invoke("changes:worktrees", repositoryId, heads),
     readFileHistory: (repositoryId: string, requestId: string, request: FileHistoryRequest) =>
         ipcRenderer.invoke("history:read", repositoryId, requestId, request),
     readFileDiff: (repositoryId: string, requestId: string, request: FileDiffRequest) => ipcRenderer.invoke("changes:diff", repositoryId, requestId, request),
@@ -83,6 +84,8 @@ contextBridge.exposeInMainWorld("laneway", {
     closeRepository: (id: string) => ipcRenderer.invoke("workspace:close", { id }),
     locateRepository: (id: string, useAnyway = false) => ipcRenderer.invoke("workspace:locate", { id, useAnyway }),
     updateWorkspace: (workspace: Workspace) => ipcRenderer.invoke("workspace:update", { workspace }),
+    setRepositoryActivity: (id: string, activity: RepositoryActivity) => ipcRenderer.invoke("workspace:activity", id, activity),
+    setAutoSnoozeDays: (days: number) => ipcRenderer.invoke("settings:auto-snooze-days", days),
     markChangesSeen: (repositoryId: string, version: string) => ipcRenderer.invoke("workspace:seen-changes", { id: repositoryId, version }),
     resetWorkspace: () => ipcRenderer.invoke("workspace:reset"),
     readIconImage: (path: string) => ipcRenderer.invoke("icon:read", { path }),

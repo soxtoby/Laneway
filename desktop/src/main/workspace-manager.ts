@@ -1,6 +1,6 @@
 import { pathExists } from "@laneway/git"
 import { parseWorkspacePresentation, readWorkspace, resetWorkspace, type StoredRepository, type StoredWorkspace, WorkspaceStateError, writeWorkspace } from "@laneway/settings"
-import type { EntryError, OpenRepository, RepositoryInfo, Workspace } from "@laneway/shared"
+import type { EntryError, OpenRepository, RepositoryActivity, RepositoryInfo, Workspace } from "@laneway/shared"
 import { basename, dirname } from "node:path"
 import { entryError, type OpenRepositories } from "./repositories"
 import { inferFavicon } from "./repository-icons"
@@ -54,6 +54,7 @@ export class WorkspaceManager {
                 ...(repository.lastScriptId ? { lastScriptId: repository.lastScriptId } : {}),
                 ...(repository.lastFileScriptId ? { lastFileScriptId: repository.lastFileScriptId } : {}),
                 ...(repository.seenChangesVersion ? { seenChangesVersion: repository.seenChangesVersion } : {}),
+                ...(repository.activity ? { activity: { ...repository.activity } } : {}),
             }
             return info
                 ? { ...common, status: "available" as const, info, ...(favicon ? { favicon } : {}) }
@@ -176,6 +177,7 @@ export class WorkspaceManager {
         let index = open.findIndex(repository => repository.id == id)
         let record = this.requireStored(id)
         record.open = false
+        delete record.activity
         this.available.delete(id)
         this.favicons.delete(id)
         this.openRepositories.close(id)
@@ -215,6 +217,15 @@ export class WorkspaceManager {
             await this.save()
 
         return this.snapshot()
+    }
+
+    /** Like seen changes, activity must survive a layout saved from an older snapshot. */
+    async setRepositoryActivity(id: string, activity: RepositoryActivity) {
+        let record = this.requireStored(id)
+        if (!record.open)
+            return
+        record.activity = activity
+        await this.save()
     }
 
     /** Keeps the version of a repository's Working Changes when it was left, so a restart still shows them as seen. */

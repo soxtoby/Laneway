@@ -1,3 +1,4 @@
+import { type RepositoryActivity, RepositoryActivitySchema } from "@laneway/shared"
 import type { DiffLayout, ObjectFormat, RepositoryIcon, RepositoryScript, Workspace, WorkspaceColumn } from "@laneway/shared"
 import { ComparisonRefSchema, copyPathScriptId, openFolderScriptId, RepositoryIconSchema, RepositoryLabelSchema, RepositoryScriptSchema } from "@laneway/shared"
 import { copyFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
@@ -27,6 +28,7 @@ export interface StoredRepository {
      * renderer saves from an older snapshot can't take it back.
      */
     seenChangesVersion?: string
+    activity?: RepositoryActivity
 }
 
 export interface StoredWorkspace {
@@ -181,8 +183,10 @@ function parseRepository(value: unknown, global: RepositoryScript[]): StoredRepo
         return undefined
 
     let objectFormat = record.objectFormat == "sha1" || record.objectFormat == "sha256" ? record.objectFormat as ObjectFormat : undefined
+    let activity = RepositoryActivitySchema.safeParse(record.activity)
     return {
         ...presentation,
+        ...(activity.success ? { activity: activity.data } : {}),
         path: record.path,
         name: record.name,
         ...(objectFormat ? { objectFormat } : {}),

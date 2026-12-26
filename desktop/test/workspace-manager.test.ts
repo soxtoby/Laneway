@@ -280,6 +280,23 @@ describe("Workspace manager", () => {
         expect(manager.snapshot().repositories[0].lastFileScriptId).toBeUndefined()
     })
 
+    test("repository activity survives stale layout saves and restarts, and clears on close", async () => {
+        let repositoryPath = await temporaryDirectory("laneway-workspace-activity-")
+        expect(runGit(repositoryPath, "init", "--quiet").exitCode).toBe(0)
+        let statePath = resolve(await temporaryDirectory("laneway-workspace-state-"), "workspace.json")
+        let settingsPath = resolve(await temporaryDirectory("laneway-workspace-settings-"), "settings.json")
+        let manager = new WorkspaceManager(new OpenRepositories(settingsPath), statePath)
+        let original = await manager.open(repositoryPath)
+        let id = original.activeRepositoryId!
+        let activity = { lastActiveAt: 123, snoozed: true, version: "dirty" }
+        await manager.setRepositoryActivity(id, activity)
+        await manager.update(original)
+        let restored = new WorkspaceManager(new OpenRepositories(settingsPath), statePath)
+        expect((await restored.load()).repositories[0].activity).toEqual(activity)
+        await restored.close(id)
+        expect((await restored.open(repositoryPath)).repositories[0].activity).toBeUndefined()
+    })
+
     test("keeps the version of a repository's Working Changes last seen across restarts, whatever presentation is saved", async () => {
         let repositoryPath = await temporaryDirectory("laneway-workspace-seen-")
         expect(runGit(repositoryPath, "init", "--quiet").exitCode).toBe(0)

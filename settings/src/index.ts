@@ -1,4 +1,4 @@
-import { type AISettings, AISettingsSchema, type TourSettings, TourSettingsSchema } from "@laneway/shared"
+import { type AISettings, AISettingsSchema, AutoSnoozeDaysSchema, type TourSettings, TourSettingsSchema } from "@laneway/shared"
 import type { Appearance, AuthorIdentitySettings, FileListView, GitHubSettings, RepositoryGraphSettings } from "@laneway/shared"
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
@@ -16,6 +16,7 @@ export interface LanewaySettings {
     appearance?: Appearance
     fileListView?: FileListView
     showCommitAges?: boolean
+    autoSnoozeDays?: number
     /** The Branch Graph's width in pixels, once resized. */
     graphWidth?: number
     /** The Pull Requests Panel's width, once resized. */
@@ -81,6 +82,7 @@ export async function readSettings(path = defaultSettingsPath()): Promise<Lanewa
 
         let authorIdentities = parseAuthorIdentities(record.authorIdentities)
         let ai = AISettingsSchema.optional().parse(record.ai)
+        let autoSnoozeDays = AutoSnoozeDaysSchema.optional().parse(record.autoSnoozeDays)
         let tours = TourSettingsSchema.optional().parse(record.tours)
         let github = parseGitHub(record.github)
         let appearance = parseAppearance(record.appearance)
@@ -92,6 +94,7 @@ export async function readSettings(path = defaultSettingsPath()): Promise<Lanewa
             gitPath: record.gitPath as string | undefined,
             ...(record.virtualBranchPrefix ? { virtualBranchPrefix: record.virtualBranchPrefix as string } : {}),
             ...(appearance ? { appearance } : {}),
+            ...(autoSnoozeDays != undefined ? { autoSnoozeDays } : {}),
             ...(fileListView ? { fileListView } : {}),
             ...(record.showCommitAges != undefined ? { showCommitAges: record.showCommitAges as boolean } : {}),
             ...(record.graphWidth != undefined ? { graphWidth: record.graphWidth as number } : {}),

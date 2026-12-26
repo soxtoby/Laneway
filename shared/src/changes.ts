@@ -203,6 +203,10 @@ export type ChangesResult = { ok: true; inventory: ChangesInventory } | { ok: fa
 export interface ChangedWorktrees {
     count: number
     version: string
+    /** Also tracks which branches are checked out, independent of background fast-forwards. */
+    activityVersion?: string
+    heads?: string[]
+    committed?: boolean
 }
 
 export type ChangedWorktreesResult = { ok: true; changes: ChangedWorktrees } | { ok: false; error: EntryError }

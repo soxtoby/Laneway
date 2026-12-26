@@ -35,6 +35,7 @@ export class OpenRepositories {
         try {
             let settings = await readSettings(this.settingsPath)
             state.override = settings.gitPath
+            state.autoSnoozeDays = settings.autoSnoozeDays
             state.ai = settings.ai
             state.tours = settings.tours
             state.github = settings.github
@@ -57,11 +58,17 @@ export class OpenRepositories {
             path: this.settingsPath,
             override,
             git,
+            autoSnoozeDays: settings.autoSnoozeDays,
             ai: settings.ai,
             tours: settings.tours,
             github: settings.github,
             authorIdentities: settings.authorIdentities ?? { secondary: [] },
         }
+    }
+
+    async setAutoSnoozeDays(autoSnoozeDays: number) {
+        await this.updateSettings(current => ({ ...current, autoSnoozeDays }))
+        return this.applicationSettings()
     }
 
     async setAISettings(ai?: AISettings) {

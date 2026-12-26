@@ -15,6 +15,83 @@ afterEach(stopReactApps)
 afterAll(() => browserWindow.close())
 
 describe("React repository panel", () => {
+    test("snoozed repositories keep their slots and can be browsed without waking", async () => {
+        let infos = ["alpha", "beta", "gamma"].map(name => repositoryInfo(`D:\\Source\\${name}`))
+        let saved: Workspace = { repositories: infos.flatMap(info => openedWorkspace(info).repositories), activeRepositoryId: infos[0]!.id }
+        let app = await startReactApp(fakeLaneway({
+            getState: async () => ({ ...appState(), workspace: saved }),
+            readBranchGraph: async id => ({ ok: true, graph: branchGraph(id) }),
+            selectRepository: async id => saved = { ...saved, activeRepositoryId: id },
+            updateWorkspace: async next => saved = structuredClone(next),
+        }))
+        await app.act(() => openMenu(repositoryRow("beta")))
+        await app.act(() => press(menuItem("Snooze repository")))
+        expect(repositoryNames()).toEqual(["alpha", "gamma"])
+        await app.act(() => repositoryRow("gamma").focus())
+        await app.act(() => key(repositoryRow("gamma"), "<", { ctrlKey: true, shiftKey: true }))
+        expect(saved.repositories.map(repo => repo.id)).toEqual([infos[2]!.id, infos[1]!.id, infos[0]!.id])
+
+        let toggle = button(document.body, "Show 1 snoozed repository")
+        expect(toggle.textContent).toBe("1")
+        await app.act(() => press(toggle))
+        expect(button(document.body, "Hide 1 snoozed repository").getAttribute("aria-expanded")).toBe("true")
+        await app.act(() => press(repositoryRow("beta")))
+        expect(repositoryNames()).toEqual(["gamma", "beta", "alpha"])
+        expect(repositoryRow("beta").querySelector("[aria-label=Snoozed]") != null).toBe(true)
+        await app.act(() => press(repositoryRow("alpha")))
+        expect(repositoryNames()).toEqual(["gamma", "alpha"])
+
+        await app.act(() => press(button(document.body, "Command Lens")))
+        await app.act(() => type(document.querySelector<HTMLInputElement>("[aria-label='Command Lens search']")!, "beta"))
+        await app.act(() => press(document.querySelector<HTMLElement>(".lens-results [role=menuitem]")!))
+        await app.act(() => openMenu(repositoryRow("beta")))
+        await app.act(() => press(menuItem("Wake repository")))
+        await app.act(() => press(repositoryRow("alpha")))
+        expect(repositoryNames()).toEqual(["gamma", "beta", "alpha"])
+    })
+
+    test("changing the automatic snooze period applies immediately and Never keeps manual snoozes", async () => {
+        let infos = ["alpha", "beta", "gamma"].map(name => repositoryInfo(`D:\\Source\\${name}`))
+        let workspace: Workspace = {
+            activeRepositoryId: infos[0]!.id,
+            repositories: infos.map((info, index) => ({
+                ...openedWorkspace(info).repositories[0]!,
+                activity: { lastActiveAt: Date.now() - index * 4 * 86_400_000, snoozed: index == 2, version: "clean" },
+            })),
+        }
+        let app = await startReactApp(fakeLaneway({
+            getState: async () => ({ ...appState(), workspace }),
+            readBranchGraph: async id => ({ ok: true, graph: branchGraph(id) }),
+        }))
+        expect(repositoryNames()).toEqual(["alpha", "beta"])
+        await app.act(() => press(button(document.body, "Settings")))
+        let dialog = document.querySelector("[role=dialog]")!
+        await app.act(() => press([...dialog.querySelectorAll<HTMLElement>("[role=tab]")].find(tab => tab.textContent == "Repositories")!))
+        let choose = async (from: string, to: string) => {
+            await app.act(() => press(button(dialog, from)))
+            await app.act(() => press([...document.querySelectorAll<HTMLElement>("[role=option]")].find(item => item.textContent == to)!))
+        }
+        await choose("7 days", "3 days")
+        expect(repositoryNames()).toEqual(["alpha"])
+        expect(button(document.body, "Show 2 snoozed repositories").textContent).toBe("2")
+        await choose("3 days", "Never")
+        expect(repositoryNames()).toEqual(["alpha", "beta"])
+        expect(button(document.body, "Show 1 snoozed repository").textContent).toBe("1")
+    })
+
+    test("a successful checkout wakes a snoozed repository", async () => {
+        let info = repositoryInfo("D:\\Source\\alpha")
+        let app = await startReactApp(fakeLaneway({
+            getState: async () => ({ ...appState(), workspace: openedWorkspace(info) }),
+            readBranchGraph: async id => ({ ok: true, graph: branchGraph(id) }),
+            executeWorktree: async () => ({ ok: true }),
+        }))
+        await app.act(() => app.controller.changes.snooze([info.id]))
+        expect(app.controller.changes.snoozing.snapshot().has(info.id)).toBe(true)
+        await app.act(() => app.controller.worktrees.checkOut(info.id, { action: "switch", path: info.root, branch: "refs/heads/main", move: false }))
+        expect(app.controller.changes.snoozing.snapshot().has(info.id)).toBe(false)
+    })
+
     test("customizing a repository shows its name and icon at once and saves once changes pause", async () => {
         let scenario = inspectionScenario()
         let saves: Workspace[] = []
@@ -29,7 +106,7 @@ describe("React repository panel", () => {
         expect(tile()).toEqual({ kind: "initials", text: "IN" })
 
         await app.act(() => openMenu(repositoryRow()))
-        expect(menuItems()).toEqual(["Customize…", "Close repository"])
+        expect(menuItems()).toEqual(["Customize…", "Snooze repository", "Close repository"])
         await app.act(() => press(menuItem("Customize…")))
         let editor = document.querySelector("[role=dialog]")!
         expect(editor.querySelector("h2")?.textContent).toBe("inspection")

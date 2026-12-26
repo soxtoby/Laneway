@@ -1,3 +1,4 @@
+import { z } from "zod"
 import type { AISettings } from "./ai"
 import { type ComparisonRef, type DiffLayout } from "./changes"
 import type { RepositoryIdentity } from "./repository-icon"
@@ -90,7 +91,18 @@ export type WorkspaceColumn =
     | StashWorkspaceColumn
     | PullRequestWorkspaceColumn
 
+export const RepositoryActivitySchema = z.object({
+    lastActiveAt: z.number().int().nonnegative(),
+    /** Only an explicit snooze persists independently of the inactivity period. */
+    snoozed: z.boolean().optional(),
+    version: z.string().min(1).optional(),
+    heads: z.array(z.string()).optional(),
+})
+
+export type RepositoryActivity = z.infer<typeof RepositoryActivitySchema>
+
 export interface AvailableOpenRepository extends RepositoryIdentity, RepositoryScripts {
+    activity?: RepositoryActivity
     status: "available"
     id: string
     path: string
@@ -105,6 +117,7 @@ export interface AvailableOpenRepository extends RepositoryIdentity, RepositoryS
 }
 
 export interface MissingOpenRepository extends RepositoryIdentity, RepositoryScripts {
+    activity?: RepositoryActivity
     status: "missing"
     id: string
     path: string
@@ -165,7 +178,13 @@ export interface EntryDefaults {
 
 export type Appearance = "light" | "dark"
 
+/** Zero disables automatic snoozing. */
+export const autoSnoozePeriods = [0, 1, 3, 7, 14, 30, 60, 90] as const
+export const AutoSnoozeDaysSchema = z.literal(autoSnoozePeriods)
+export const defaultAutoSnoozeDays = 7
+
 export interface SettingsState {
+    autoSnoozeDays?: number
     ai?: AISettings
     tours?: TourSettings
     github?: GitHubSettings

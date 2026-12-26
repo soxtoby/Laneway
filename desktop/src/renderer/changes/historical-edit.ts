@@ -41,7 +41,7 @@ interface HistoricalEditOptions {
     notify(notice: Notice): void
     mutating(busy: boolean): void
     /** Runs after an operation moved the worktree, its changes, or its session. */
-    changed(): Promise<void>
+    changed(repositoryId: string): Promise<void>
     /** Offers to undo an operation the Operation History recorded. */
     offerUndo(repositoryId: string, message: string): void
 }
@@ -61,7 +61,7 @@ export function createHistoricalEdits({ api, notify, mutating, changed, offerUnd
             if (!response.ok)
                 throw new Error(response.error.message)
             set({ choosing: undefined })
-            await changed()
+            await changed(repositoryId)
             if (response.result.operation)
                 offerUndo(repositoryId, response.result.message)
             else if (request.action != "enter")

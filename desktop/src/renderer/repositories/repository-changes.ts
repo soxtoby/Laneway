@@ -1,6 +1,8 @@
+import type { RepositoryActivity } from "@laneway/shared"
 import type { Inspection, InspectionSnapshot } from "../inspection/inspection"
 import type { GitActivity } from "../state/git-activity"
 import { createStore, type Store } from "../state/store"
+import { createRepositorySnoozing } from "./repository-snoozing"
 
 type Api = Window["laneway"]
 
@@ -16,12 +18,14 @@ export interface RepositoryChangesState {
 export type RepositoryChangesSnapshot = Record<string, RepositoryChangesState>
 
 export interface RepositoryChanges extends Store<RepositoryChangesSnapshot> {
+    snoozing: ReturnType<typeof createRepositorySnoozing>
+    snooze(ids: string[]): void
     /**
      * Keeps these available repositories' Working Changes only, checking any not yet checked. The active repository's
      * are seen, and a repository left behind's are seen as they were when it was left, which Workspace State keeps
      * across restarts.
      */
-    retain(repositories: Array<{ id: string; seenChangesVersion?: string }>, activeRepositoryId?: string): void
+    retain(repositories: Array<{ id: string; seenChangesVersion?: string; activity?: RepositoryActivity; status?: string }>, activeRepositoryId?: string): void
     /** Checks a repository again, unless its columns already show its Working Changes. */
     check(repositoryId: string): Promise<void>
     dispose(): void
@@ -35,6 +39,7 @@ export interface RepositoryChangesEnvironment {
 }
 
 interface RepositoryChangesOptions {
+    saveActivity?(id: string, activity: RepositoryActivity): void
     activity?: GitActivity
     api: Pick<Api, "readChangedWorktrees" | "markChangesSeen">
     inspection: Pick<Inspection, "subscribe" | "snapshot">
@@ -49,8 +54,11 @@ let checkIntervalMs = 15_000
  * repository's count comes from the Working Changes its columns read; the others are checked in turn while the window
  * is in use.
  */
-export function createRepositoryChanges({ api, inspection, activity, environment = windowEnvironment() }: RepositoryChangesOptions): RepositoryChanges {
+export function createRepositoryChanges(
+    { api, inspection, activity, environment = windowEnvironment(), saveActivity }: RepositoryChangesOptions,
+): RepositoryChanges {
     let store = createStore<RepositoryChangesSnapshot>({})
+    let snoozing = createRepositorySnoozing(saveActivity ?? (() => {}))
     let retained: string[] = []
     let activeId: string | undefined
     let counts = new Map<string, number>()
@@ -58,7 +66,7 @@ export function createRepositoryChanges({ api, inspection, activity, environment
     // Each repository's version when it was last left. One left but not yet checked again counts as seen.
     let seenVersions = new Map<string, string>()
     let leaving = new Set<string>()
-    let checking = new Set<string>()
+    let checking = new Map<string, Promise<unknown>>()
     let sweeping: Promise<void> | undefined
 
     function publish() {
@@ -79,17 +87,21 @@ export function createRepositoryChanges({ api, inspection, activity, environment
     }
 
     // A failed check leaves the last count in place.
-    async function check(repositoryId: string) {
+    async function check(repositoryId: string, includeShown = false) {
         if (activity?.busy)
             await activity.wait()
-        if (!retained.includes(repositoryId) || checking.has(repositoryId) || shown()?.repositoryId == repositoryId)
+        if (!retained.includes(repositoryId) || checking.has(repositoryId) || (!includeShown && shown()?.repositoryId == repositoryId))
             return
 
-        checking.add(repositoryId)
-        let result = await api.readChangedWorktrees(repositoryId).catch(() => undefined)
+        let check = snoozing.beginCheck(repositoryId)
+        let read = api.readChangedWorktrees(repositoryId, check.heads).catch(() => undefined)
+        checking.set(repositoryId, read)
+        let result = await read
         checking.delete(repositoryId)
-        if (result?.ok && retained.includes(repositoryId))
+        if (result?.ok && retained.includes(repositoryId)) {
+            check.observe(result.changes)
             take(repositoryId, result.changes.count, result.changes.version)
+        }
     }
 
     function take(repositoryId: string, count: number, version: string) {
@@ -106,12 +118,17 @@ export function createRepositoryChanges({ api, inspection, activity, environment
     }
 
     // One repository at a time, so a workspace of many repositories never starts Git in all of them at once.
-    async function sweep(repositoryIds: string[]) {
-        for (let repositoryId of repositoryIds)
-            await check(repositoryId)
+    async function sweep(repositoryIds: string[], fresh = false) {
+        for (let repositoryId of repositoryIds) {
+            if (fresh)
+                await checking.get(repositoryId)
+            // Even when the columns know the count, detecting edits needs the same version across repositories.
+            await check(repositoryId, true)
+        }
     }
 
     function sweepAll() {
+        snoozing.refresh()
         sweeping ??= sweep(retained).finally(() => sweeping = undefined)
     }
 
@@ -140,8 +157,15 @@ export function createRepositoryChanges({ api, inspection, activity, environment
     return {
         subscribe: store.subscribe,
         snapshot: store.snapshot,
+        snoozing,
+        snooze(ids) {
+            snoozing.snooze(ids)
+            void sweep(ids, true)
+        },
 
         retain(repositories, activeRepositoryId) {
+            snoozing.retain(repositories)
+            repositories = repositories.filter(repository => repository.status != "missing")
             let repositoryIds = repositories.map(repository => repository.id)
             let left = activeId && activeId != activeRepositoryId && repositoryIds.includes(activeId) ? [activeId] : []
             retained = repositoryIds
@@ -163,6 +187,7 @@ export function createRepositoryChanges({ api, inspection, activity, environment
 
         dispose() {
             retained = []
+            snoozing.dispose()
             for (let stop of stops)
                 stop()
             store.clear()
